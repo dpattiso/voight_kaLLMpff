@@ -1,7 +1,10 @@
+import { SCLERA_SPAN } from './eyeBake';
+
 // Procedural human eye, rendered to a texture and shown through the CRT.
 // The eye is lit as a solid object by a small set of lights (the window, a
 // passing flyer, coloured ambient from the street, a cigarette ember), and
-// everything is driven by uniforms so the simulation can animate it.
+// everything is driven by uniforms so the simulation can animate it. Detail
+// that does not change from frame to frame is baked into textures (eyeBake.ts).
 
 /** Iris radius as a fraction of half the picture height. Smaller shows more of the lids. */
 export const IRIS_RADIUS = 0.9;
@@ -51,6 +54,11 @@ uniform float uBloodshot;
 uniform float uTears;     // 0 dry .. 1 welling up
 uniform float uSmoke;     // cigarette smoke drifting past the lens
 
+// baked detail
+uniform sampler2D tIris;   // unwrapped iris: rgb colour, a fibre relief
+uniform sampler2D tSclera; // vein pattern in the white of the eye
+uniform sampler2D tNoise;  // tiling noise: r smooth, g and b layered, a fine
+
 const float IRIS_R = ${IRIS_RADIUS.toFixed(3)};
 const float GLOBE_R = 2.0;                              // eyeball radius in the same units
 const float CORNEA_K = 0.78;                            // how steeply the cornea bulges
@@ -62,52 +70,17 @@ float hash2(vec2 p) {
   p += dot(p, p + 45.32);
   return fract(p.x * p.y);
 }
-float hash3(vec3 p) {
-  p = fract(p * 0.3183099 + 0.1);
-  p *= 17.0;
-  return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
-}
-float noise3(vec3 x) {
-  vec3 i = floor(x), f = fract(x);
-  f = f * f * (3.0 - 2.0 * f);
-  return mix(
-    mix(mix(hash3(i), hash3(i + vec3(1,0,0)), f.x),
-        mix(hash3(i + vec3(0,1,0)), hash3(i + vec3(1,1,0)), f.x), f.y),
-    mix(mix(hash3(i + vec3(0,0,1)), hash3(i + vec3(1,0,1)), f.x),
-        mix(hash3(i + vec3(0,1,1)), hash3(i + vec3(1,1,1)), f.x), f.y), f.z);
-}
-float fbm3(vec3 p) {
-  float a = 0.5, s = 0.0;
-  for (int i = 0; i < 5; i++) {
-    s += a * noise3(p);
-    p = p * 2.03 + vec3(13.1, 7.7, 3.3);
-    a *= 0.5;
-  }
-  return s;
-}
-float noise2(vec2 p) { return noise3(vec3(p, 0.37)); }
-float fbm2(vec2 p) { return fbm3(vec3(p, 1.91)); }
-
-// Angular coordinate mapped onto a circle so noise is seamless around the iris.
-vec3 polar(float a, float f, float z) { return vec3(cos(a) * f, sin(a) * f, z); }
-
-// Fibre relief of the iris stroma. t: 0 at pupil edge, 1 at limbus.
-float irisHeight(float a, float t) {
-  float w = noise3(polar(a, 3.0, t * 2.0 + uSeed)) - 0.5;
-  float aa = a + w * 0.16 * (0.3 + t);
-  float coarse = fbm3(polar(aa, 9.0, t * 1.1 + uSeed));
-  float fine = fbm3(polar(aa, 36.0, t * 2.4 + uSeed * 1.7));
-  float hair = noise3(polar(aa, 95.0, t * 3.0 + uSeed * 0.3));
-  float ridged = 1.0 - abs(2.0 * fine - 1.0);
-  return 0.42 * coarse + 0.43 * ridged + 0.15 * hair;
-}
+// Noise looked up from the tiling texture rather than computed.
+float tn(vec2 p) { return texture2D(tNoise, p * 0.0625).r; }    // smooth
+float tf(vec2 p) { return texture2D(tNoise, p * 0.0625).g; }    // layered
+float tf2(vec2 p) { return texture2D(tNoise, p * 0.0625).b; }   // layered, a different pattern
 
 // ---------- lighting ----------
 // How much of each directional light reaches this point: x for the window,
 // y for the flyer. Both pass through venetian blinds, so they fall in bars;
 // the window light also carries the slow shadows of rain running down the glass.
 vec2 lightShade(vec2 s) {
-  float rain = 0.84 + 0.32 * noise2(vec2(s.x * 6.5, s.y * 1.3 + uTime * 0.5));
+  float rain = 0.84 + 0.32 * tn(vec2(s.x * 6.5, s.y * 1.3 + uTime * 0.5));
   float slant = s.y * 2.5 + s.x * 0.4;
   float still = smoothstep(0.12, 0.40, abs(fract(slant) - 0.5));
   float moving = smoothstep(0.10, 0.36, abs(fract(slant * 1.15 + uBlinds) - 0.5));
@@ -168,7 +141,7 @@ float lashRow(float x, float d, float density, float lenBase, float lenVar, floa
 // Skin of an eyelid, lit as a surface draped over the eyeball. hgt is a small
 // height map (wrinkles) whose slope bends the surface normal.
 vec3 lidSkin(vec2 s, float hgt, float redness, float occlusion, vec2 shade) {
-  float pores = noise2(s * 105.0 + 5.0);
+  float pores = texture2D(tNoise, (s * 105.0 + 5.0) / 64.0).a;
   vec2 q = s - vec2(0.0, -0.05);
   vec3 n = normalize(vec3(q, sqrt(max(GLOBE_R * GLOBE_R - dot(q, q), 0.08))));
   vec2 slope = vec2(dFdx(hgt), dFdy(hgt)) / (uPx * IRIS_R);
@@ -220,12 +193,11 @@ void main() {
     float red = clamp(uBloodshot + 0.6 * uTears, 0.0, 1.0);
     vec3 albedo = mix(vec3(0.88, 0.85, 0.80), vec3(0.86, 0.70, 0.66), 0.35 * red);
     albedo = mix(albedo, vec3(0.80, 0.56, 0.50), smoothstep(1.3, 2.6, rr) * 0.75);       // pinker toward the corners
-    vec2 vq = p * 2.2 + 3.0 * vec2(fbm2(p * 1.3 + uSeed), fbm2(p * 1.3 + 7.3 + uSeed));
-    float vein = 1.0 - abs(2.0 * fbm2(vq) - 1.0);
+    float vein = texture2D(tSclera, p / ${SCLERA_SPAN.toFixed(1)} + 0.5).r;
     float veins = smoothstep(0.90 - 0.13 * red, 0.985, vein) * smoothstep(1.02, 1.5 - 0.3 * red, rr);
     albedo = mix(albedo, vec3(0.55, 0.11, 0.09), veins * (0.6 + 0.3 * red));
     // a faintly uneven wet surface catches the light in soft streaks
-    vec3 nWet = normalize(nGlobe + vec3(0.05 * (noise2(s * 9.0 + uSeed) - 0.5), 0.05 * (noise2(s * 9.0 + 4.0) - 0.5), 0.0));
+    vec3 nWet = normalize(nGlobe + vec3(0.05 * (tn(s * 9.0 + uSeed) - 0.5), 0.05 * (tn(s * 9.0 + 4.0) - 0.5), 0.0));
     sclera = albedo * lightDiffuse(nGlobe, 0.55, shade);
     sclera += lightSpecular(nWet, 34.0, shade) * (0.16 + 0.25 * uTears);
   }
@@ -233,21 +205,15 @@ void main() {
   // ---------- iris ----------
   vec3 iris = vec3(0.0);
   if (onEye && rr < 1.07) {
-    float pupilR = uPupil * (1.0 + 0.025 * (noise3(polar(a, 4.0, uSeed)) - 0.5));
+    // the pupil's edge is never a perfect circle
+    float pupilR = uPupil * (1.0 + 0.012 * sin(a * 3.0 + uSeed) * sin(a * 5.0 + 1.7 * uSeed));
     float t = clamp((rr - pupilR) / (1.0 - pupilR), 0.0, 1.0);
-    float h = irisHeight(a, t);
-
-    float tc = 0.30 + 0.16 * (noise3(polar(a, 5.0, uSeed * 2.0)) - 0.5);   // collarette
-    float inner = 1.0 - smoothstep(tc - 0.10, tc + 0.12, t);
-    vec3 albedo = mix(uColOuter, uColInner, inner);
-    float fleck = smoothstep(0.62, 0.9, noise3(polar(a, 11.0, t * 6.0 + uSeed * 5.0)));
-    albedo = mix(albedo, uColInner * 1.15, fleck * 0.35 * smoothstep(0.2, 0.5, t));
-    albedo *= 0.22 + 2.5 * h * h;
-    albedo += 0.22 * uColInner * exp(-pow((t - tc) / 0.04, 2.0)) * (0.5 + h);   // collarette ridge
-    float crypt = noise3(polar(a, 7.0, t * 5.0 + uSeed * 3.0));
-    albedo *= 1.0 - 0.6 * smoothstep(0.60, 0.82, crypt) * smoothstep(0.12, 0.3, t) * (1.0 - smoothstep(0.5, 0.8, t));
+    // colour and fibre relief come from the baked iris, which stretches with the pupil
+    vec4 baked = texture2D(tIris, vec2(a / 6.28318530718 + 0.5, t));
+    vec3 albedo = baked.rgb;
+    float h = baked.a;
     // contraction furrows (stronger when the pupil is wide and the iris bunches up)
-    float furrow = 0.5 + 0.5 * sin(t * 48.0 + 4.0 * noise3(polar(a, 2.0, uSeed)));
+    float furrow = 0.5 + 0.5 * sin(t * 48.0 + 2.0 * sin(a * 2.0 + uSeed));
     albedo *= 1.0 - (0.08 + 0.25 * uPupil) * smoothstep(0.5, 0.95, t) * furrow * furrow;
 
     // a bowl, roughened by the fibres
@@ -300,7 +266,7 @@ void main() {
   col *= 1.0 - 0.66 * smoothstep(0.46, 0.0, dUp);            // soft shadow under the upper lid
   col *= 1.0 - 0.42 * exp(-max(dUp, 0.0) / 0.03);            // tight contact shadow at the lash line
   col *= 1.0 - 0.26 * smoothstep(0.10, 0.0, dLo);
-  float wet = noise2(vec2(s.x * 11.0, uTime * 0.25));
+  float wet = tn(vec2(s.x * 11.0, uTime * 0.25));
   vec3 glint = uKeyCol * shade.x + uSweepCol * shade.y + uAmbient * 1.5;
   // tear meniscus: a bright line along the lower lid that thickens as the eye wells up
   float pool = smoothstep(0.020 + 0.03 * uTears, 0.005, abs(dLo - 0.014 - 0.012 * uTears));
@@ -314,10 +280,10 @@ void main() {
     float v = e / creaseAt;                                   // 0 at the margin, 1 at the crease
     float foldDepth = 1.0 - 0.72 * b;
     // fine wrinkles run along the lid and stretch out with it
-    float warp = noise2(vec2(s.x * 2.4, v * 2.0 + uSeed));
-    float lines = 1.0 - abs(2.0 * fbm2(vec2(s.x * 1.5 + 1.4 * warp, v * 4.2 + 0.8 * warp + uSeed)) - 1.0);
+    float warp = tn(vec2(s.x * 2.4, v * 2.0 + uSeed));
+    float lines = 1.0 - abs(2.0 * tf(vec2(s.x * 1.5 + 1.4 * warp, v * 4.2 + 0.8 * warp + uSeed)) - 1.0);
     lines = smoothstep(0.35, 1.0, lines);
-    float hgt = (0.2 + 0.4 * uAge) * lines * (1.0 - 0.5 * b) * smoothstep(1.6, 0.9, v) + 0.26 * noise2(s * 17.0 + 2.0);
+    float hgt = (0.2 + 0.4 * uAge) * lines * (1.0 - 0.5 * b) * smoothstep(1.6, 0.9, v) + 0.26 * tn(s * 17.0 + 2.0);
     float below = max(1.0 - v, 0.0) * creaseAt;               // distance below the crease
     float above = max(v - 1.0, 0.0) * creaseAt;
     float foldShadow = exp(-pow(below / 0.05, 2.0)) * step(v, 1.0) * foldDepth;
@@ -334,16 +300,16 @@ void main() {
   // ---------- lower lid ----------
   if (dLo < 0.012) {
     float e = max(-dLo, 0.0);                                 // distance below the lid margin
-    float warp = noise2(vec2(s.x * 2.2 + 5.0, e * 3.0 + uSeed));
-    float lines = 1.0 - abs(2.0 * fbm2(vec2(s.x * 1.4 + 1.3 * warp + 3.0, e * 5.0 + uSeed + 4.0)) - 1.0);
+    float warp = tn(vec2(s.x * 2.2 + 5.0, e * 3.0 + uSeed));
+    float lines = 1.0 - abs(2.0 * tf2(vec2(s.x * 1.4 + 1.3 * warp + 3.0, e * 5.0 + uSeed + 4.0)) - 1.0);
     lines = smoothstep(0.35, 1.0, lines);
-    float hgt = (0.18 + 0.36 * uAge) * lines * smoothstep(0.03, 0.14, e) + 0.26 * noise2(s * 17.0 + 9.0);
+    float hgt = (0.18 + 0.36 * uAge) * lines * smoothstep(0.03, 0.14, e) + 0.26 * tn(s * 17.0 + 9.0);
     float bag = exp(-pow((e - 0.36 - 0.04 * x2) / 0.06, 2.0));   // the soft fold under the eye
     float occ = (1.0 - (0.16 + 0.22 * uAge) * bag) * (1.0 - 0.15 * smoothstep(0.9, 1.9, abs(s.x)));
     vec3 lid = lidSkin(s, hgt, 0.08 + 0.38 * exp(-e / 0.08) + 0.18 * bag + 0.35 * uTears * exp(-e / 0.15), occ, shade);
     // the waterline: the wet inner rim of the lid, facing up toward the camera
     float rim = smoothstep(0.050, 0.034, e);
-    vec3 water = vec3(0.86, 0.50, 0.47) * (0.72 + 0.28 * noise2(vec2(s.x * 30.0, e * 60.0))) * lightDiffuse(vec3(0.0, 0.5, 0.87), 0.5, shade);
+    vec3 water = vec3(0.86, 0.50, 0.47) * (0.72 + 0.28 * tn(vec2(s.x * 30.0, e * 60.0))) * lightDiffuse(vec3(0.0, 0.5, 0.87), 0.5, shade);
     water += glint * (0.26 + 0.5 * uTears) * smoothstep(0.012, 0.002, abs(e - 0.013)) * (0.3 + 0.7 * wet);
     lid = mix(lid, water, rim);
     lid *= 1.0 - (0.25 + 0.5 * uLiner) * exp(-pow((e - 0.055) / 0.012, 2.0));   // lash line just below the rim
@@ -368,8 +334,8 @@ void main() {
   // ---------- cigarette smoke drifting between the eye and the lens ----------
   if (uSmoke > 0.01) {
     vec2 q = screen * 1.25 + vec2(uTime * 0.07, -uTime * 0.21);
-    vec2 curl = vec2(fbm2(q * 0.8 + 3.0), fbm2(q * 0.8 + 9.0 + uTime * 0.05));
-    float density = smoothstep(0.34, 0.8, fbm2(q + 1.6 * curl)) * uSmoke;
+    vec2 curl = vec2(tf(q * 0.8 + 3.0), tf2(q * 0.8 + 9.0 + uTime * 0.05));
+    float density = smoothstep(0.34, 0.8, tf(q + 1.6 * curl)) * uSmoke;
     vec3 smoke = (uAmbient * 1.6 + uKeyCol * 0.42 * shade.x + uSweepCol * 0.6 * shade.y + uEmberCol * 0.5) * vec3(0.86, 0.88, 0.92);
     col = mix(col, smoke, clamp(density * 0.8, 0.0, 0.85));
   }

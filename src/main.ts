@@ -8,6 +8,7 @@ import { DEFAULT_LOOK, EyeRenderer, IRIS_PRESETS } from './eye/EyeRenderer';
 import { Readouts } from './crt/Readouts';
 import { Machine } from './machine/Machine';
 import { LightRig } from './scene/LightRig';
+import { AdaptiveResolution } from './scene/AdaptiveResolution';
 import { buildRoom } from './scene/Room';
 import { Cigarette, DRAG_SECONDS } from './scene/Cigarette';
 import { SmokeLayer, SmokePuff } from './scene/Smoke';
@@ -29,10 +30,14 @@ import type { PublicCharacter } from './game/types';
 const canvas = document.getElementById('scene') as HTMLCanvasElement;
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false });
 const MAX_RATIO = Math.min(window.devicePixelRatio, 2);
-let pixelRatio = Math.min(MAX_RATIO, 0.8);   // start low, climb while the GPU keeps up
-renderer.setPixelRatio(pixelRatio);
+// Sharpness is chosen at run time: as high as the GPU can hold at full frame rate.
+const resolution = new AdaptiveResolution(MAX_RATIO, () => resize());
+renderer.setPixelRatio(resolution.ratio);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
+// Shadows only change when the bellows move or a flyer passes, so the shadow
+// map is refreshed every few frames instead of every frame (see the loop).
+renderer.shadowMap.autoUpdate = false;
 renderer.toneMappingExposure = 1.0;
 
 const scene = new THREE.Scene();
@@ -57,22 +62,19 @@ scene.add(machine.group);
 
 // Smoke: one bank behind the machine catching the window light, one thin veil in front.
 const smokeBack = new SmokeLayer({
-  width: 36, height: 17, position: [0, 3.5, -5], lightPos: [0.66, 0.5], density: 0.6, scale: 2.2, shafts: 1.0, offset: 0, resolution: 320,
-});
-const smokeMid = new SmokeLayer({
-  width: 26, height: 12, position: [0, 3, -2.9], lightPos: [0.66, 0.52], density: 0.22, scale: 1.7, shafts: 0.35, offset: 31.4, resolution: 224,
+  width: 36, height: 17, position: [0, 3.5, -5], lightPos: [0.66, 0.5], density: 0.7, scale: 2.2, shafts: 1.1, offset: 0, resolution: 256,
 });
 const smokeFront = new SmokeLayer({
   width: 16, height: 8, position: [0.3, 2, 4.5], lightPos: [0.62, 0.56], density: 0.07, scale: 1.3, shafts: 0.0, offset: 77.7, resolution: 224,
 });
-const smokeLayers = [smokeBack, smokeMid, smokeFront];
+const smokeLayers = [smokeBack, smokeFront];
 const smokeBase = smokeLayers.map((l) => l.uniforms.uDensity.value as number);
 const shaftBase = smokeLayers.map((l) => l.uniforms.uShafts.value as number);
 scene.add(...smokeLayers.map((l) => l.mesh));
 
 // The subject's cigarette: its smoke rises from their side of the table, behind the machine.
 const cigarette = new Cigarette();
-const puff = new SmokePuff(smokeMid, [1.4, 3.3, -3.4]);
+const puff = new SmokePuff(smokeBack, [1.4, 3.3, -3.4]);
 scene.add(puff.mesh);
 
 // ---------- post-processing ----------
@@ -90,11 +92,11 @@ composer.addPass(new EffectPass(camera, bloom, chroma, vignette, tone, grain));
 
 function resize(): void {
   const w = window.innerWidth, h = window.innerHeight;
-  renderer.setPixelRatio(pixelRatio);
+  renderer.setPixelRatio(resolution.ratio);
   renderer.setSize(w, h, false);
   composer.setSize(w, h);
   // the main CRT covers about a third of the frame height; oversample it 1.5x
-  eye.setHeight(Math.min(1152, h * pixelRatio * 0.34 * 1.5));
+  eye.setHeight(Math.min(1152, h * resolution.ratio * 0.34 * 1.5));
   camera.aspect = w / h;
   // keep the whole machine in frame on narrow windows
   const minHalfWidth = 4.6;
@@ -106,7 +108,6 @@ window.addEventListener('resize', resize);
 resize();
 
 // ---------- debug controls ----------
-const ui2 = { autoResolution: true, pixelRatio: pixelRatio };
 // The debug panel shows the hidden model, so it only appears with ?debug in the address.
 const DEBUG = new URLSearchParams(window.location.search).has('debug');
 const gui = new GUI({ title: 'VK debug' });
@@ -163,7 +164,7 @@ function seatSubject(profile: SubjectProfile, character?: PublicCharacter, smoke
   ui.iris = character?.iris ?? irises[Math.floor(Math.random() * irises.length)];
   ui.seed = character?.irisSeed ?? Math.round(Math.random() * 500) / 10;
   eye.setPreset(ui.iris);
-  eye.material.uniforms.uSeed.value = ui.seed;
+  eye.setSeed(ui.seed);
   ui.identity = 'hidden';
   ui.latency = sim.model.latency;
   ui.blushGain = sim.model.blushGain;
@@ -205,7 +206,7 @@ fModel.close();
 
 const fEye = gui.addFolder('Eye');
 fEye.add(ui, 'iris', Object.keys(IRIS_PRESETS)).onChange((v: string) => eye.setPreset(v));
-fEye.add(ui, 'seed', 0, 50, 0.1).onChange((v: number) => { eye.material.uniforms.uSeed.value = v; });
+fEye.add(ui, 'seed', 0, 50, 0.1).onChange((v: number) => eye.setSeed(v));
 fEye.add(sim, 'autoBlink');
 fEye.add(sim, 'manualBlink', 0, 1, 0.01);
 fEye.add(ui, 'blink');
@@ -219,8 +220,8 @@ fAtmo.add(ui, 'bloom', 0, 3, 0.01).onChange((v: number) => { bloom.intensity = v
 fAtmo.add(ui, 'exposure', 0.3, 2.5, 0.01).onChange((v: number) => { renderer.toneMappingExposure = v; });
 fAtmo.add({ flyer: () => lights.trigger() }, 'flyer').name('send a flyer past');
 fAtmo.add(lights, 'traffic', 0, 4, 0.1);
-fAtmo.add(ui2, 'autoResolution');
-fAtmo.add(ui2, 'pixelRatio', 0.6, MAX_RATIO, 0.01).listen().onChange((v: number) => { pixelRatio = v; resize(); });
+fAtmo.add(resolution, 'enabled').name('autoResolution');
+fAtmo.add(resolution, 'ratio', 0.6, MAX_RATIO, 0.01).name('pixelRatio').listen().onChange((v: number) => resolution.set(v));
 fAtmo.close();
 
 window.addEventListener('keydown', (e) => {
@@ -229,43 +230,6 @@ window.addEventListener('keydown', (e) => {
     stimulate(ui.intensity);
   }
 });
-
-// ---------- adaptive resolution ----------
-// Render as sharp as the GPU can sustain. The fastest frame pace seen so far is
-// taken as the display's own limit (some displays and embedded panes cap at 30 or
-// 60 Hz), and the pixel ratio climbs until frames start falling behind that pace.
-let frameAcc = 0, frameCount = 0, lastStamp = performance.now(), settle = 3;
-let bestPace = Infinity, ceiling = MAX_RATIO, ceilingUntil = 0, lastMove = 0;
-function adaptResolution(): void {
-  const now = performance.now();
-  frameAcc += Math.min(now - lastStamp, 250);
-  lastStamp = now;
-  if (++frameCount < 20) return;
-  const avg = frameAcc / frameCount;
-  frameAcc = 0;
-  frameCount = 0;
-  if (!ui2.autoResolution || document.hidden) return;
-  if (settle > 0) { settle--; return; }
-  if (avg > 4) bestPace = Math.min(bestPace, avg);
-  if (now > ceilingUntil) ceiling = MAX_RATIO;
-  let next = pixelRatio;
-  if (avg > bestPace * 1.3) {
-    if (lastMove > 0) { ceiling = pixelRatio * 0.88; ceilingUntil = now + 30000; }   // that step up was too much
-    next = Math.max(0.6, pixelRatio * 0.86);
-    lastMove = -1;
-  } else if (avg < bestPace * 1.12 && pixelRatio < Math.min(MAX_RATIO, ceiling) - 0.01) {
-    next = Math.min(MAX_RATIO, ceiling, pixelRatio * 1.12);
-    lastMove = 1;
-  } else {
-    lastMove = 0;
-  }
-  if (Math.abs(next - pixelRatio) > 0.01) {
-    pixelRatio = next;
-    ui2.pixelRatio = next;
-    settle = 2;
-    resize();
-  }
-}
 
 seatSubject(rollProfile());
 
@@ -355,12 +319,14 @@ let exposure = 1;
 let focus = 1;
 let frameIndex = 0;
 function frame(): void {
-  adaptResolution();
+  resolution.frame();
   const dt = Math.min(clock.getDelta(), 0.05);
   const t = clock.elapsedTime;
 
   lights.update(dt);
   lightRoom(lights.state);
+  // the light is moving during a flyby, so shadows follow it more closely then
+  if (frameIndex % (lights.state.sweep > 0.02 ? 2 : 4) === 0) renderer.shadowMap.needsUpdate = true;
   sim.setLight(lights.state.level);
   script.update(dt);
   sim.update(dt);
@@ -397,13 +363,13 @@ function frame(): void {
 
   smokeTime += dt * ui.smokeSpeed;
   smokeLayers.forEach((l, i) => {
-    const u = l.uniforms;
-    u.uTime.value = smokeTime;
-    u.uDensity.value = smokeBase[i] * ui.smoke;
-    u.uShafts.value = shaftBase[i] * ui.shafts * (1 + 1.8 * lights.state.sweep);
+    l.uniforms.uDensity.value = smokeBase[i] * ui.smoke;
+    l.uniforms.uShafts.value = shaftBase[i] * ui.shafts * (1 + 1.8 * lights.state.sweep);
   });
-  // smoke drifts slowly: refresh one layer per frame
-  smokeLayers[frameIndex++ % smokeLayers.length].render(renderer);
+  // Smoke swirls slowly, so each sheet is recomputed on alternate frames and
+  // glides in between.
+  smokeLayers[frameIndex++ % smokeLayers.length].render(renderer, smokeTime);
+  for (const l of smokeLayers) l.present(smokeTime);
 
   // slow handheld drift
   camera.position.set(0.3 + 0.14 * Math.sin(t * 0.11), 1.75 + 0.05 * Math.sin(t * 0.17 + 1.0), CAM_DIST);
@@ -417,4 +383,4 @@ function frame(): void {
 requestAnimationFrame(frame);
 
 // handles for console tuning during development
-Object.assign(window, { vk: { sim, eye, machine, camera, renderer, composer, smokeLayers, ui, ui2, gui, lights, cigarette, perform, readouts, seatSubject, stimulate, interview, hud, voice, ambience } });
+Object.assign(window, { vk: { sim, eye, machine, camera, renderer, composer, smokeLayers, ui, resolution, gui, lights, cigarette, perform, readouts, seatSubject, stimulate, interview, hud, voice, ambience } });

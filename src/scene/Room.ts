@@ -37,6 +37,17 @@ void main() {
 }
 `;
 
+const glowFragment = /* glsl */ `
+precision highp float;
+varying vec2 vUv;
+uniform vec3 uColor;
+void main() {
+  vec2 c = vUv * 2.0 - 1.0;
+  float fall = max(0.0, 1.0 - dot(c, c));
+  gl_FragColor = vec4(uColor * fall * fall, 1.0);
+}
+`;
+
 const WARM = new THREE.Color(0xffe2b8);
 const COOL = new THREE.Color(0xdfeaff);
 
@@ -92,7 +103,7 @@ export function buildRoom(scene: THREE.Scene, renderer: THREE.WebGLRenderer): Ro
   key.position.set(7, 6.5, -9);
   key.target.position.set(0.5, 1, 0);
   key.castShadow = true;
-  key.shadow.mapSize.set(2048, 2048);
+  key.shadow.mapSize.set(1536, 1536);
   key.shadow.camera.left = -7;
   key.shadow.camera.right = 7;
   key.shadow.camera.top = 7;
@@ -109,12 +120,24 @@ export function buildRoom(scene: THREE.Scene, renderer: THREE.WebGLRenderer): Ro
   fill.position.set(-5, 5, 9);
   scene.add(fill);
 
-  const screenGlow = new THREE.PointLight(0xc8e89a, 5, 7, 2);  // main CRT spilling onto the table
-  screenGlow.position.set(0.45, 1.1, 2.9);
-  scene.add(screenGlow);
-  const smallGlow = new THREE.PointLight(0x8fe6ee, 3, 5, 2);
-  smallGlow.position.set(-2.0, 1.4, 2.4);
-  scene.add(smallGlow);
+  // The screens' glow on the table. Painted on rather than cast by real lights:
+  // every extra light is paid for on every lit pixel in the scene.
+  const glow = (color: number, level: number, w: number, d: number, x: number, z: number) => {
+    const mesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(w, d),
+      new THREE.ShaderMaterial({
+        vertexShader: basicVertex, fragmentShader: glowFragment,
+        uniforms: { uColor: { value: new THREE.Color(color).multiplyScalar(level) } },
+        transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
+      }),
+    );
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.position.set(x, 0.012, z);
+    scene.add(mesh);
+  };
+  glow(0xc8e89a, 0.26, 6.5, 4.6, 0.45, 3.2);   // main CRT
+  glow(0x8fe6ee, 0.18, 4.6, 3.6, -2.0, 2.9);   // small monitors
+  glow(0xffa838, 0.12, 1.8, 1.6, 2.05, 2.5);   // amber key
 
   return (light) => {
     // A passing flyer rides on the window light rather than adding a light of its

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { LightState } from '../scene/LightRig';
+import { bakeVertex, irisBakeFragment, makeNoiseTexture, scleraBakeFragment } from './eyeBake';
 import { IRIS_RADIUS, eyeFragment, eyeVertex } from './eyeShader';
 
 export interface IrisPreset {
@@ -36,6 +37,25 @@ export class EyeRenderer {
   readonly material: THREE.ShaderMaterial;
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  // Baked detail: redrawn only when the subject's iris or pattern changes.
+  private readonly irisBake = new THREE.WebGLRenderTarget(2048, 384, {
+    type: THREE.HalfFloatType, depthBuffer: false,
+    minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter,
+    wrapS: THREE.RepeatWrapping, wrapT: THREE.ClampToEdgeWrapping,
+  });
+  private readonly scleraBake = new THREE.WebGLRenderTarget(512, 512, {
+    depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter,
+  });
+  private readonly irisBakeMaterial = new THREE.ShaderMaterial({
+    vertexShader: bakeVertex, fragmentShader: irisBakeFragment, depthTest: false, depthWrite: false,
+    uniforms: { uSeed: { value: 1 }, uColInner: { value: new THREE.Vector3() }, uColOuter: { value: new THREE.Vector3() } },
+  });
+  private readonly scleraBakeMaterial = new THREE.ShaderMaterial({
+    vertexShader: bakeVertex, fragmentShader: scleraBakeFragment, depthTest: false, depthWrite: false,
+    uniforms: { uSeed: { value: 1 } },
+  });
+  private readonly quad: THREE.Mesh;
+  private stale = true;
 
   constructor(width = 1280, height = 960) {
     this.target = new THREE.WebGLRenderTarget(width, height, {
@@ -79,9 +99,13 @@ export class EyeRenderer {
         uBloodshot: { value: 0 },
         uTears: { value: 0 },
         uSmoke: { value: 0 },
+        tIris: { value: this.irisBake.texture },
+        tSclera: { value: this.scleraBake.texture },
+        tNoise: { value: makeNoiseTexture() },
       },
     });
-    this.scene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.material));
+    this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.material);
+    this.scene.add(this.quad);
     this.setPreset('hazel');
     this.setLook(DEFAULT_LOOK);
   }
@@ -104,6 +128,32 @@ export class EyeRenderer {
     (u.uColInner.value as THREE.Vector3).fromArray(p.inner);
     (u.uColOuter.value as THREE.Vector3).fromArray(p.outer);
     (u.uColRim.value as THREE.Vector3).fromArray(p.rim);
+    this.stale = true;
+  }
+
+  /** The pattern of this particular eye: fibres, flecks, veins. */
+  setSeed(seed: number): void {
+    this.material.uniforms.uSeed.value = seed;
+    this.stale = true;
+  }
+
+  /** Redraw the baked textures for the current iris colours and seed. */
+  private bake(renderer: THREE.WebGLRenderer): void {
+    const u = this.material.uniforms;
+    const prev = renderer.getRenderTarget();
+    const iu = this.irisBakeMaterial.uniforms;
+    iu.uSeed.value = u.uSeed.value;
+    (iu.uColInner.value as THREE.Vector3).copy(u.uColInner.value as THREE.Vector3);
+    (iu.uColOuter.value as THREE.Vector3).copy(u.uColOuter.value as THREE.Vector3);
+    this.scleraBakeMaterial.uniforms.uSeed.value = u.uSeed.value;
+    for (const [material, target] of [[this.irisBakeMaterial, this.irisBake], [this.scleraBakeMaterial, this.scleraBake]] as const) {
+      this.quad.material = material;
+      renderer.setRenderTarget(target);
+      renderer.render(this.scene, this.camera);
+    }
+    this.quad.material = this.material;
+    renderer.setRenderTarget(prev);
+    this.stale = false;
   }
 
   setLook(look: EyeLook): void {
@@ -127,11 +177,13 @@ export class EyeRenderer {
 
   /** Draw the eye straight to the canvas, bypassing the scene. For inspecting the shader. */
   renderToScreen(renderer: THREE.WebGLRenderer): void {
+    if (this.stale) this.bake(renderer);
     renderer.setRenderTarget(null);
     renderer.render(this.scene, this.camera);
   }
 
   render(renderer: THREE.WebGLRenderer): void {
+    if (this.stale) this.bake(renderer);
     const prev = renderer.getRenderTarget();
     renderer.setRenderTarget(this.target);
     renderer.render(this.scene, this.camera);

@@ -14,7 +14,6 @@ Nothing here is scheduled.
 - Reflections in the cornea taken from the actual scene (the examiner, the
   machine's screens) rather than a drawn window.
 - Iris seen through the cornea with true refraction as the eye turns.
-- Fine iris detail shimmers when seen unfiltered; soften or supersample it.
 - The `?debug&eye` view can render zoomed in after the window is resized.
 - Motion, further: head turns rather than only shifts; more cues (a laugh, a
   shrug felt as a head movement, a flinch).
@@ -39,7 +38,11 @@ Nothing here is scheduled.
 
 ## Performance
 
-- Further cost reduction on integrated graphics so full resolution holds 60 fps.
+- Remaining cost is mostly per-pixel: the post-processing passes and the two
+  smoke sheets. Half-resolution bloom, or compositing smoke at lower
+  resolution, would let integrated graphics hold a higher pixel ratio.
+- Measure GPU time directly (timer queries) so resolution can be raised with
+  known headroom instead of by probing.
 
 ## Audio
 

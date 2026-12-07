@@ -1,0 +1,94 @@
+const STORAGE_KEY = 'vk-pixel-ratio';
+const WINDOW = 20;          // frames per measurement
+const MIN_RATIO = 0.6;
+
+/**
+ * Chooses the sharpest pixel ratio the GPU can hold at the display's full
+ * refresh rate.
+ *
+ * A frame that takes slightly too long does not arrive slightly late: it waits
+ * for the next refresh, so 17 ms of work on a 60 Hz screen shows at 30 fps. So
+ * the measure here is not average frame time but how many frames missed their
+ * refresh. The refresh interval itself is learned from the shortest gaps seen,
+ * which is why the session starts at a low ratio: at least some frames must be
+ * on time for the true rate to show.
+ */
+export class AdaptiveResolution {
+  enabled = true;
+  ratio: number;
+  private readonly gaps: number[] = [];
+  private last = performance.now();
+  private refresh = Infinity;       // ms between display refreshes, as far as we have seen
+  private settle = 3;               // windows to ignore after a change (resizing hitches)
+  private clean = 0;                // consecutive windows with no missed frames
+  private ceiling: number;
+  private ceilingUntil = 0;
+  private holdMs = 60_000;
+  private lastMove = 0;
+  private everMissed = false;
+
+  constructor(private readonly maxRatio: number, private readonly apply: (ratio: number) => void) {
+    this.ceiling = maxRatio;
+    // start a little under what worked last time, or low if this is the first visit
+    const saved = Number((() => { try { return localStorage.getItem(STORAGE_KEY); } catch { return null; } })());
+    this.ratio = Math.min(maxRatio, saved > 0 ? Math.max(MIN_RATIO, saved * 0.85) : MIN_RATIO);
+  }
+
+  /** Force a ratio (from the debug panel). */
+  set(ratio: number): void {
+    this.ratio = ratio;
+    this.settle = 2;
+    this.apply(ratio);
+  }
+
+  /** Call once per frame. */
+  frame(): void {
+    const now = performance.now();
+    this.gaps.push(Math.min(now - this.last, 250));
+    this.last = now;
+    if (this.gaps.length < WINDOW) return;
+    const gaps = this.gaps.splice(0).sort((a, b) => a - b);
+    if (!this.enabled || document.hidden) return;
+    if (this.settle > 0) { this.settle--; return; }
+
+    // the display's pace: the quickest frames we have managed (ignoring flukes)
+    const quick = gaps[Math.floor(gaps.length * 0.2)];
+    if (quick > 4) this.refresh = Math.min(this.refresh, quick);
+    const missed = gaps.filter((g) => g > this.refresh * 1.5).length / gaps.length;
+    if (now > this.ceilingUntil) this.ceiling = this.maxRatio;
+
+    let next = this.ratio;
+    if (missed > 0.15) {
+      if (this.lastMove > 0) {
+        // that step up was too much: stay below it for a while, longer each time it happens
+        this.ceiling = this.ratio * 0.92;
+        this.ceilingUntil = now + this.holdMs;
+        this.holdMs = Math.min(this.holdMs * 2, 600_000);
+      }
+      next = Math.max(MIN_RATIO, this.ratio * (missed > 0.6 ? 0.8 : 0.9));
+      this.everMissed = true;
+      this.clean = 0;
+      this.lastMove = -1;
+    } else if (missed === 0) {
+      this.clean++;
+      // climb quickly until the first miss, cautiously after
+      const needed = this.everMissed ? 3 : 1;
+      const limit = Math.min(this.maxRatio, this.ceiling);
+      if (this.clean >= needed && this.ratio < limit - 0.01) {
+        next = Math.min(limit, this.ratio * (this.everMissed ? 1.08 : 1.22));
+        this.clean = 0;
+        this.lastMove = 1;
+      } else if (this.clean >= 6) {
+        this.lastMove = 0;
+        try { localStorage.setItem(STORAGE_KEY, this.ratio.toFixed(2)); } catch { /* not persisted */ }
+      }
+    } else {
+      this.clean = 0;
+    }
+    if (Math.abs(next - this.ratio) > 0.005) {
+      this.ratio = next;
+      this.settle = 1;
+      this.apply(next);
+    }
+  }
+}

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { createCrtMaterial } from '../crt/crtMaterial';
 import type { Biometrics } from '../sim/SubjectSim';
 
@@ -86,6 +87,7 @@ export class Machine {
     this.redBar = lights.redBar;
     this.buildBellows();
     this.sensorLed = this.buildArm();
+    this.mergeStatic();
 
     this.group.traverse((o) => {
       const m = o as THREE.Mesh;
@@ -99,14 +101,16 @@ export class Machine {
   // ---------- helpers ----------
   private box(w: number, h: number, d: number, x: number, y: number, z: number, mat: THREE.Material, r = 0.04): THREE.Mesh {
     const rr = Math.min(r, Math.min(w, h, d) * 0.49);
-    const mesh = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 5, rr), mat);
+    // small parts get fewer facets on their rounded edges: nobody can see the difference
+    const segments = Math.max(w, h, d) > 1.5 ? 4 : 2;
+    const mesh = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, segments, rr), mat);
     mesh.position.set(x, y, z);
     this.group.add(mesh);
     return mesh;
   }
 
   private cyl(r: number, len: number, x: number, y: number, z: number, mat: THREE.Material, axis: 'x' | 'y' | 'z' = 'z'): THREE.Mesh {
-    const mesh = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 40), mat);
+    const mesh = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, r > 0.1 ? 32 : 16), mat);
     if (axis === 'z') mesh.rotation.x = Math.PI / 2;
     if (axis === 'x') mesh.rotation.z = Math.PI / 2;
     mesh.position.set(x, y, z);
@@ -139,6 +143,36 @@ export class Machine {
     return new THREE.MeshStandardMaterial({
       color: 0x0c0c0c, emissive: color, emissiveIntensity: intensity, roughness: 0.35, metalness: 0,
     });
+  }
+
+  /**
+   * Fuse every fixed part that shares a material into one mesh. The machine is
+   * built from over a hundred pieces; drawn separately, each costs a draw call
+   * in the main pass and another in the shadow pass.
+   */
+  private mergeStatic(): void {
+    this.group.updateMatrixWorld(true);
+    const byMaterial = new Map<THREE.Material, THREE.Mesh[]>();
+    for (const child of [...this.group.children]) {
+      const mesh = child as THREE.Mesh;
+      if (!mesh.isMesh || Array.isArray(mesh.material)) continue;
+      if (![this.casing, this.casingDark, this.matte, this.chrome].includes(mesh.material as never)) continue;
+      const list = byMaterial.get(mesh.material) ?? [];
+      list.push(mesh);
+      byMaterial.set(mesh.material, list);
+    }
+    for (const [material, meshes] of byMaterial) {
+      // boxes come without an index and cylinders with one: merging needs them alike
+      const parts = meshes.map((m) => (m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone()).applyMatrix4(m.matrix));
+      const merged = mergeGeometries(parts, false);
+      if (!merged) continue;   // incompatible parts: leave them as they are
+      for (const m of meshes) {
+        this.group.remove(m);
+        m.geometry.dispose();
+      }
+      parts.forEach((g) => g.dispose());
+      this.group.add(new THREE.Mesh(merged, material));
+    }
   }
 
   // ---------- parts ----------

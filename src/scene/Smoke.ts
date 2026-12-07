@@ -33,10 +33,13 @@ float noise(vec2 x) {
   return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x),
              mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
 }
-float fbm(vec2 p) {
+// Layered noise. Fewer octaves where the result only steers other noise:
+// fine detail there is invisible and costs the same as anywhere else.
+float fbm(vec2 p, int octaves) {
   float a = 0.5, s = 0.0;
   mat2 m = mat2(0.8, -0.6, 0.6, 0.8);
   for (int i = 0; i < 6; i++) {
+    if (i >= octaves) break;
     s += a * noise(p);
     p = m * p * 2.02 + 11.7;
     a *= 0.5;
@@ -50,10 +53,10 @@ void main() {
   q.x += t * 0.30;
   q.y -= t * 0.05;
   // domain warping gives the curling, folding motion of smoke
-  vec2 w = vec2(fbm(q * 0.8 + vec2(0.0, t * 0.10)), fbm(q * 0.8 + vec2(5.2, -t * 0.08)));
-  vec2 w2 = vec2(fbm(q * 1.6 + 2.5 * w + vec2(1.7, t * 0.13)), fbm(q * 1.6 + 2.5 * w + vec2(8.3, 2.8)));
-  float d = fbm(q + 2.2 * w2);
-  float wisps = fbm(q * 2.6 + 3.0 * w + vec2(t * 0.22, 0.0));
+  vec2 w = vec2(fbm(q * 0.8 + vec2(0.0, t * 0.10), 3), fbm(q * 0.8 + vec2(5.2, -t * 0.08), 3));
+  vec2 w2 = vec2(fbm(q * 1.6 + 2.5 * w + vec2(1.7, t * 0.13), 3), fbm(q * 1.6 + 2.5 * w + vec2(8.3, 2.8), 3));
+  float d = fbm(q + 2.2 * w2, 5);
+  float wisps = fbm(q * 2.6 + 3.0 * w + vec2(t * 0.22, 0.0), 4);
   d = smoothstep(0.30, 0.86, d * 0.72 + wisps * 0.36);
 
   vec2 lp = (vUv - uLightPos) * vec2(uAspect, 1.0);
@@ -78,7 +81,8 @@ const blitFragment = /* glsl */ `
 precision highp float;
 varying vec2 vUv;
 uniform sampler2D tMap;
-void main() { gl_FragColor = texture2D(tMap, vUv); }
+uniform vec2 uShift;
+void main() { gl_FragColor = texture2D(tMap, vUv + uShift); }
 `;
 const quadVertex = /* glsl */ `
 varying vec2 vUv;
@@ -109,6 +113,8 @@ export class SmokeLayer {
   private readonly target: THREE.WebGLRenderTarget;
   private readonly simScene = new THREE.Scene();
   private readonly simCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  private readonly shift: THREE.Vector2;
+  private simulatedAt = 0;
 
   constructor(o: SmokeOptions) {
     const aspect = o.width / o.height;
@@ -143,17 +149,33 @@ export class SmokeLayer {
       fragmentShader: blitFragment,
       transparent: true,
       depthWrite: false,
-      uniforms: { tMap: { value: this.target.texture } },
+      uniforms: { tMap: { value: this.target.texture }, uShift: { value: new THREE.Vector2() } },
     });
+    this.shift = mat.uniforms.uShift.value as THREE.Vector2;
     this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(o.width, o.height), mat);
     this.mesh.position.set(...o.position);
   }
 
-  render(renderer: THREE.WebGLRenderer): void {
+  /** Recompute the smoke for this moment. Need not happen every frame: see present(). */
+  render(renderer: THREE.WebGLRenderer, time: number): void {
+    this.uniforms.uTime.value = time;
+    this.simulatedAt = time;
     const prev = renderer.getRenderTarget();
     renderer.setRenderTarget(this.target);
     renderer.render(this.simScene, this.simCamera);
     renderer.setRenderTarget(prev);
+  }
+
+  /**
+   * Call every frame. Between simulations the sheet keeps drifting at the
+   * smoke's own speed, so the motion stays smooth while the costly swirling
+   * is only recomputed every few frames.
+   */
+  present(time: number): void {
+    const since = (time - this.simulatedAt) * (this.uniforms.uSpeed.value as number);
+    const aspect = this.uniforms.uAspect.value as number;
+    const scale = this.uniforms.uScale.value as number;
+    this.shift.set((since * 0.3) / (aspect * scale), (-since * 0.05) / scale);
   }
 }
 
