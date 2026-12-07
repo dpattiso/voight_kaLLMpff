@@ -1,0 +1,307 @@
+import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { createCrtMaterial } from '../crt/crtMaterial';
+import type { Biometrics } from '../sim/SubjectSim';
+
+export interface MachineTextures {
+  eye: THREE.Texture;
+  pulse: THREE.Texture;
+  blush: THREE.Texture;
+  led: THREE.Texture;
+}
+
+/** Smudged, scratched roughness map so the casing catches light unevenly. */
+function makeWearTexture(): THREE.CanvasTexture {
+  const size = 1024;
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#b4b4b4';
+  ctx.fillRect(0, 0, size, size);
+  for (let i = 0; i < 260; i++) {
+    const x = Math.random() * size, y = Math.random() * size, r = 30 + Math.random() * 160;
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+    const v = Math.random() > 0.5 ? 255 : 70;
+    g.addColorStop(0, `rgba(${v},${v},${v},0.10)`);
+    g.addColorStop(1, `rgba(${v},${v},${v},0)`);
+    ctx.fillStyle = g;
+    ctx.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+  ctx.lineCap = 'round';
+  for (let i = 0; i < 900; i++) {
+    const x = Math.random() * size, y = Math.random() * size;
+    const a = Math.random() * Math.PI, l = 4 + Math.random() * 60;
+    ctx.strokeStyle = `rgba(255,255,255,${0.04 + Math.random() * 0.14})`;
+    ctx.lineWidth = 0.5 + Math.random();
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l);
+    ctx.stroke();
+  }
+  const img = ctx.getImageData(0, 0, size, size);
+  for (let i = 0; i < img.data.length; i += 4) {
+    const n = (Math.random() - 0.5) * 22;
+    img.data[i] += n; img.data[i + 1] += n; img.data[i + 2] += n;
+  }
+  ctx.putImageData(img, 0, 0);
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.anisotropy = 8;
+  return tex;
+}
+
+export class Machine {
+  readonly group = new THREE.Group();
+  private readonly crts: THREE.ShaderMaterial[] = [];
+  private readonly fins: THREE.Group[] = [];
+  private readonly gauge: THREE.MeshStandardMaterial[] = [];
+  private readonly amber: THREE.MeshStandardMaterial;
+  private readonly redBar: THREE.MeshStandardMaterial;
+  private readonly sensorLed: THREE.MeshStandardMaterial;
+  private readonly casing: THREE.MeshStandardMaterial;
+  private readonly casingDark: THREE.MeshStandardMaterial;
+  private readonly matte: THREE.MeshStandardMaterial;
+  private readonly chrome: THREE.MeshStandardMaterial;
+
+  constructor(tex: MachineTextures) {
+    const wear = makeWearTexture();
+    // Standard (not physical/clearcoat) materials: the casing covers half the
+    // frame, so its per-pixel cost decides the frame rate on integrated GPUs.
+    this.casing = new THREE.MeshStandardMaterial({
+      color: 0x2d3034, metalness: 0.9, roughness: 0.42, roughnessMap: wear,
+    });
+    this.casingDark = new THREE.MeshStandardMaterial({
+      color: 0x111214, metalness: 0.7, roughness: 0.5, roughnessMap: wear,
+    });
+    this.matte = new THREE.MeshStandardMaterial({ color: 0x050506, metalness: 0.2, roughness: 0.85 });
+    this.chrome = new THREE.MeshStandardMaterial({ color: 0x9aa0a6, metalness: 1, roughness: 0.22, roughnessMap: wear });
+
+    this.buildBody();
+    this.buildMainScreen(tex.eye);
+    this.buildSmallMonitor(-2.58, tex.pulse);
+    this.buildSmallMonitor(-1.42, tex.blush);
+    this.buildGauge();
+    const lights = this.buildFrontPanel(tex.led);
+    this.amber = lights.amber;
+    this.redBar = lights.redBar;
+    this.buildBellows();
+    this.sensorLed = this.buildArm();
+
+    this.group.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (m.isMesh && !(m.material instanceof THREE.ShaderMaterial)) {
+        m.castShadow = true;
+        m.receiveShadow = true;
+      }
+    });
+  }
+
+  // ---------- helpers ----------
+  private box(w: number, h: number, d: number, x: number, y: number, z: number, mat: THREE.Material, r = 0.04): THREE.Mesh {
+    const rr = Math.min(r, Math.min(w, h, d) * 0.49);
+    const mesh = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 5, rr), mat);
+    mesh.position.set(x, y, z);
+    this.group.add(mesh);
+    return mesh;
+  }
+
+  private cyl(r: number, len: number, x: number, y: number, z: number, mat: THREE.Material, axis: 'x' | 'y' | 'z' = 'z'): THREE.Mesh {
+    const mesh = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 40), mat);
+    if (axis === 'z') mesh.rotation.x = Math.PI / 2;
+    if (axis === 'x') mesh.rotation.z = Math.PI / 2;
+    mesh.position.set(x, y, z);
+    this.group.add(mesh);
+    return mesh;
+  }
+
+  private rod(a: THREE.Vector3, b: THREE.Vector3, r: number, mat: THREE.Material): THREE.Mesh {
+    const len = a.distanceTo(b);
+    const mesh = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 32), mat);
+    mesh.position.copy(a).add(b).multiplyScalar(0.5);
+    mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
+    this.group.add(mesh);
+    return mesh;
+  }
+
+  /** Raised bezel made of four strips around a w x h opening. */
+  private frame(w: number, h: number, t: number, depth: number, x: number, y: number, z: number, mat: THREE.Material): void {
+    this.box(w + 2 * t, t, depth, x, y + h / 2 + t / 2, z, mat, 0.03);
+    this.box(w + 2 * t, t, depth, x, y - h / 2 - t / 2, z, mat, 0.03);
+    this.box(t, h, depth, x - w / 2 - t / 2, y, z, mat, 0.03);
+    this.box(t, h, depth, x + w / 2 + t / 2, y, z, mat, 0.03);
+  }
+
+  private screws(points: Array<[number, number]>, z: number): void {
+    for (const [x, y] of points) this.cyl(0.028, 0.02, x, y, z, this.chrome);
+  }
+
+  private glow(color: number, intensity: number): THREE.MeshStandardMaterial {
+    return new THREE.MeshStandardMaterial({
+      color: 0x0c0c0c, emissive: color, emissiveIntensity: intensity, roughness: 0.35, metalness: 0,
+    });
+  }
+
+  // ---------- parts ----------
+  private buildBody(): void {
+    // base slab
+    this.box(6.4, 1.0, 4.4, 0, 0.5, -0.5, this.casing, 0.12);
+    this.box(6.46, 0.1, 4.46, 0, 0.07, -0.5, this.casingDark, 0.04);        // plinth
+    // main housing
+    this.box(3.85, 3.0, 2.65, 1.075, 1.5, 0.425, this.casing, 0.16);
+    this.box(3.3, 0.14, 2.1, 1.0, 3.05, 0.3, this.casingDark, 0.05);         // top plate
+    this.box(1.5, 0.1, 0.9, 0.5, 3.15, 0.5, this.casing, 0.04);
+    // ribs under the main screen
+    for (let i = 0; i < 5; i++) this.box(2.5, 0.028, 0.05, 0.45, 0.14 + i * 0.058, 1.76, this.chrome, 0.012);
+    // knobs along the top behind the small monitors
+    this.box(2.5, 0.5, 1.4, -2.0, 1.25, -1.3, this.casingDark, 0.08);
+    for (let i = 0; i < 3; i++) this.box(0.42, 0.22, 0.42, -2.75 + i * 0.6, 2.2, -0.9, this.casingDark, 0.05);
+    for (let i = 0; i < 3; i++) this.box(0.3, 0.03, 0.3, -2.75 + i * 0.6, 2.32, -0.9, this.chrome, 0.012);
+    // side latches on the housing
+    this.box(0.05, 0.5, 0.14, -0.86, 2.2, 0.9, this.chrome, 0.02);
+    this.box(0.05, 0.5, 0.14, -0.86, 2.2, 0.1, this.chrome, 0.02);
+    // seam strips
+    this.box(3.87, 0.02, 2.67, 1.075, 2.46, 0.425, this.matte, 0.008);
+    this.box(6.42, 0.018, 4.42, 0, 0.82, -0.5, this.matte, 0.008);
+  }
+
+  private buildMainScreen(eye: THREE.Texture): void {
+    const x = 0.45, y = 1.38, w = 2.3, h = 1.725;
+    this.box(w + 0.34, h + 0.34, 0.1, x, y, 1.76, this.matte, 0.05);
+    this.frame(w + 0.06, h + 0.06, 0.15, 0.2, x, y, 1.79, this.casingDark);
+    const mat = createCrtMaterial(eye, { lines: 330, gain: 1.55, curve: 0.075, noise: 0.045, tint: 0xf4ffe8 });
+    this.crts.push(mat);
+    const screen = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
+    screen.position.set(x, y, 1.815);
+    this.group.add(screen);
+    this.screws([[x - 1.28, y + 1.0], [x + 1.28, y + 1.0], [x - 1.28, y - 1.0], [x + 1.28, y - 1.0]], 1.895);
+  }
+
+  private buildSmallMonitor(x: number, map: THREE.Texture): void {
+    const y = 1.525, front = 1.35;
+    this.box(1.12, 1.05, 1.9, x, y, front - 0.95, this.casingDark, 0.07);
+    const w = 0.84, h = 0.66;
+    this.box(w + 0.14, h + 0.14, 0.06, x, y + 0.02, front, this.matte, 0.03);
+    this.frame(w + 0.03, h + 0.03, 0.075, 0.14, x, y + 0.02, front + 0.03, this.casingDark);
+    const mat = createCrtMaterial(map, { lines: 150, gain: 1.25, curve: 0.11, noise: 0.07, soft: 0.003, tint: 0xd8ffff });
+    this.crts.push(mat);
+    const screen = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
+    screen.position.set(x, y + 0.02, front + 0.034);
+    this.group.add(screen);
+  }
+
+  private buildGauge(): void {
+    const cx = 0.5, y = 2.72, z = 1.76;
+    this.box(1.62, 0.2, 0.05, cx, y, z, this.matte, 0.02);
+    this.frame(1.5, 0.11, 0.03, 0.06, cx, y, z + 0.02, this.chrome);
+    for (let i = 0; i < 16; i++) {
+      const mat = this.glow(i < 11 ? 0x35ff5a : 0xff2a1a, 0.04);
+      this.gauge.push(mat);
+      this.box(0.066, 0.07, 0.02, cx - 0.69 + i * 0.092, y, z + 0.03, mat, 0.008);
+    }
+  }
+
+  private buildFrontPanel(led: THREE.Texture): { amber: THREE.MeshStandardMaterial; redBar: THREE.MeshStandardMaterial } {
+    const z = 1.7;
+    // left control panel on the base
+    this.box(2.15, 0.74, 0.05, -2.02, 0.48, z, this.matte, 0.03);
+    this.frame(2.12, 0.72, 0.03, 0.07, -2.02, 0.48, z + 0.01, this.chrome);
+    const dots: Array<[number, number]> = [[-2.9, 0x2a6cff], [-2.74, 0xff2a1a], [-2.58, 0xff2a1a]];
+    for (const [bx, col] of dots) {
+      this.cyl(0.062, 0.03, bx, 0.7, z + 0.035, this.chrome);
+      this.cyl(0.045, 0.05, bx, 0.7, z + 0.04, this.glow(col, 0.5));
+    }
+    const redBar = this.glow(0xff2412, 3.2);
+    this.box(0.34, 0.1, 0.03, -1.86, 0.62, z + 0.03, redBar, 0.012);
+    // LED readout
+    this.box(0.7, 0.26, 0.04, -1.42, 0.46, z + 0.02, this.casingDark, 0.02);
+    const ledMat = new THREE.MeshBasicMaterial({ map: led, toneMapped: false });
+    ledMat.color.setScalar(2.4);
+    const ledMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 0.2), ledMat);
+    ledMesh.position.set(-1.42, 0.46, z + 0.045);
+    this.group.add(ledMesh);
+    // tape slot, knob, toggle
+    const gloss = new THREE.MeshStandardMaterial({ color: 0x08090a, roughness: 0.1, metalness: 0.4 });
+    this.box(1.12, 0.2, 0.03, -2.46, 0.36, z + 0.03, gloss, 0.012);
+    this.box(0.8, 0.02, 0.02, -2.46, 0.36, z + 0.05, this.chrome, 0.008);
+    this.cyl(0.085, 0.09, -1.78, 0.27, z + 0.06, this.casingDark);
+    this.cyl(0.02, 0.1, -1.78, 0.32, z + 0.07, this.chrome);
+    this.box(0.07, 0.16, 0.05, -1.3, 0.25, z + 0.04, this.chrome, 0.015);
+
+    // three square keys right of the main screen, with a speaker grille above
+    const amber = this.glow(0xffb040, 2.6);
+    const white = new THREE.MeshStandardMaterial({ color: 0xd9d4c6, emissive: 0xfff3da, emissiveIntensity: 0.22, roughness: 0.5 });
+    const hz = 1.76;
+    this.box(1.12, 0.42, 0.05, 2.38, 0.5, hz, this.matte, 0.02);
+    this.box(0.28, 0.28, 0.07, 2.02, 0.5, hz + 0.03, amber, 0.03);
+    this.box(0.28, 0.28, 0.07, 2.38, 0.5, hz + 0.03, white, 0.03);
+    this.box(0.28, 0.28, 0.07, 2.74, 0.5, hz + 0.03, white, 0.03);
+    for (let i = 0; i < 9; i++) this.box(1.0, 0.026, 0.04, 2.38, 0.86 + i * 0.062, hz, this.chrome, 0.01);
+    this.screws([[1.95, 2.6], [2.82, 2.6], [1.95, 1.6], [2.82, 1.6]], hz);
+    this.box(0.9, 0.9, 0.02, 2.385, 2.1, hz - 0.005, this.casingDark, 0.008);
+    return { amber, redBar };
+  }
+
+  private buildBellows(): void {
+    this.box(2.3, 2.1, 1.7, 1.95, 2.05, -1.75, this.casingDark, 0.1);
+    const finMat = new THREE.MeshStandardMaterial({ color: 0x0c0c0d, metalness: 0.6, roughness: 0.3 });
+    for (let i = 0; i < 6; i++) {
+      const hinge = new THREE.Group();
+      hinge.position.set(3.1, 3.14 + i * 0.02, -1.75);
+      const len = 2.55 - i * 0.07;
+      const fin = new THREE.Mesh(new RoundedBoxGeometry(len, 0.045, 1.8 - i * 0.05, 3, 0.02), finMat);
+      fin.position.x = -len / 2;
+      hinge.add(fin);
+      this.group.add(hinge);
+      this.fins.push(hinge);
+    }
+    this.cyl(0.07, 1.9, 3.1, 3.14, -1.75, this.chrome, 'z');
+  }
+
+  private buildArm(): THREE.MeshStandardMaterial {
+    const a = new THREE.Vector3(3.0, 1.0, -2.35);
+    const e = new THREE.Vector3(3.42, 4.15, -1.7);
+    const h = new THREE.Vector3(2.55, 4.0, -2.95);
+    this.cyl(0.24, 0.3, a.x, a.y + 0.1, a.z, this.casingDark, 'y');
+    this.rod(a, e, 0.085, this.chrome);
+    this.rod(a.clone().add(new THREE.Vector3(0.1, 0.4, 0.05)), e.clone().add(new THREE.Vector3(0.1, -0.5, 0.05)), 0.03, this.matte);
+    const elbow = new THREE.Mesh(new THREE.SphereGeometry(0.17, 32, 24), this.casingDark);
+    elbow.position.copy(e);
+    this.group.add(elbow);
+    this.rod(e, h, 0.06, this.chrome);
+    // sensor head: seen from behind, lens faces the subject
+    const head = new THREE.Group();
+    head.position.copy(h);
+    head.lookAt(h.clone().add(h.clone().sub(e)));
+    const body = new THREE.Mesh(new RoundedBoxGeometry(0.5, 0.42, 0.62, 4, 0.05), this.casingDark);
+    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.2, 0.34, 40), this.chrome);
+    barrel.rotation.x = Math.PI / 2;
+    barrel.position.z = 0.45;
+    const cap = new THREE.Mesh(new RoundedBoxGeometry(0.3, 0.12, 0.3, 3, 0.03), this.casing);
+    cap.position.y = 0.26;
+    const ledMat = this.glow(0xff2412, 3);
+    const ledDot = new THREE.Mesh(new THREE.SphereGeometry(0.03, 16, 12), ledMat);
+    ledDot.position.set(0.16, 0.12, -0.32);
+    head.add(body, barrel, cap, ledDot);
+    this.group.add(head);
+    return ledMat;
+  }
+
+  // ---------- animation ----------
+  update(time: number, bio: Biometrics): void {
+    for (const m of this.crts) m.uniforms.uTime.value = time;
+    // bellows breathe with the subject
+    const spread = 0.045 + 0.075 * bio.breath;
+    this.fins.forEach((f, i) => { f.rotation.z = -(i + 0.4) * spread; });
+    // response gauge
+    const level = Math.min(1, bio.arousal) * 16;
+    this.gauge.forEach((m, i) => {
+      const on = THREE.MathUtils.clamp(level - i + 1, 0, 1);
+      const idle = i < 2 ? 1 : 0;
+      m.emissiveIntensity = 0.04 + 3.4 * Math.max(on, idle);
+    });
+    this.amber.emissiveIntensity = 2.3 + 0.5 * Math.sin(time * 2.1);
+    const beat = bio.heartPhase > 0.27 && bio.heartPhase < 0.4 ? 1 : 0;
+    this.redBar.emissiveIntensity = 2.2 + 2.0 * beat;
+    this.sensorLed.emissiveIntensity = 1.5 + 2.5 * (0.5 + 0.5 * Math.sin(time * 3.0));
+  }
+}

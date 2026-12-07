@@ -1,0 +1,158 @@
+import * as THREE from 'three';
+
+const vertex = /* glsl */ `
+varying vec2 vUv;
+void main() {
+  vUv = uv;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}
+`;
+
+const fragment = /* glsl */ `
+precision highp float;
+varying vec2 vUv;
+uniform float uTime;
+uniform float uDensity;
+uniform float uSpeed;
+uniform float uScale;
+uniform float uShafts;
+uniform float uAspect;
+uniform float uOffset;
+uniform vec2 uLightPos;
+uniform vec3 uColLit;
+uniform vec3 uColShade;
+
+float hash(vec2 p) {
+  p = fract(p * vec2(123.34, 456.21));
+  p += dot(p, p + 45.32);
+  return fract(p.x * p.y);
+}
+float noise(vec2 x) {
+  vec2 i = floor(x), f = fract(x);
+  f = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+  return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x),
+             mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+}
+float fbm(vec2 p) {
+  float a = 0.5, s = 0.0;
+  mat2 m = mat2(0.8, -0.6, 0.6, 0.8);
+  for (int i = 0; i < 6; i++) {
+    s += a * noise(p);
+    p = m * p * 2.02 + 11.7;
+    a *= 0.5;
+  }
+  return s;
+}
+
+void main() {
+  float t = uTime * uSpeed;
+  vec2 q = vUv * vec2(uAspect, 1.0) * uScale + uOffset;
+  q.x += t * 0.30;
+  q.y -= t * 0.05;
+  // domain warping gives the curling, folding motion of smoke
+  vec2 w = vec2(fbm(q * 0.8 + vec2(0.0, t * 0.10)), fbm(q * 0.8 + vec2(5.2, -t * 0.08)));
+  vec2 w2 = vec2(fbm(q * 1.6 + 2.5 * w + vec2(1.7, t * 0.13)), fbm(q * 1.6 + 2.5 * w + vec2(8.3, 2.8)));
+  float d = fbm(q + 2.2 * w2);
+  float wisps = fbm(q * 2.6 + 3.0 * w + vec2(t * 0.22, 0.0));
+  d = smoothstep(0.30, 0.86, d * 0.72 + wisps * 0.36);
+
+  vec2 lp = (vUv - uLightPos) * vec2(uAspect, 1.0);
+  float ld = length(lp);
+  float lit = exp(-ld * 1.5);
+  float ang = atan(lp.y, lp.x);
+  float rays = 0.5 + 0.5 * sin(ang * 44.0 + 2.0 * sin(ang * 7.0));
+  rays = rays * rays * (0.6 + 0.4 * noise(vec2(ang * 9.0, t * 0.4)));
+  float shafts = rays * exp(-ld * 0.9) * uShafts;
+
+  vec3 col = mix(uColShade, uColLit, clamp(lit * 1.3 + shafts, 0.0, 1.0));
+  col *= 0.4 + 2.2 * lit + 1.4 * shafts;
+  float alpha = d * uDensity * (0.22 + 0.9 * lit + 0.6 * shafts);
+  alpha += shafts * uDensity * 0.10;
+  alpha *= smoothstep(0.0, 0.14, vUv.x) * smoothstep(1.0, 0.86, vUv.x)
+         * smoothstep(0.0, 0.12, vUv.y) * smoothstep(1.0, 0.88, vUv.y);
+  gl_FragColor = vec4(col, clamp(alpha, 0.0, 1.0));
+}
+`;
+
+const blitFragment = /* glsl */ `
+precision highp float;
+varying vec2 vUv;
+uniform sampler2D tMap;
+void main() { gl_FragColor = texture2D(tMap, vUv); }
+`;
+const quadVertex = /* glsl */ `
+varying vec2 vUv;
+void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }
+`;
+
+export interface SmokeOptions {
+  width: number;
+  height: number;
+  position: [number, number, number];
+  lightPos: [number, number];
+  density: number;
+  scale: number;
+  shafts: number;
+  offset: number;
+  /** Texture height in pixels. Smoke is soft, so it is simulated small and stretched. */
+  resolution?: number;
+}
+
+/**
+ * One drifting sheet of smoke. The expensive noise runs in a small off-screen
+ * texture; the sheet in the scene only samples it, which keeps full-resolution
+ * frames cheap.
+ */
+export class SmokeLayer {
+  readonly mesh: THREE.Mesh;
+  readonly uniforms: Record<string, THREE.IUniform>;
+  private readonly target: THREE.WebGLRenderTarget;
+  private readonly simScene = new THREE.Scene();
+  private readonly simCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+
+  constructor(o: SmokeOptions) {
+    const aspect = o.width / o.height;
+    const resY = o.resolution ?? 288;
+    this.target = new THREE.WebGLRenderTarget(Math.round(resY * aspect), resY, {
+      type: THREE.HalfFloatType, depthBuffer: false,
+      minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter,
+    });
+    const sim = new THREE.ShaderMaterial({
+      vertexShader: quadVertex,
+      fragmentShader: fragment,
+      depthTest: false,
+      depthWrite: false,
+      uniforms: {
+        uTime: { value: 0 },
+        uDensity: { value: o.density },
+        uSpeed: { value: 1 },
+        uScale: { value: o.scale },
+        uShafts: { value: o.shafts },
+        uAspect: { value: aspect },
+        uOffset: { value: o.offset },
+        uLightPos: { value: new THREE.Vector2(...o.lightPos) },
+        uColLit: { value: new THREE.Color(1.0, 0.9, 0.74) },
+        uColShade: { value: new THREE.Color(0.07, 0.12, 0.14) },
+      },
+    });
+    this.uniforms = sim.uniforms;
+    this.simScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), sim));
+
+    const mat = new THREE.ShaderMaterial({
+      vertexShader: vertex,
+      fragmentShader: blitFragment,
+      transparent: true,
+      depthWrite: false,
+      uniforms: { tMap: { value: this.target.texture } },
+    });
+    this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(o.width, o.height), mat);
+    this.mesh.position.set(...o.position);
+  }
+
+  render(renderer: THREE.WebGLRenderer): void {
+    const prev = renderer.getRenderTarget();
+    renderer.setRenderTarget(this.target);
+    renderer.render(this.simScene, this.simCamera);
+    renderer.setRenderTarget(prev);
+  }
+}
