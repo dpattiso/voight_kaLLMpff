@@ -1,11 +1,17 @@
 import { buildModel, type ResponseModel } from './model';
-import { clamp, gaussian, type Rng } from './rng';
+import { EyeMotion } from './EyeMotion';
+import { clamp, gaussian, seededRng, type Rng } from './rng';
 
 /** Live signals the machine displays. */
 export interface Biometrics {
   pupil: number;
   gazeX: number;
   gazeY: number;
+  /** Head position, zoom and tilt relative to the camera. */
+  headX: number;
+  headY: number;
+  headScale: number;
+  headRoll: number;
   blink: number;
   blush: number;
   bpm: number;
@@ -46,8 +52,8 @@ export class SubjectSim {
   model: ResponseModel;
   readonly bio: Biometrics;
   readonly records: StimulusRecord[] = [];
-  autoBlink = true;
   manualBlink = 0;
+  private readonly motion: EyeMotion;
 
   private t = 0;
   private pending: Array<{ at: number; magnitude: number }> = [];
@@ -61,22 +67,26 @@ export class SubjectSim {
   private bpmRest: number;
   private lastStimulus = -Infinity;
   private breathPhase = 0;
-  private gazeTX = 0;
-  private gazeTY = 0;
-  private nextSaccade = 1;
-  private nextBlink = 2.5;
-  private blinkT = -1;
 
   constructor(model?: ResponseModel, private readonly rng: Rng = Math.random) {
     this.model = model ?? buildModel({ nature: 'human', sophistication: 0, temperament: 'calm' }, rng);
     const b = this.model.baseline;
     this.bio = {
-      pupil: b.pupil, gazeX: 0, gazeY: 0, blink: 0, blush: b.blush, bpm: b.bpm,
+      pupil: b.pupil, gazeX: 0, gazeY: 0, headX: 0, headY: 0, headScale: 1, headRoll: 0, blink: 0, blush: b.blush, bpm: b.bpm,
       heartPhase: 0, breath: 0, respRate: b.resp, response: 0, stimulusFlash: 0,
     };
     this.pupilSmooth = this.pupilRest = b.pupil;
     this.blushRest = b.blush;
     this.bpmRest = b.bpm;
+    // movement gets its own random stream so it never disturbs the response measurements
+    this.motion = new EyeMotion(seededRng(Math.floor(rng() * 0xffffffff)));
+  }
+
+  get autoBlink(): boolean {
+    return this.motion.autoBlink;
+  }
+  set autoBlink(on: boolean) {
+    this.motion.autoBlink = on;
   }
 
   /** Seat a new subject. Clears every measurement. */
@@ -125,7 +135,7 @@ export class SubjectSim {
   }
 
   blinkNow(): void {
-    if (this.blinkT < 0) this.blinkT = 0;
+    this.motion.blinkNow();
   }
 
   update(dt: number): void {
@@ -157,7 +167,15 @@ export class SubjectSim {
 
     b.stimulusFlash = Math.max(0, b.stimulusFlash - dt / 0.5);
     this.measure(dt);
-    this.moveEye(dt);
+    this.motion.update(dt, m, b.breath);
+    const pose = this.motion.pose;
+    b.gazeX = pose.gazeX;
+    b.gazeY = pose.gazeY;
+    b.headX = pose.headX;
+    b.headY = pose.headY;
+    b.headScale = pose.headScale;
+    b.headRoll = pose.headRoll;
+    b.blink = Math.max(pose.blink, this.manualBlink);
   }
 
   private excite(magnitude: number): void {
@@ -187,33 +205,5 @@ export class SubjectSim {
     rec.blushDelta = Math.max(rec.blushDelta, b.blush - this.blushRest);
     rec.bpmDelta = Math.max(rec.bpmDelta, b.bpm - this.bpmRest);
     if (since > RECORD_WINDOW) rec.done = true;
-  }
-
-  private moveEye(dt: number): void {
-    const m = this.model;
-    const b = this.bio;
-    const t = this.t;
-    if (t > this.nextSaccade) {
-      this.nextSaccade = t + 0.5 + this.rng() * 2.6;
-      this.gazeTX = (this.rng() * 2 - 1) * m.gazeWander;
-      this.gazeTY = (this.rng() * 2 - 1) * m.gazeWander * 0.6;
-    }
-    const tremor = 0.0012;
-    b.gazeX = approach(b.gazeX, this.gazeTX, 0.035, dt) + (this.rng() - 0.5) * tremor;
-    b.gazeY = approach(b.gazeY, this.gazeTY, 0.035, dt) + (this.rng() - 0.5) * tremor;
-
-    if (this.autoBlink && this.blinkT < 0 && t > this.nextBlink) this.blinkT = 0;
-    let blink = 0;
-    if (this.blinkT >= 0) {
-      this.blinkT += dt;
-      const close = 0.085, open = 0.2;
-      if (this.blinkT < close) blink = this.blinkT / close;
-      else if (this.blinkT < close + open) blink = 1 - (this.blinkT - close) / open;
-      else {
-        this.blinkT = -1;
-        this.nextBlink = t + (2.5 + this.rng() * 5) / m.blinkRate;
-      }
-    }
-    b.blink = Math.max(blink, this.manualBlink);
   }
 }

@@ -102,6 +102,7 @@ const DEBUG = new URLSearchParams(window.location.search).has('debug');
 const gui = new GUI({ title: 'VK debug' });
 gui.close();
 if (!DEBUG) gui.hide();
+const EYE_ONLY = DEBUG && new URLSearchParams(window.location.search).has('eye');
 const ui = {
   iris: 'hazel',
   seed: 1,
@@ -314,6 +315,10 @@ function frame(): void {
   eu.uBlink.value = bio.blink;
   eu.uBlush.value = bio.blush;
   (eu.uGaze.value as THREE.Vector2).set(bio.gazeX, bio.gazeY);
+  (eu.uHead.value as THREE.Vector2).set(bio.headX, bio.headY);
+  eu.uHeadScale.value = bio.headScale;
+  eu.uHeadRoll.value = bio.headRoll;
+  eu.uLidLift.value = 0.035 * bio.response;   // the eyes widen a touch as the response peaks
   eye.render(renderer);
 
   readouts.update(dt, bio, sim.records);
@@ -334,7 +339,9 @@ function frame(): void {
   camera.position.set(0.3 + 0.14 * Math.sin(t * 0.11), 1.75 + 0.05 * Math.sin(t * 0.17 + 1.0), CAM_DIST);
   camera.lookAt(lookAt);
 
-  composer.render(dt);
+  // ?debug&eye shows the eye texture alone, full screen
+  if (EYE_ONLY) eye.renderToScreen(renderer);
+  else composer.render(dt);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);

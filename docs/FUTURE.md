@@ -5,15 +5,18 @@ Nothing here is scheduled.
 
 ## Eye
 
-- **More realistic eyelid.** The lid is currently a flat curve with a noise
-  skin tone. Wanted: lid thickness with a visible wet margin, a proper crease
-  and fold that moves as the lid closes, skin that bunches at the corners,
-  subsurface colour, and lashes that are attached to the lid edge and stay
-  visible when the eye is half closed (they currently vanish).
+- Eyelid, further: lid thickness seen at an angle, skin that bunches at the
+  corners, real subsurface scattering, and a per-character skin tone. (Lid
+  shape, crease, skin shading, waterline and attached lashes are done.)
+- Lashes that curl in depth and cast a soft shadow on the eye.
 - Tear film: a moving specular layer and a meniscus that follows the lower lid.
 - Inner corner (caruncle) and a view wide enough to show it on a glance.
 - Pupil shape that goes slightly irregular at small sizes.
 - Reflections of the room in the cornea that match the actual scene.
+- Fine iris detail shimmers when seen unfiltered; soften or supersample it.
+- Motion, further: expressive movement tied to what is being said (a glance
+  away while recalling, a held stare when lying), and head turns rather than
+  only shifts.
 
 ## Machine and room
 

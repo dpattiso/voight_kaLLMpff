@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { eyeFragment, eyeVertex } from './eyeShader';
+import { IRIS_RADIUS, eyeFragment, eyeVertex } from './eyeShader';
 
 export interface IrisPreset {
   inner: [number, number, number];
@@ -42,9 +42,13 @@ export class EyeRenderer {
         uBlink: { value: 0 },
         uSeed: { value: 1.0 },
         uBlush: { value: 0.2 },
-        uPx: { value: 2 / (height * 1.02) },
+        uPx: { value: 2 / (height * IRIS_RADIUS) },
         uRelief: { value: 0.1 },
         uGaze: { value: new THREE.Vector2() },
+        uHead: { value: new THREE.Vector2() },
+        uHeadScale: { value: 1 },
+        uHeadRoll: { value: 0 },
+        uLidLift: { value: 0 },
         uColInner: { value: new THREE.Vector3() },
         uColOuter: { value: new THREE.Vector3() },
         uColRim: { value: new THREE.Vector3() },
@@ -59,7 +63,7 @@ export class EyeRenderer {
     const h = Math.max(256, Math.round(height / 64) * 64);
     if (h === this.target.height) return;
     this.target.setSize(Math.round((h * 4) / 3), h);
-    this.material.uniforms.uPx.value = 2 / (h * 1.02);
+    this.material.uniforms.uPx.value = 2 / (h * IRIS_RADIUS);
   }
 
   get texture(): THREE.Texture {
@@ -72,6 +76,12 @@ export class EyeRenderer {
     (u.uColInner.value as THREE.Vector3).fromArray(p.inner);
     (u.uColOuter.value as THREE.Vector3).fromArray(p.outer);
     (u.uColRim.value as THREE.Vector3).fromArray(p.rim);
+  }
+
+  /** Draw the eye straight to the canvas, bypassing the scene. For inspecting the shader. */
+  renderToScreen(renderer: THREE.WebGLRenderer): void {
+    renderer.setRenderTarget(null);
+    renderer.render(this.scene, this.camera);
   }
 
   render(renderer: THREE.WebGLRenderer): void {

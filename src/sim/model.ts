@@ -44,6 +44,8 @@ export interface ResponseModel extends ResponseTraits {
   baseline: { pupil: number; blush: number; bpm: number; resp: number };
   gazeWander: number;
   blinkRate: number;
+  /** How much the subject fidgets: head sway, resettling, glances. 1 is average. */
+  restlessness: number;
   /** Unprompted arousal blips per second (nervous subjects). */
   spontaneousRate: number;
 }
@@ -95,6 +97,7 @@ export function buildModel(profile: SubjectProfile, rng: Rng = Math.random): Res
     },
     gazeWander: 0.035,
     blinkRate: 1,
+    restlessness: 1,
     spontaneousRate: 0,
   };
   switch (profile.temperament) {
@@ -106,6 +109,7 @@ export function buildModel(profile: SubjectProfile, rng: Rng = Math.random): Res
       m.latencyJitter *= 1.5;
       m.gazeWander *= 2;
       m.blinkRate = 1.8;
+      m.restlessness = 1.8;
       m.spontaneousRate = 0.07;
       break;
     case 'sedated':
@@ -116,12 +120,14 @@ export function buildModel(profile: SubjectProfile, rng: Rng = Math.random): Res
       m.latency += 0.22;
       m.flutter *= 0.6;
       m.blinkRate = 0.6;
+      m.restlessness = 0.55;
       break;
     case 'guarded':
       m.blushGain *= 0.7;
       m.dilationGain *= 0.85;
       m.gazeWander *= 0.5;
       m.blinkRate = 0.7;
+      m.restlessness = 0.65;
       break;
     case 'calm':
       break;

@@ -1,6 +1,9 @@
 // Procedural human eye, rendered to a texture and shown through the CRT.
 // Everything is driven by uniforms so the biometric simulation can animate it.
 
+/** Iris radius as a fraction of half the picture height. Smaller shows more of the lids. */
+export const IRIS_RADIUS = 0.9;
+
 export const eyeVertex = /* glsl */ `
 varying vec2 vUv;
 void main() {
@@ -22,11 +25,17 @@ uniform float uBlush;
 uniform float uPx;      // size of one pixel in iris space
 uniform float uRelief;
 uniform vec2  uGaze;
+uniform vec2  uHead;    // head position relative to the camera
+uniform float uHeadScale;
+uniform float uHeadRoll;
+uniform float uLidLift; // eyes widen a little with arousal
 uniform vec3  uColInner;
 uniform vec3  uColOuter;
 uniform vec3  uColRim;
 
-const float IRIS_R = 1.02;
+const float IRIS_R = ${IRIS_RADIUS.toFixed(3)};
+const float GLOBE_R = 2.0;                              // eyeball radius, for shading the lids that drape over it
+const vec3 KEY = vec3(-0.447, 0.616, 0.648);            // key light, upper left and toward the viewer
 
 float hash2(vec2 p) {
   p = fract(p * vec2(123.34, 456.21));
@@ -73,18 +82,65 @@ float irisHeight(float a, float t) {
   return 0.42 * coarse + 0.43 * ridged + 0.15 * hair;
 }
 
+// One row of eyelashes. x runs along the lid, d is the distance from the lash
+// line. Each lash is a tapered stroke with its own length, lean and curl.
+float lashRow(float x, float d, float density, float lenBase, float lenVar, float width, float seed) {
+  if (d < -0.004) return 0.0;
+  float id0 = floor(x * density);
+  float cov = 0.0;
+  for (int k = -2; k <= 2; k++) {
+    float id = id0 + float(k);
+    float r1 = hash2(vec2(id, seed));
+    float r2 = hash2(vec2(id, seed + 7.0));
+    float r3 = hash2(vec2(id, seed + 13.0));
+    float len = lenBase + lenVar * r2;
+    float u = d / len;                                         // 0 at the root, 1 at the tip
+    if (u > 1.0) continue;
+    float rootX = (id + 0.5 + (r1 - 0.5) * 0.8) / density;
+    float cx = rootX + (r3 - 0.5) * 0.45 * d + (r1 - 0.5) * 1.1 * d * d / len;
+    float w = width * (1.0 - 0.82 * u);
+    cov = max(cov, smoothstep(w, w * 0.3, abs(x - cx)) * smoothstep(1.0, 0.75, u));
+  }
+  return cov;
+}
+
+// Skin of an eyelid, lit as a surface draped over the eyeball. hgt is a small
+// height map (wrinkles, pores) whose slope bends the surface normal.
+vec3 lidSkin(vec2 s, float hgt, float redness, float occlusion) {
+  float pores = noise2(s * 105.0 + 5.0);
+  vec2 q = s - vec2(0.0, -0.05);
+  vec3 n = normalize(vec3(q, sqrt(max(GLOBE_R * GLOBE_R - dot(q, q), 0.08))));
+  vec2 slope = vec2(dFdx(hgt), dFdy(hgt)) / (uPx * IRIS_R);
+  n = normalize(n + vec3(-slope * 0.022, 0.0));
+  float diff = clamp((dot(n, KEY) + 0.32) / 1.32, 0.0, 1.0);    // wrapped: skin lets light round the edge
+  vec3 base = mix(vec3(0.62, 0.45, 0.37), vec3(0.58, 0.31, 0.27), clamp(redness, 0.0, 1.0));
+  base += vec3(0.14, 0.02, 0.015) * uBlush;
+  base *= (0.88 + 0.2 * hgt) * (0.94 + 0.12 * pores);            // creases and pores hold less light
+  vec3 lit = base * (0.20 + 0.98 * diff) * mix(vec3(1.0, 0.74, 0.66), vec3(1.0), diff);   // warm shadow edge
+  vec3 hv = normalize(KEY + vec3(0.0, 0.0, 1.0));
+  lit += vec3(1.0, 0.95, 0.9) * pow(max(dot(n, hv), 0.0), 26.0) * 0.09;                   // faint sheen
+  return lit * occlusion;
+}
+
 void main() {
-  vec2 s = (vUv * 2.0 - 1.0) * vec2(uAspect, 1.0);   // screen space
+  // The head moves in front of a fixed camera, so everything is drawn in head space.
+  vec2 screen = (vUv * 2.0 - 1.0) * vec2(uAspect, 1.0);
+  float cr = cos(uHeadRoll), sr = sin(uHeadRoll);
+  vec2 s = mat2(cr, -sr, sr, cr) * (screen - uHead) / uHeadScale;
   vec2 p = (s - uGaze) / IRIS_R;                     // iris space, radius 1
   float rr = length(p);
   float a = atan(p.y, p.x);
   vec2 dir = rr > 1e-4 ? p / rr : vec2(1.0, 0.0);
-  vec2 L = normalize(vec2(-0.55, 0.75));             // key light, upper left
+  vec2 L = normalize(KEY.xy);
 
-  // eyelid curves first, so covered pixels can skip the expensive eyeball
+  // Eyelid edges first, so covered pixels can skip the expensive eyeball. The
+  // lids follow the gaze up and down, and the upper lid closes onto the lower.
   float b = uBlink * uBlink * (3.0 - 2.0 * uBlink);
-  float yUp = mix(0.90, -0.62, b) - 0.14 * s.x * s.x + 0.03 * s.x;
-  float yLo = mix(-0.93, -0.70, b) + 0.10 * s.x * s.x;
+  float follow = uGaze.y * 0.55;
+  float x2 = s.x * s.x;
+  float yLo = mix(-0.845 - 0.3 * uLidLift + 0.35 * follow, -0.72, b) + 0.105 * x2 - 0.02 * s.x;
+  float upOpen = 0.775 + uLidLift + follow - 0.155 * x2 + 0.035 * s.x - 0.012 * x2 * s.x;
+  float yUp = mix(upOpen, -0.724 + 0.105 * x2 - 0.02 * s.x, b);
   float dUp = yUp - s.y;       // >0 below the upper lid
   float dLo = s.y - yLo;       // >0 above the lower lid
   bool onEye = dUp > -0.03 && dLo > -0.03;
@@ -157,36 +213,69 @@ void main() {
   col += vec3(1.0, 0.92, 0.8) * exp(-dot(h2, h2) / 0.0035) * 0.55;
   col += vec3(0.5, 0.6, 0.65) * 0.05 * smoothstep(0.55, 1.0, rr) * (1.0 - limbus);   // corneal sheen
 
-  // ---------- eyelids ----------
-  col *= 1.0 - 0.78 * smoothstep(0.50, 0.0, dUp);           // lid shadow
-  col *= 1.0 - 0.30 * smoothstep(0.10, 0.0, dLo);
-  col += vec3(0.9, 0.95, 1.0) * 0.5 * smoothstep(0.022, 0.006, abs(dLo - 0.016))
-       * (0.4 + 0.6 * noise2(vec2(s.x * 14.0, uTime * 0.3)));  // tear line
+  // ---------- shadow and moisture where the lids meet the eye ----------
+  col *= 1.0 - 0.66 * smoothstep(0.46, 0.0, dUp);            // soft shadow under the upper lid
+  col *= 1.0 - 0.42 * exp(-max(dUp, 0.0) / 0.03);            // tight contact shadow at the lash line
+  col *= 1.0 - 0.26 * smoothstep(0.10, 0.0, dLo);
+  float wet = noise2(vec2(s.x * 11.0, uTime * 0.25));
+  col += vec3(0.9, 0.95, 1.0) * 0.42 * smoothstep(0.020, 0.005, abs(dLo - 0.014)) * (0.35 + 0.65 * wet);   // tear meniscus
 
-  float skinN = fbm2(s * 7.0 + 3.0);
-  vec3 skin = vec3(0.52, 0.33, 0.26) * (0.72 + 0.5 * skinN);
-  skin += vec3(0.16, 0.02, 0.015) * uBlush;
-  skin *= 0.9 + 0.1 * noise2(s * 90.0);                      // pores
-  // upper lid
-  float upSkin = smoothstep(0.0, -0.012, dUp);
-  vec3 upCol = skin * (0.45 + 0.55 * smoothstep(0.0, 0.5, -dUp));
-  upCol = mix(vec3(0.42, 0.20, 0.17), upCol, smoothstep(0.0, 0.035, -dUp));   // wet margin
-  float crease = smoothstep(0.03, 0.0, abs(-dUp - 0.36 - 0.03 * s.x * s.x));
-  upCol *= 1.0 - 0.45 * crease;
-  col = mix(col, upCol, upSkin);
-  // lower lid
-  float loSkin = smoothstep(0.0, -0.012, dLo);
-  vec3 loCol = skin * (0.6 + 0.4 * smoothstep(0.0, 0.4, -dLo));
-  loCol = mix(vec3(0.50, 0.27, 0.23), loCol, smoothstep(0.0, 0.04, -dLo));
-  col = mix(col, loCol, loSkin);
-  // lashes: dark strokes hanging off the upper lid margin over the eye
-  float lx = s.x * 34.0 + 2.0 * noise2(vec2(s.x * 5.0, 1.0));
-  float lashId = floor(lx);
-  float lashLen = 0.10 + 0.09 * hash2(vec2(lashId, 3.0));
-  float lean = (hash2(vec2(lashId, 9.0)) - 0.5) * 0.5 + s.x * 0.25;
-  float lf = abs(fract(lx + lean * dUp * 8.0) - 0.5);
-  float lash = smoothstep(0.26, 0.05, lf) * smoothstep(lashLen, 0.0, dUp) * step(-0.01, dUp);
-  col = mix(col, vec3(0.012, 0.01, 0.01), lash * 0.9);
+  // ---------- upper lid ----------
+  if (dUp < 0.012) {
+    float e = max(-dUp, 0.0);                                 // distance above the lid margin
+    // The crease sits just above the lid when open and unrolls as the lid closes.
+    float creaseAt = mix(0.30, 0.98, b) + 0.05 * x2;
+    float v = e / creaseAt;                                   // 0 at the margin, 1 at the crease
+    float foldDepth = 1.0 - 0.72 * b;
+    // fine wrinkles run along the lid and stretch out with it
+    float warp = noise2(vec2(s.x * 2.4, v * 2.0 + uSeed));
+    float lines = 1.0 - abs(2.0 * fbm2(vec2(s.x * 1.5 + 1.4 * warp, v * 4.2 + 0.8 * warp + uSeed)) - 1.0);
+    lines = smoothstep(0.35, 1.0, lines);
+    float hgt = 0.34 * lines * (1.0 - 0.5 * b) * smoothstep(1.6, 0.9, v) + 0.26 * noise2(s * 17.0 + 2.0);
+    float below = max(1.0 - v, 0.0) * creaseAt;               // distance below the crease
+    float above = max(v - 1.0, 0.0) * creaseAt;
+    float foldShadow = exp(-pow(below / 0.05, 2.0)) * step(v, 1.0) * foldDepth;
+    float foldBulge = exp(-pow((above - 0.075) / 0.06, 2.0)) * step(1.0, v) * foldDepth;
+    float occ = (1.0 - 0.58 * foldShadow) * (1.0 + 0.16 * foldBulge);
+    occ *= 1.0 - 0.5 * exp(-e / 0.022);                       // dark lash line along the margin
+    occ *= 1.0 - 0.18 * smoothstep(0.9, 1.9, abs(s.x));       // falls away toward the corners
+    float red = 0.08 + 0.42 * exp(-e / 0.07) + 0.25 * foldShadow;
+    vec3 lid = lidSkin(s, hgt, red, occ);
+    col = mix(col, lid, smoothstep(0.004, -0.008, dUp));
+  }
+
+  // ---------- lower lid ----------
+  if (dLo < 0.012) {
+    float e = max(-dLo, 0.0);                                 // distance below the lid margin
+    float warp = noise2(vec2(s.x * 2.2 + 5.0, e * 3.0 + uSeed));
+    float lines = 1.0 - abs(2.0 * fbm2(vec2(s.x * 1.4 + 1.3 * warp + 3.0, e * 5.0 + uSeed + 4.0)) - 1.0);
+    lines = smoothstep(0.35, 1.0, lines);
+    float hgt = 0.3 * lines * smoothstep(0.03, 0.14, e) + 0.26 * noise2(s * 17.0 + 9.0);
+    float bag = exp(-pow((e - 0.36 - 0.04 * x2) / 0.06, 2.0));   // the soft fold under the eye
+    float occ = (1.0 - 0.22 * bag) * (1.0 - 0.15 * smoothstep(0.9, 1.9, abs(s.x)));
+    vec3 lid = lidSkin(s, hgt, 0.08 + 0.38 * exp(-e / 0.08) + 0.18 * bag, occ);
+    // the waterline: the wet inner rim of the lid, facing up toward the camera
+    float rim = smoothstep(0.050, 0.034, e);
+    vec3 water = vec3(0.70, 0.42, 0.39) * (0.72 + 0.28 * noise2(vec2(s.x * 30.0, e * 60.0)));
+    water += vec3(1.0, 0.97, 0.95) * 0.30 * smoothstep(0.012, 0.002, abs(e - 0.013)) * (0.3 + 0.7 * wet);
+    lid = mix(lid, water, rim);
+    lid *= 1.0 - 0.25 * exp(-pow((e - 0.055) / 0.012, 2.0)); // lash line just below the rim
+    col = mix(col, lid, smoothstep(0.004, -0.008, dLo));
+    // sparse lower lashes
+    float lower = lashRow(s.x + 0.11, e - 0.05, 13.0, 0.06, 0.06, 0.0065, 31.0);
+    col = mix(col, vec3(0.03, 0.02, 0.018), lower * 0.6);
+  }
+
+  // ---------- upper lashes ----------
+  // Rooted along the lid margin, fanning outward toward the corners. They ride
+  // with the lid, so they stay in view when the eye is half closed.
+  float ld = dUp + 0.012;
+  if (ld > -0.004 && ld < 0.34) {
+    float lxr = s.x / (1.0 + 0.5 * max(ld, 0.0));             // fan: lashes lean away from the centre
+    float lash = max(lashRow(lxr, ld, 23.0, 0.17, 0.13, 0.0115, 3.0),
+                     lashRow(lxr + 0.021, ld, 15.0, 0.11, 0.10, 0.0095, 11.0));
+    col = mix(col, vec3(0.014, 0.010, 0.009), lash * 0.94);
+  }
 
   gl_FragColor = vec4(max(col, 0.0), 1.0);
 }
