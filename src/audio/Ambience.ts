@@ -121,6 +121,41 @@ export class Ambience {
     osc.stop(t + duration + 0.05);
   }
 
+  /** A flyer passing outside: engine drone falling in pitch, and the rush of air. */
+  flyby(duration: number): void {
+    if (!this.ctx || !this.master || !this.enabled) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.0001, t);
+    env.gain.exponentialRampToValueAtTime(0.16, t + duration * 0.45);
+    env.gain.exponentialRampToValueAtTime(0.0001, t + duration * 1.25);
+    env.connect(this.master);
+    for (const [start, end, type] of [[92, 58, 'sawtooth'], [138, 86, 'triangle']] as const) {
+      const osc = ctx.createOscillator();
+      osc.type = type;
+      osc.frequency.setValueAtTime(start, t);
+      osc.frequency.exponentialRampToValueAtTime(end, t + duration * 1.2);
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 420;
+      osc.connect(lp).connect(env);
+      osc.start(t);
+      osc.stop(t + duration * 1.3);
+    }
+    const rush = this.noise(2, false);
+    const band = ctx.createBiquadFilter();
+    band.type = 'bandpass';
+    band.Q.value = 0.8;
+    band.frequency.setValueAtTime(300, t);
+    band.frequency.exponentialRampToValueAtTime(1100, t + duration * 0.45);
+    band.frequency.exponentialRampToValueAtTime(260, t + duration * 1.2);
+    const rushGain = ctx.createGain();
+    rushGain.gain.value = 0.5;
+    rush.connect(band).connect(rushGain).connect(env);
+    rush.stop(t + duration * 1.3);
+  }
+
   /** The relay click as a question lands. */
   questionCue(): void {
     this.blip(1800, 0.05, 0.05, 'square');

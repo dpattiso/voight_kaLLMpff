@@ -22,6 +22,10 @@ export interface Biometrics {
   response: number;
   /** 1 at the moment a stimulus is delivered, fading over half a second. */
   stimulusFlash: number;
+  /** 0 dry .. 1 welling up. */
+  tears: number;
+  /** Extra light on the eye above the room's normal level (a passing flyer). */
+  glare: number;
 }
 
 /** What the instruments measured for one stimulus. */
@@ -67,13 +71,16 @@ export class SubjectSim {
   private bpmRest: number;
   private lastStimulus = -Infinity;
   private breathPhase = 0;
+  private lightLevel = 1;
+  private constriction = 0;
+  private glareHold = 0;
 
   constructor(model?: ResponseModel, private readonly rng: Rng = Math.random) {
     this.model = model ?? buildModel({ nature: 'human', sophistication: 0, temperament: 'calm' }, rng);
     const b = this.model.baseline;
     this.bio = {
       pupil: b.pupil, gazeX: 0, gazeY: 0, headX: 0, headY: 0, headScale: 1, headRoll: 0, blink: 0, blush: b.blush, bpm: b.bpm,
-      heartPhase: 0, breath: 0, respRate: b.resp, response: 0, stimulusFlash: 0,
+      heartPhase: 0, breath: 0, respRate: b.resp, response: 0, stimulusFlash: 0, tears: 0, glare: 0,
     };
     this.pupilSmooth = this.pupilRest = b.pupil;
     this.blushRest = b.blush;
@@ -134,6 +141,11 @@ export class SubjectSim {
     return record;
   }
 
+  /** Tell the subject how bright the room is (1 is normal). The pupil reacts to light as well as feeling. */
+  setLight(level: number): void {
+    this.lightLevel = level;
+  }
+
   blinkNow(): void {
     this.motion.blinkNow();
   }
@@ -154,11 +166,18 @@ export class SubjectSim {
     // pupil: quick involuntary dilation plus idle flutter (hippus)
     this.pupilResp = approach(this.pupilResp, this.pupilDrive, 0.22, dt);
     const hippus = Math.sin(t * 1.9) * 0.55 + Math.sin(t * 4.3 + 1.3) * 0.3 + Math.sin(t * 9.1 + 0.4) * 0.15;
-    b.pupil = clamp(m.baseline.pupil + m.dilationGain * this.pupilResp + m.flutter * hippus, 0.14, 0.82);
+    // light reflex: quick to constrict, slow to open again, and the same for everyone
+    const glare = Math.max(0, this.lightLevel - 1);
+    b.glare = glare;
+    const wanted = 0.062 * Math.min(glare, 1.6);
+    this.constriction = approach(this.constriction, wanted, wanted > this.constriction ? 0.2 : 1.1, dt);
+    b.pupil = clamp(m.baseline.pupil + m.dilationGain * this.pupilResp + m.flutter * hippus - this.constriction, 0.14, 0.82);
 
     // blush is slow, heart rate in between
     b.blush = approach(b.blush, clamp(m.baseline.blush + m.blushGain * this.blushDrive, 0, 1), m.blushTau, dt);
     b.bpm = approach(b.bpm, m.baseline.bpm + m.bpmGain * this.heartDrive, 1.4, dt);
+    // strong feeling brings tears along with the flush
+    b.tears = approach(b.tears, clamp(1.7 * m.blushGain * this.blushDrive - 0.4, 0, 1), 2.5, dt);
     b.heartPhase = (b.heartPhase + (dt * b.bpm) / 60) % 1;
 
     b.respRate = m.baseline.resp * (1 + 0.5 * Math.min(1, this.heartDrive));
@@ -189,8 +208,11 @@ export class SubjectSim {
     const b = this.bio;
     const since = this.t - this.lastStimulus;
     this.pupilSmooth = approach(this.pupilSmooth, b.pupil, 0.08, dt);
+    // The machine has a light sensor: while glare is constricting the pupil, and
+    // for a moment after, it stops updating what it considers the resting size.
+    this.glareHold = b.glare > 0.05 ? 2.5 : Math.max(0, this.glareHold - dt);
     // resting levels are only tracked while no response is being measured
-    if (since > RECORD_WINDOW) {
+    if (since > RECORD_WINDOW && this.glareHold <= 0) {
       this.pupilRest = approach(this.pupilRest, this.pupilSmooth, 1.5, dt);
       this.blushRest = approach(this.blushRest, b.blush, 3, dt);
       this.bpmRest = approach(this.bpmRest, b.bpm, 3, dt);

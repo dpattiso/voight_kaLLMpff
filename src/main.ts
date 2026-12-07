@@ -7,6 +7,7 @@ import {
 import { EyeRenderer, IRIS_PRESETS } from './eye/EyeRenderer';
 import { Readouts } from './crt/Readouts';
 import { Machine } from './machine/Machine';
+import { LightRig } from './scene/LightRig';
 import { buildRoom } from './scene/Room';
 import { SmokeLayer } from './scene/Smoke';
 import {
@@ -37,7 +38,8 @@ const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 100);
 const CAM_DIST = 11.2;
 const lookAt = new THREE.Vector3(0.15, 1.05, 0);
 
-buildRoom(scene, renderer);
+const lightRoom = buildRoom(scene, renderer);
+const lights = new LightRig();
 
 const sim = new SubjectSim();
 const eye = new EyeRenderer();
@@ -205,6 +207,8 @@ fAtmo.add(ui, 'smokeSpeed', 0, 4, 0.01);
 fAtmo.add(ui, 'shafts', 0, 3, 0.01);
 fAtmo.add(ui, 'bloom', 0, 3, 0.01).onChange((v: number) => { bloom.intensity = v; });
 fAtmo.add(ui, 'exposure', 0.3, 2.5, 0.01).onChange((v: number) => { renderer.toneMappingExposure = v; });
+fAtmo.add({ flyer: () => lights.trigger() }, 'flyer').name('send a flyer past');
+fAtmo.add(lights, 'traffic', 0, 4, 0.1);
 fAtmo.add(ui2, 'autoResolution');
 fAtmo.add(ui2, 'pixelRatio', 0.6, MAX_RATIO, 0.01).listen().onChange((v: number) => { pixelRatio = v; resize(); });
 fAtmo.close();
@@ -287,6 +291,7 @@ const interview = new Interview({
 voice.onStatus = (status) => hud.setVoice(voice.mode, status);
 hud.setVoice(voice.mode, '');
 hud.setSound(ambience.enabled);
+lights.onFlyby = (duration) => ambience.flyby(duration);
 function startRound(difficulty: number): void {
   ui.difficulty = difficulty;
   interview.newRound(difficulty);
@@ -299,12 +304,17 @@ interview.init()
 // ---------- loop ----------
 const clock = new THREE.Clock();
 let smokeTime = 0;
+let exposure = 1;
+let focus = 1;
 let frameIndex = 0;
 function frame(): void {
   adaptResolution();
   const dt = Math.min(clock.getDelta(), 0.05);
   const t = clock.elapsedTime;
 
+  lights.update(dt);
+  lightRoom(lights.state);
+  sim.setLight(lights.state.level);
   script.update(dt);
   sim.update(dt);
   const bio = sim.bio;
@@ -319,6 +329,15 @@ function frame(): void {
   eu.uHeadScale.value = bio.headScale;
   eu.uHeadRoll.value = bio.headRoll;
   eu.uLidLift.value = 0.035 * bio.response;   // the eyes widen a touch as the response peaks
+  eu.uTears.value = bio.tears;
+  eye.setLights(lights.state, 0);
+
+  // The eye camera: exposure catches up with a change in light over about a second,
+  // so a flyer's beam flares the picture and its passing leaves it briefly dark;
+  // focus lags when the head moves toward or away from the lens.
+  exposure += (lights.state.level - exposure) * (1 - Math.exp(-dt / 0.7));
+  focus += (bio.headScale - focus) * (1 - Math.exp(-dt / 0.5));
+  machine.setEyeCamera(1.55 / (0.3 + 0.7 * exposure), 0.0012 + 0.4 * Math.abs(bio.headScale - focus));
   eye.render(renderer);
 
   readouts.update(dt, bio, sim.records);
@@ -330,7 +349,7 @@ function frame(): void {
     const u = l.uniforms;
     u.uTime.value = smokeTime;
     u.uDensity.value = smokeBase[i] * ui.smoke;
-    u.uShafts.value = shaftBase[i] * ui.shafts;
+    u.uShafts.value = shaftBase[i] * ui.shafts * (1 + 1.8 * lights.state.sweep);
   });
   // smoke drifts slowly: refresh one layer per frame
   smokeLayers[frameIndex++ % smokeLayers.length].render(renderer);
@@ -347,4 +366,4 @@ function frame(): void {
 requestAnimationFrame(frame);
 
 // handles for console tuning during development
-Object.assign(window, { vk: { sim, eye, machine, camera, renderer, composer, smokeLayers, ui, ui2, gui, readouts, seatSubject, stimulate, interview, hud, voice, ambience } });
+Object.assign(window, { vk: { sim, eye, machine, camera, renderer, composer, smokeLayers, ui, ui2, gui, lights, readouts, seatSubject, stimulate, interview, hud, voice, ambience } });

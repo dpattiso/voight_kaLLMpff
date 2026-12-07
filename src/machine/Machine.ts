@@ -168,7 +168,7 @@ export class Machine {
     const x = 0.45, y = 1.38, w = 2.3, h = 1.725;
     this.box(w + 0.34, h + 0.34, 0.1, x, y, 1.76, this.matte, 0.05);
     this.frame(w + 0.06, h + 0.06, 0.15, 0.2, x, y, 1.79, this.casingDark);
-    const mat = createCrtMaterial(eye, { lines: 330, gain: 1.55, curve: 0.075, noise: 0.045, tint: 0xf4ffe8 });
+    const mat = createCrtMaterial(eye, { lines: 330, gain: 1.55, curve: 0.075, noise: 0.045, tint: 0xf4ffe8, contrast: 1.45 });
     this.crts.push(mat);
     const screen = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
     screen.position.set(x, y, 1.815);
@@ -284,6 +284,13 @@ export class Machine {
     head.add(body, barrel, cap, ledDot);
     this.group.add(head);
     return ledMat;
+  }
+
+  /** The eye feed is a camera: its exposure lags changes in light, and its focus hunts. */
+  setEyeCamera(gain: number, softness: number): void {
+    const u = this.crts[0].uniforms;
+    u.uGain.value = gain;
+    u.uSoft.value = softness;
   }
 
   // ---------- animation ----------

@@ -25,6 +25,7 @@ uniform float uGain;
 uniform float uCurve;
 uniform float uNoise;
 uniform float uSoft;
+uniform float uContrast;
 uniform vec3 uTint;
 
 float hash(vec2 p) {
@@ -58,6 +59,8 @@ void main() {
     col.b += texture2D(tMap, uv + o + b - vec2(ab, 0.0)).b;
   }
   col /= 3.0;
+  // a video camera's steep response: deep shadows, hot highlights
+  col = pow(max(col, 0.0), vec3(uContrast)) * (1.0 + 0.35 * (uContrast - 1.0));
 
   // scanlines, faded out when they would alias
   float sl = sin(uv.y * uLines * 3.14159265);
@@ -92,6 +95,7 @@ export interface CrtOptions {
   curve?: number;
   noise?: number;
   soft?: number;
+  contrast?: number;
   tint?: THREE.ColorRepresentation;
 }
 
@@ -107,6 +111,7 @@ export function createCrtMaterial(map: THREE.Texture, opts: CrtOptions = {}): TH
       uCurve: { value: opts.curve ?? 0.07 },
       uNoise: { value: opts.noise ?? 0.05 },
       uSoft: { value: opts.soft ?? 0.0012 },
+      uContrast: { value: opts.contrast ?? 1 },
       uTint: { value: new THREE.Color(opts.tint ?? 0xffffff) },
     },
   });

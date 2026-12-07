@@ -41,6 +41,7 @@ export class Readouts {
   private readonly blushHist = new Float32Array(HISTORY);
   private readonly pupilHist = new Float32Array(HISTORY);
   private readonly markHist = new Uint8Array(HISTORY);
+  private readonly glareHist = new Uint8Array(HISTORY);
   private head = 0;
   private sampleAcc = 0;
   private histAcc = 0;
@@ -63,6 +64,7 @@ export class Readouts {
     this.blushHist.fill(bio.blush);
     this.pupilHist.fill(bio.pupil);
     this.markHist.fill(0);
+    this.glareHist.fill(0);
     this.trace.fill(0);
   }
 
@@ -79,6 +81,8 @@ export class Readouts {
       this.blushHist.copyWithin(0, 1);
       this.pupilHist.copyWithin(0, 1);
       this.markHist.copyWithin(0, 1);
+      this.glareHist.copyWithin(0, 1);
+      this.glareHist[HISTORY - 1] = bio.glare > 0.12 ? 1 : 0;
       this.blushHist[HISTORY - 1] = bio.blush;
       this.pupilHist[HISTORY - 1] = bio.pupil;
       this.markHist[HISTORY - 1] = this.pendingMark ? 1 : 0;
@@ -119,6 +123,12 @@ export class Readouts {
     ctx.strokeStyle = INK;
     ctx.lineWidth = 2;
     ctx.strokeRect(x, y, w, h);
+    // with aids on, shade the moments when outside light hit the eye: dips there are not feeling
+    if (this.aidLevel >= 1) {
+      ctx.fillStyle = INK_SOFT;
+      const step = w / (HISTORY - 1);
+      for (let i = 0; i < HISTORY; i++) if (this.glareHist[i]) ctx.fillRect(x + step * i - step / 2, y, step + 1, h);
+    }
     ctx.fillStyle = INK;
     for (let i = 0; i < HISTORY; i++) {
       if (!this.markHist[i]) continue;
