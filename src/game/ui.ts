@@ -5,10 +5,16 @@ import type { RoundState, Verdict } from './Interview';
 import { MANUAL, MANUAL_INTRO } from './manual';
 import { rankFor, type Career, type Outcome } from './scoring';
 import { MAX_QUESTION_LENGTH } from './types';
+import { Dictation } from '../voice/Dictation';
+import type { VoiceMode } from '../voice/Voice';
 
 export interface HudActions {
   askPreset(id: string): void;
-  askFree(text: string): void;
+  /** spoken: the question was dictated, so it should not be read out again. */
+  askFree(text: string, spoken?: boolean): void;
+  setVoiceMode(mode: VoiceMode): void;
+  /** A user gesture happened: audio may now be started. */
+  activateAudio(): void;
   newSubject(difficulty: number): void;
   verdict(call: Nature): void;
 }
@@ -46,6 +52,14 @@ export class Hud {
   private readonly askButton = el('button', { type: 'submit' }, 'Ask');
   private readonly humanButton = el('button', { type: 'button', className: 'verdict human' }, 'Human');
   private readonly replicantButton = el('button', { type: 'button', className: 'verdict replicant' }, 'Replicant');
+  private readonly micButton = el('button', { type: 'button', className: 'mic', ariaLabel: 'Ask by voice', title: 'Ask by voice' }, 'Mic');
+  private readonly voiceSelect = el('select', { ariaLabel: 'Voice' },
+    el('option', { value: 'neural' }, 'Voice: neural'),
+    el('option', { value: 'browser' }, 'Voice: browser'),
+    el('option', { value: 'off' }, 'Voice: off'),
+  );
+  private readonly voiceStatus = el('span', { className: 'count' });
+  private readonly dictation = new Dictation();
   private readonly nextButton = el('button', { type: 'button', hidden: true }, 'Next subject');
   private readonly modal = el('div', { id: 'modal', hidden: true });
   private readonly root: HTMLElement;
@@ -70,9 +84,16 @@ export class Hud {
       el('div', { className: 'row verdicts' }, this.humanButton, this.replicantButton),
       el('div', { className: 'row spaced' }, this.count, manual),
       el('div', { className: 'row spaced' }, this.careerLine, this.nextButton),
+      el('div', { className: 'row spaced' }, this.voiceSelect, this.voiceStatus),
     );
+    this.voiceSelect.addEventListener('change', () => {
+      this.actions.activateAudio();
+      this.actions.setVoiceMode(this.voiceSelect.value as VoiceMode);
+    });
+    this.micButton.hidden = !Dictation.supported;
+    this.micButton.addEventListener('click', () => this.toggleMic());
 
-    const form = el('form', { id: 'ask' }, this.input, this.askButton);
+    const form = el('form', { id: 'ask' }, this.input, this.micButton, this.askButton);
     form.addEventListener('submit', (e) => {
       e.preventDefault();
       const text = this.input.value.trim();
@@ -117,6 +138,7 @@ export class Hud {
     const spent = !!this.round && this.round.count >= this.round.budget;
     this.input.disabled = this.busy || over || spent;
     this.askButton.disabled = this.busy || over || spent;
+    this.micButton.disabled = this.busy || over || spent;
     this.humanButton.disabled = over;
     this.replicantButton.disabled = over;
     this.nextButton.hidden = !this.round?.over;
@@ -166,6 +188,35 @@ export class Hud {
     this.refreshControls();
     this.renderCards();
     if (!busy && this.modal.hidden && !this.input.disabled) this.input.focus({ preventScroll: true });
+  }
+
+  // ---------- voice ----------
+  setVoice(mode: VoiceMode, status: string): void {
+    this.voiceSelect.value = mode;
+    this.voiceStatus.textContent = status;
+  }
+
+  private toggleMic(): void {
+    if (this.dictation.listening) return this.dictation.stop();
+    this.actions.activateAudio();
+    this.micButton.classList.add('live');
+    this.micButton.textContent = 'Listening';
+    this.dictation.start({
+      onText: (text) => { this.input.value = text.slice(0, MAX_QUESTION_LENGTH); },
+      onEnd: (finalText, error) => {
+        this.micButton.classList.remove('live');
+        this.micButton.textContent = 'Mic';
+        if (error === 'not-allowed' || error === 'service-not-allowed') {
+          this.showNotice('Microphone access was refused. Type the question instead.');
+        } else if (error && error !== 'no-speech' && error !== 'aborted') {
+          this.showNotice(`Could not hear the question (${error}).`);
+        }
+        const text = finalText.slice(0, MAX_QUESTION_LENGTH);
+        if (!text || this.busy || this.round?.over) return;
+        this.input.value = '';
+        this.actions.askFree(text, true);
+      },
+    });
   }
 
   // ---------- verdict: press once to arm, again to commit ----------
@@ -240,6 +291,7 @@ export class Hud {
     const begin = el('button', { type: 'button', className: 'primary' }, 'Begin');
     begin.dataset.primary = '';
     begin.addEventListener('click', () => {
+      this.actions.activateAudio();
       this.closeModal();
       this.actions.newSubject(this.difficulty);
     });

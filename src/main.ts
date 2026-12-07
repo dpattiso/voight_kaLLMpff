@@ -18,6 +18,7 @@ import { SubjectSim } from './sim/SubjectSim';
 import { Interview } from './game/Interview';
 import { Hud } from './game/ui';
 import { applyResult, loadCareer, saveCareer } from './game/scoring';
+import { Voice } from './voice/Voice';
 import type { PublicCharacter } from './game/types';
 
 const canvas = document.getElementById('scene') as HTMLCanvasElement;
@@ -253,9 +254,12 @@ seatSubject(rollProfile());
 
 // ---------- interview ----------
 let career = loadCareer();
+const voice = new Voice();
 const hud = new Hud({
   askPreset: (id) => void interview.askPreset(id),
-  askFree: (text) => void interview.ask(text),
+  askFree: (text, spoken) => void interview.ask(text, undefined, spoken),
+  setVoiceMode: (mode) => voice.setMode(mode, true),
+  activateAudio: () => voice.activate(),
   newSubject: (difficulty) => startRound(difficulty),
   verdict: (call) => void interview.callVerdict(call),
 });
@@ -273,7 +277,9 @@ const interview = new Interview({
     hud.setCareer(career);
     hud.showResult(verdict, summarize(sim.records), career);
   },
-});
+}, voice);
+voice.onStatus = (status) => hud.setVoice(voice.mode, status);
+hud.setVoice(voice.mode, '');
 function startRound(difficulty: number): void {
   ui.difficulty = difficulty;
   interview.newRound(difficulty);
@@ -327,4 +333,4 @@ function frame(): void {
 requestAnimationFrame(frame);
 
 // handles for console tuning during development
-Object.assign(window, { vk: { sim, eye, machine, camera, renderer, composer, smokeLayers, ui, ui2, gui, readouts, seatSubject, stimulate, interview, hud } });
+Object.assign(window, { vk: { sim, eye, machine, camera, renderer, composer, smokeLayers, ui, ui2, gui, readouts, seatSubject, stimulate, interview, hud, voice } });

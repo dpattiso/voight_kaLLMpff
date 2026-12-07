@@ -20,5 +20,16 @@ export default defineConfig(({ mode }) => {
   for (const key of ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'VK_SUBJECT_MODEL', 'VK_RATER_MODEL', 'VK_OFFLINE']) {
     if (env[key] && !process.env[key]) process.env[key] = env[key];
   }
-  return { plugins: [vkApi()] };
+  // Cross-origin isolation lets the speech model use several CPU threads.
+  // 'credentialless' still allows the model files to load from their CDN.
+  const isolation = {
+    'Cross-Origin-Opener-Policy': 'same-origin',
+    'Cross-Origin-Embedder-Policy': 'credentialless',
+  };
+  return {
+    plugins: [vkApi()],
+    server: { headers: isolation },
+    preview: { headers: isolation },
+    worker: { format: 'es' },
+  };
 });

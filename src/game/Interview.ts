@@ -3,6 +3,8 @@ import { askSubject, fetchCharacters, fetchDebrief, rateQuestion } from './api';
 import { scoreVerdict, type ScoreResult } from './scoring';
 import { dealQuestions, type PresetQuestion } from './questions';
 import type { Debrief, Exchange, PublicCharacter } from './types';
+import { takeSentences } from '../voice/sentences';
+import { EXAMINER_VOICE, wait, type Clip, type VoiceEngine } from '../voice/types';
 
 /** What the interview needs from the scene and the screen. */
 export interface InterviewHooks {
@@ -40,10 +42,6 @@ export interface RoundState {
   over: boolean;
 }
 
-const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
-
-/** Time for the examiner to read a question aloud. */
-export const readingTime = (text: string) => Math.min(4000, Math.max(900, text.length * 30));
 
 /**
  * Runs one interview: picks a subject, relays questions to the model, and
@@ -59,7 +57,7 @@ export class Interview {
   private lastCharacterId = '';
   private offlineNoticed = false;
 
-  constructor(private readonly hooks: InterviewHooks) {}
+  constructor(private readonly hooks: InterviewHooks, private readonly voice: VoiceEngine) {}
 
   get isBusy(): boolean {
     return this.busy;
@@ -77,6 +75,7 @@ export class Interview {
   newRound(difficulty: number): void {
     if (!this.characters.length) return;
     this.abort?.abort();
+    this.voice.stop();
     this.setBusy(false);
     const pool = this.characters.filter((c) => c.id !== this.lastCharacterId);
     const character = pool[Math.floor(Math.random() * pool.length)] ?? this.characters[0];
@@ -105,8 +104,11 @@ export class Interview {
     return this.ask(q.text, q.intensity);
   }
 
-  /** Ask anything. Without a preset intensity the question is rated by the model. */
-  async ask(text: string, presetIntensity?: number): Promise<void> {
+  /**
+   * Ask anything. Without a preset intensity the question is rated by the model.
+   * spokenByPlayer: the examiner said it into the microphone, so it is not read out again.
+   */
+  async ask(text: string, presetIntensity?: number, spokenByPlayer = false): Promise<void> {
     const round = this.round;
     const question = text.trim();
     if (!round || round.over || this.busy || !question) return;
@@ -151,20 +153,41 @@ export class Interview {
       finished = true;
     })();
 
-    const [intensity] = await Promise.all([rating, sleep(readingTime(question))]);
+    // The stimulus lands when the question has been heard in full.
+    const heard = spokenByPlayer
+      ? wait(400, abort.signal)
+      : this.voice.prepare(question, EXAMINER_VOICE).play(undefined, abort.signal);
+    const [intensity] = await Promise.all([rating, heard]);
     if (abort.signal.aborted) return;
     this.hooks.stimulate(intensity);
+    await wait(550, abort.signal);
 
-    // Reveal the answer at speaking pace, never ahead of what has arrived.
-    await sleep(650);
-    let shown = 0;
-    while (!abort.signal.aborted && (!finished || shown < answer.length)) {
-      if (shown < answer.length) {
-        shown = Math.min(answer.length, shown + 2);
-        this.hooks.onAnswer(answer.slice(0, shown), false);
+    // Speak the answer sentence by sentence as it arrives, revealing the
+    // transcript in step. Later sentences are prepared while earlier ones play.
+    const spec = round.character.voice;
+    const prepared: Array<{ text: string; clip: Clip }> = [];
+    let consumed = 0;
+    const feed = () => {
+      const { chunks, consumed: used } = takeSentences(answer.slice(consumed), finished);
+      for (const text of chunks) prepared.push({ text, clip: this.voice.prepare(text, spec) });
+      consumed += used;
+    };
+    const feeder = setInterval(feed, 60);
+    let spoken = '';
+    for (let next = 0; !abort.signal.aborted;) {
+      feed();
+      if (next < prepared.length) {
+        const { text, clip } = prepared[next++];
+        const before = spoken;
+        await clip.play((f) => this.hooks.onAnswer(before + text.slice(0, Math.ceil(f * text.length)), false), abort.signal);
+        spoken += text;
+      } else if (finished && consumed >= answer.length) {
+        break;
+      } else {
+        await wait(40, abort.signal);
       }
-      await sleep(28);
     }
+    clearInterval(feeder);
     await stream;
     if (abort.signal.aborted) return;
 
@@ -184,6 +207,7 @@ export class Interview {
     const round = this.round;
     if (!round || round.over) return;
     this.abort?.abort();
+    this.voice.stop();
     round.over = true;
     this.setBusy(false);
     this.hooks.onRound(round);

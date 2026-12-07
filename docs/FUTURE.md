@@ -35,6 +35,12 @@ Nothing here is scheduled.
 
 ## Audio
 
+- Neural voice on the GPU (WebGPU) for machines with a discrete card, and a
+  hosted expressive voice (for example ElevenLabs) as an optional upgrade.
+- Voice treatment: a little room reverb on the subject, intercom filtering
+  on the examiner.
+- Offline speech recognition, so dictation works outside Chrome and Edge.
+
 - Room tone, rain, machine hum, bellows, and a tick when a question lands.
 
 ## Game

@@ -1,4 +1,5 @@
 import type { Nature, Temperament } from '../sim/model';
+import type { VoiceSpec } from '../voice/types';
 
 /** What the examiner is shown about a subject. Shared by client and server. */
 export interface PublicCharacter {
@@ -11,8 +12,7 @@ export interface PublicCharacter {
   temperament: Temperament;
   iris: string;
   irisSeed: number;
-  /** Speech settings for the voice milestone. 1 is neutral. */
-  voice: { pitch: number; rate: number };
+  voice: VoiceSpec;
 }
 
 export interface Exchange {
