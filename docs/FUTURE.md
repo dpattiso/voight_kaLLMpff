@@ -1,0 +1,38 @@
+# Future additions
+
+Ideas to pick up once the game is fully playable (milestones 1 to 6 done).
+Nothing here is scheduled.
+
+## Eye
+
+- **More realistic eyelid.** The lid is currently a flat curve with a noise
+  skin tone. Wanted: lid thickness with a visible wet margin, a proper crease
+  and fold that moves as the lid closes, skin that bunches at the corners,
+  subsurface colour, and lashes that are attached to the lid edge and stay
+  visible when the eye is half closed (they currently vanish).
+- Tear film: a moving specular layer and a meniscus that follows the lower lid.
+- Inner corner (caruncle) and a view wide enough to show it on a glance.
+- Pupil shape that goes slightly irregular at small sizes.
+- Reflections of the room in the cornea that match the actual scene.
+
+## Machine and room
+
+- Hand-modelled machine (Blender, GLB) to replace the code-built geometry.
+- Make the sensor arm and lens a visible feature rather than tucked behind
+  the housing.
+- A visible table surface with reflections of the screens.
+- Dust motes in the light shafts; rain on the window.
+
+## Instruments
+
+- The small monitors are hard to read at their on-screen size: add a way to
+  enlarge one, or a zoomed inset.
+- Remove the constant offset in measured latency (detection lag).
+
+## Performance
+
+- Further cost reduction on integrated graphics so full resolution holds 60 fps.
+
+## Audio
+
+- Room tone, rain, machine hum, bellows, and a tick when a question lands.

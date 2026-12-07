@@ -1,0 +1,298 @@
+import type { PublicCharacter } from '../src/game/types';
+
+/**
+ * A subject who can sit the test. The public part is all the examiner sees.
+ * Everything else feeds the subject's prompt and never leaves the server.
+ * Each character can be played as a human or as a replicant: the replicant
+ * overlay says what changes when they are one.
+ */
+export interface Character extends PublicCharacter {
+  personality: string;
+  speechStyle: string;
+  dailyLife: string;
+  backstory: string;
+  replicant: {
+    model: string;
+    madeFor: string;
+    /** How long they have really been alive. */
+    age: string;
+    /** Where their memories of a longer life come from. */
+    implants: string;
+    /** What they are hiding, and why they want to pass. */
+    secret: string;
+  };
+}
+
+export const CHARACTERS: Character[] = [
+  {
+    id: 'mara-voss',
+    name: 'Mara Voss',
+    age: 34,
+    occupation: 'Noodle-bar cook, Fourth Sector',
+    dossier: 'Flagged after a customer reported she "never blinks at the steam". No prior record. Came in voluntarily, visibly on edge.',
+    temperament: 'nervous',
+    iris: 'brown',
+    irisSeed: 7.3,
+    voice: { pitch: 1.15, rate: 1.1 },
+    personality: 'Anxious, eager to please, apologises too much. Talks faster when frightened and fills silences. Warm underneath, fiercely loyal to the people at her counter.',
+    speechStyle: 'Short rushed sentences, false starts, "sorry", "I mean". Kitchen slang. Trails off when unsure.',
+    dailyLife: 'Up at four to start the broth. Fourteen hours behind the counter at Hao\'s under the overpass, rain coming through the awning. Feeds the stray cat that is probably artificial. Sleeps in a room above the shop with a window that faces a neon sign.',
+    backstory: 'Grew up in the flooded districts with a grandmother who taught her to cook. Failed the off-world medical twice because of her lungs. Has never left the city.',
+    replicant: {
+      model: 'domestic service model',
+      madeFor: 'kitchen and household labour on an orbital habitat',
+      age: 'two years and a few months',
+      implants: 'the grandmother and the flooded-district childhood belong to a designer\'s niece; she has the recipes but cannot say what the grandmother\'s hands looked like',
+      secret: 'walked off a transport during a layover and took a dead woman\'s work papers. She likes this life and is terrified of losing it.',
+    },
+  },
+  {
+    id: 'desmond-achterberg',
+    name: 'Desmond Achterberg',
+    age: 52,
+    occupation: 'Off-world shipping clerk',
+    dossier: 'Routine screening ordered by his employer after cargo manifests were altered. Cooperative but gives nothing away.',
+    temperament: 'guarded',
+    iris: 'grey',
+    irisSeed: 21.8,
+    voice: { pitch: 0.85, rate: 0.9 },
+    personality: 'Dry, precise, quietly contemptuous of the whole procedure. Answers exactly what was asked and no more. A bureaucrat\'s patience and a bureaucrat\'s grudges.',
+    speechStyle: 'Measured, formal, complete sentences. Corrects imprecise wording. Occasional bone-dry joke delivered flat.',
+    dailyLife: 'Takes the same elevated train at 6:40. Stamps manifests for colony freight in a windowless office. Eats lunch alone and does the crossword in ink. Evenings with a chess computer and one glass of synthetic scotch.',
+    backstory: 'Twenty-six years with the same freight company. Divorced; his ex-wife emigrated off-world and writes once a year. Kept a real goldfish for eleven years and still talks about it.',
+    replicant: {
+      model: 'clerical and logistics model',
+      madeFor: 'inventory control at an off-world freight depot',
+      age: 'three years',
+      implants: 'the marriage, the goldfish and the twenty-six years of service are composited from personnel files; the details are exact but he has never felt anything about them',
+      secret: 'altered the manifests himself to hide the passage of others like him. He regards this as simple tidiness.',
+    },
+  },
+  {
+    id: 'lila-okonkwo-reyes',
+    name: 'Lila Okonkwo-Reyes',
+    age: 27,
+    occupation: 'Singer, the Blue Orchid lounge',
+    dossier: 'Named by an informant as "too perfect". Performs nightly. Treats the test as an audience.',
+    temperament: 'calm',
+    iris: 'green',
+    irisSeed: 3.9,
+    voice: { pitch: 1.05, rate: 0.88 },
+    personality: 'Seductive, amused, entirely in control of a room. Flirts to deflect and to test people. Sharp when cornered. Privately lonely.',
+    speechStyle: 'Slow and musical. Teasing questions back at the examiner. Calls people "detective" or "sugar". Never hurries.',
+    dailyLife: 'Sleeps until the afternoon rain. Two sets a night at the Blue Orchid, torch songs for off-duty executives. Walks home through the market for the noise. Keeps an artificial orchid she waters anyway.',
+    backstory: 'Raised by an aunt who ran a dance hall. Sang for tips at nine. Turned down a recording contract that required moving off-world; says she likes weather.',
+    replicant: {
+      model: 'entertainment model',
+      madeFor: 'performance at an off-world officers\' club',
+      age: 'under three years',
+      implants: 'the aunt and the dance hall are another singer\'s memories; she can describe the stage in detail but not a single thing the aunt ever said to her',
+      secret: 'the lounge owner knows and keeps her on for the crowds. She wants to finish one season as herself.',
+    },
+  },
+  {
+    id: 'toby-krane',
+    name: 'Tobias "Toby" Krane',
+    age: 41,
+    occupation: 'Artificial-animal repairman',
+    dossier: 'Picked up in a sweep of Animal Row. Loud about his rights. Has a licence for the shop and a complaint file an inch thick.',
+    temperament: 'calm',
+    iris: 'blue',
+    irisSeed: 14.2,
+    voice: { pitch: 0.95, rate: 1.15 },
+    personality: 'Cocky, brash, a salesman who thinks every room is a negotiation. Bluster covers real craft pride. Sentimental about animals, real or not, and annoyed that he is.',
+    speechStyle: 'Fast, loud, interrupts himself. Rhetorical questions. "Listen", "I\'ll tell you what". Jokes at the examiner\'s expense.',
+    dailyLife: 'Opens the stall at nine. Rewires owls, regrows snake scales, argues with suppliers. Lunch standing up. Closes late, drinks with the other stallholders, feeds the unsold stock out of habit.',
+    backstory: 'Apprenticed to his uncle at fourteen. Saw one real horse as a boy at a fair and has told the story a thousand times. Two ex-wives, both still customers.',
+    replicant: {
+      model: 'technical maintenance model',
+      madeFor: 'servicing livestock facsimiles on a colony farm',
+      age: 'three and a half years',
+      implants: 'the uncle and the horse at the fair come from the original Toby Krane, who died off-world; he tells the horse story word for word the same each time',
+      secret: 'took the dead man\'s shop and name. He is very good at the work and thinks that ought to count for something.',
+    },
+  },
+  {
+    id: 'ingrid-solheim',
+    name: 'Dr. Ingrid Solheim',
+    age: 63,
+    occupation: 'Retired genetic designer',
+    dossier: 'Former corporate eye-and-tissue designer. Requested the test herself "to see whether you people have improved it".',
+    temperament: 'calm',
+    iris: 'grey',
+    irisSeed: 33.1,
+    voice: { pitch: 0.9, rate: 0.85 },
+    personality: 'Brilliant, patronising, curious about the machine more than afraid of it. Treats the examiner as a junior colleague. Capable of sudden tenderness about her work.',
+    speechStyle: 'Lecturing, exact, a little amused. Uses technical terms and then explains them as if to a child.',
+    dailyLife: 'Rises early, tends a greenhouse of engineered mosses. Reads journals she no longer contributes to. Tea at four. Writes letters to former students that she rarely sends.',
+    backstory: 'Thirty years designing ocular tissue. Left after a dispute over lifespan limits. Never married; says the work was company enough. Still has the first eye she ever grew, in a jar.',
+    replicant: {
+      model: 'research assistant model',
+      madeFor: 'laboratory work alongside the real Dr. Solheim',
+      age: 'four years, near the end of her span',
+      implants: 'given the doctor\'s own memories as an experiment; she knows the science perfectly but her recollections of being young are oddly impersonal, like case notes',
+      secret: 'the real doctor is dead and she has been living as her. She wants to know, before the end, whether the test can tell.',
+    },
+  },
+  {
+    id: 'yusuf-darzi',
+    name: 'Yusuf Darzi',
+    age: 22,
+    occupation: 'Bicycle courier',
+    dossier: 'Stopped at a checkpoint without papers. Says he lost them. Barely speaks above a whisper.',
+    temperament: 'nervous',
+    iris: 'brown',
+    irisSeed: 41.6,
+    voice: { pitch: 1.1, rate: 0.95 },
+    personality: 'Shy, earnest, frightened of authority. Thinks before answering and then doubts the answer. Gentle; notices small things about people.',
+    speechStyle: 'Quiet, hesitant, lots of "um" and "I think". Short answers that grow longer once he feels safe. Polite to a fault.',
+    dailyLife: 'Rides parcels between towers from dawn, dodging spinners\' downdraft. Eats from carts. Shares a capsule flat with three other couriers. Sketches the pigeons on the roof at night.',
+    backstory: 'Came to the city at sixteen after his father\'s workshop closed. Sends money home when he can. Has never been in trouble before and cannot stop saying so.',
+    replicant: {
+      model: 'light labour model',
+      madeFor: 'message and parcel running inside a mining colony',
+      age: 'eighteen months',
+      implants: 'the father and the workshop are thin, generic implants; asked for a specific day from childhood he goes quiet or changes the subject',
+      secret: 'has no papers because he has never had any. He does not fully understand what will happen if he fails.',
+    },
+  },
+  {
+    id: 'renata-bao',
+    name: 'Renata Bao',
+    age: 38,
+    occupation: 'Police records archivist',
+    dossier: 'Internal referral. Works two floors below this room and knows the procedure better than most examiners.',
+    temperament: 'guarded',
+    iris: 'brown',
+    irisSeed: 27.4,
+    voice: { pitch: 1.0, rate: 1.0 },
+    personality: 'Controlled, observant, professionally unimpressed. Dislikes being on this side of the desk. Dark, quiet humour. Hates waste and sloppy questions.',
+    speechStyle: 'Clipped and exact. Answers with facts, cites dates. Will point out when a question is leading.',
+    dailyLife: 'In at seven, files case records nobody will read again. Lunch at her desk. Swims forty lengths at the municipal pool. Evenings restoring paper books, which she is not supposed to own.',
+    backstory: 'Daughter of a court stenographer. Fifteen years in records after failing the field exam on eyesight. Knows where every embarrassing file is kept.',
+    replicant: {
+      model: 'data management model',
+      madeFor: 'archive work for a colonial administration',
+      age: 'three years',
+      implants: 'the stenographer mother and the failed field exam are constructed from the archive itself; she can give the date of anything but not how it felt',
+      secret: 'has read her own file and edited it. She has also read the examiner\'s.',
+    },
+  },
+  {
+    id: 'calvin-otterbein',
+    name: 'Calvin Otterbein',
+    age: 45,
+    occupation: 'Harbour salvage diver',
+    dossier: 'Hospital referral after an accident; staff noted an unusual pain response. Currently on prescribed sedatives.',
+    temperament: 'sedated',
+    iris: 'blue',
+    irisSeed: 9.9,
+    voice: { pitch: 0.8, rate: 0.8 },
+    personality: 'Laconic, slow, hard to rattle. Worn down rather than calm. Loyal to his crew. Finds talking tiring and the test faintly ridiculous.',
+    speechStyle: 'Few words, long pauses, flat delivery. Understatement. Sometimes loses the thread mid-sentence because of the medication.',
+    dailyLife: 'Dives the drowned container yards for metal when the tide allows. Decompresses in a rusted chamber with a radio. Drinks tea with the crew on the barge. Sleeps badly.',
+    backstory: 'Third-generation harbour man. Lost two fingers and most of his hearing in one ear to the work. A brother went off-world and stopped writing.',
+    replicant: {
+      model: 'heavy industrial model',
+      madeFor: 'underwater construction on an ocean colony',
+      age: 'three years',
+      implants: 'the harbour family and the brother are implanted; he describes them the way you describe a photograph of strangers',
+      secret: 'the accident should have killed a man. He let them sedate him so nobody would ask why it didn\'t.',
+    },
+  },
+  {
+    id: 'agnes-mbeki',
+    name: 'Sister Agnes Mbeki',
+    age: 57,
+    occupation: 'Street preacher',
+    dossier: 'Detained for obstructing a retirement. Preaches that replicants have souls. Entirely unafraid.',
+    temperament: 'calm',
+    iris: 'hazel',
+    irisSeed: 18.5,
+    voice: { pitch: 0.92, rate: 0.9 },
+    personality: 'Serene, intense, maddeningly kind. Answers questions with questions and parables. Sees the examiner as someone in need of saving.',
+    speechStyle: 'Unhurried, cadenced, scriptural turns of phrase. Calls the examiner "child". Long pauses she is comfortable in.',
+    dailyLife: 'Preaches under the Bradbury arcade from noon. Runs a soup line at dusk. Sits with the dying in the free clinic. Sleeps four hours and says it is plenty.',
+    backstory: 'A nurse for twenty years before the calling. Buried a husband. Took her vows the week after she saw a replicant retired in the street.',
+    replicant: {
+      model: 'medical care model',
+      madeFor: 'nursing in a colonial hospice',
+      age: 'four years',
+      implants: 'the husband and the nursing career are implants she has chosen to treat as scripture; pressed for particulars, she retreats into parable',
+      secret: 'she preaches that replicants have souls because she needs it to be true.',
+    },
+  },
+  {
+    id: 'hector-lund',
+    name: 'Hector Lund',
+    age: 30,
+    occupation: 'Arcology security guard',
+    dossier: 'Suspended after injuring a trespasser. Union rep insisted on the test to clear him. Angry about all of it.',
+    temperament: 'nervous',
+    iris: 'hazel',
+    irisSeed: 48.2,
+    voice: { pitch: 0.88, rate: 1.2 },
+    personality: 'Brash, hostile, quick to feel disrespected. Proud of his strength and ashamed of his temper. Protective of anyone smaller than him.',
+    speechStyle: 'Blunt, loud, defensive. Answers questions with "what\'s that supposed to mean?". Swears mildly. Short fuse, quick apologies.',
+    dailyLife: 'Twelve-hour shifts on the lobby doors of a corporate arcology. Gym before, noodles after. Looks after his sister\'s artificial dog when she works nights.',
+    backstory: 'Washed out of the police academy over a fight. Raised by an older sister. Has a tattoo of a real wolf he has never seen.',
+    replicant: {
+      model: 'security model',
+      madeFor: 'perimeter defence at an off-world installation',
+      age: 'two years',
+      implants: 'the sister and the academy are implants; the anger is the only thing that feels like his own and he cannot say where it comes from',
+      secret: 'he held back with the trespasser. He is frightened of what happens when he does not.',
+    },
+  },
+  {
+    id: 'noor-castellane',
+    name: 'Noor Castellane',
+    age: 29,
+    occupation: 'Advertising hologram model',
+    dossier: 'Her face is forty storeys high over the harbour. An anonymous tip claims the original is long gone.',
+    temperament: 'calm',
+    iris: 'blue',
+    irisSeed: 5.1,
+    voice: { pitch: 1.08, rate: 0.92 },
+    personality: 'Bored, glamorous, practised at being looked at. Flirtatious out of habit rather than interest. Flashes of real wit when surprised.',
+    speechStyle: 'Languid, ironic, a little theatrical. Sighs. Answers as if being interviewed for a magazine.',
+    dailyLife: 'Scanned in a studio for six hours at a time. Driven everywhere. Eats very little, complains about it constantly. Watches her own face sell things from the car window.',
+    backstory: 'Discovered at seventeen in a tram queue. Bought her mother a real garden. Says the only thing she ever chose herself was her name.',
+    replicant: {
+      model: 'likeness model',
+      madeFor: 'standing in for the real Noor Castellane at appearances',
+      age: 'two years',
+      implants: 'the tram queue and the mother\'s garden are the original\'s interviews, memorised; she tells them in the same polished phrases every time',
+      secret: 'the agency retired the real Noor\'s contract, not the real Noor. She does not know where the original is and has stopped asking.',
+    },
+  },
+  {
+    id: 'edgar-whitlow',
+    name: 'Edgar Whitlow',
+    age: 71,
+    occupation: 'Clockmaker',
+    dossier: 'Neighbours report he has not aged in the years they have known him. Hard of hearing. Brought his own chair cushion.',
+    temperament: 'sedated',
+    iris: 'grey',
+    irisSeed: 36.7,
+    voice: { pitch: 0.82, rate: 0.78 },
+    personality: 'Gentle, slow, wandering. Delighted by small mechanisms. Forgets the question and remembers a better story. Stubborn about craftsmanship.',
+    speechStyle: 'Soft, rambling, old-fashioned courtesy. "Now then", "where was I". Digresses into clock parts.',
+    dailyLife: 'Opens the shop when he wakes. Repairs mechanical watches for the few who still wear them. Winds forty clocks every Sunday. Naps at the bench. Talks to a brass automaton bird.',
+    backstory: 'Inherited the shop from his master. Widowed long ago; still sets two cups out. Has not left the district in thirty years and sees no reason to.',
+    replicant: {
+      model: 'precision assembly model, early production',
+      madeFor: 'instrument making, kept on Earth by a private owner',
+      age: 'four years, though built to appear old',
+      implants: 'the master and the late wife are simple early-generation implants; the two cups are a habit he was given, and he cannot say what her voice was like',
+      secret: 'his owner died and nobody came for him. He kept the shop open because the clocks needed winding.',
+    },
+  },
+];
+
+export function toPublic(c: Character): PublicCharacter {
+  const { id, name, age, occupation, dossier, temperament, iris, irisSeed, voice } = c;
+  return { id, name, age, occupation, dossier, temperament, iris, irisSeed, voice };
+}
+
+export const findCharacter = (id: string): Character | undefined => CHARACTERS.find((c) => c.id === id);

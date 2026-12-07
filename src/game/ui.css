@@ -1,0 +1,63 @@
+#hud {
+  position: fixed; inset: 0; pointer-events: none; z-index: 5;
+  font-family: "Courier New", ui-monospace, monospace; color: #bfe9e6;
+  --ink: #bfe9e6; --dim: #6f9a9b; --amber: #ffb648; --line: rgba(143, 230, 238, 0.28);
+  --panel: rgba(4, 12, 14, 0.72);
+}
+#hud * { box-sizing: border-box; }
+#hud .panel {
+  pointer-events: auto; background: var(--panel); border: 1px solid var(--line);
+  backdrop-filter: blur(6px); box-shadow: 0 0 24px rgba(0, 0, 0, 0.5);
+}
+#hud .label { font-size: 10px; letter-spacing: 0.22em; color: var(--dim); text-transform: uppercase; }
+
+#dossier { position: absolute; left: 18px; top: 18px; width: min(300px, 30vw); padding: 14px 16px; }
+#dossier h1 { margin: 6px 0 2px; font-size: 19px; font-weight: 700; letter-spacing: 0.06em; color: #e9fffd; }
+#dossier .meta { font-size: 12px; color: var(--amber); margin-bottom: 10px; }
+#dossier p { margin: 0 0 12px; font-size: 12px; line-height: 1.5; color: var(--ink); }
+#dossier .row { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
+#dossier .row.spaced { margin-top: 8px; }
+#dossier .count { font-size: 12px; color: var(--dim); }
+#dossier select, #hud button, #hud input {
+  font: inherit; color: var(--ink); background: rgba(10, 28, 31, 0.9); border: 1px solid var(--line);
+}
+#dossier select { padding: 5px 6px; font-size: 12px; }
+#hud button { cursor: pointer; padding: 6px 10px; font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; }
+#hud button:hover:not(:disabled) { border-color: var(--amber); color: var(--amber); }
+#hud button:disabled { opacity: 0.4; cursor: default; }
+#hud :focus-visible { outline: 2px solid var(--amber); outline-offset: 1px; }
+
+#console {
+  position: absolute; left: 18px; right: 18px; bottom: 16px; height: 31vh; min-height: 210px;
+  display: grid; grid-template-columns: minmax(260px, 34%) 1fr; gap: 12px;
+}
+#cards { padding: 10px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+#cards .label { padding: 2px 2px 4px; }
+#cards button.card {
+  text-align: left; text-transform: none; letter-spacing: 0; font-size: 12px; line-height: 1.4;
+  padding: 7px 9px; display: grid; grid-template-columns: auto 1fr; gap: 8px; align-items: start;
+}
+#cards .tag { font-size: 9px; letter-spacing: 0.16em; color: var(--amber); text-transform: uppercase; padding-top: 2px; min-width: 62px; }
+#cards button.card.used { opacity: 0.35; text-decoration: line-through; }
+
+#talk { padding: 12px 14px; display: grid; grid-template-rows: 1fr auto; gap: 10px; min-height: 0; }
+#transcript { overflow-y: auto; font-size: 14px; line-height: 1.55; }
+#transcript .line { margin: 0 0 10px; }
+#transcript .who { font-size: 10px; letter-spacing: 0.2em; color: var(--dim); display: block; margin-bottom: 1px; }
+#transcript .q { color: #e9fffd; }
+#transcript .a { color: var(--amber); }
+#transcript .notice { color: #ff7a6a; font-size: 12px; }
+#transcript .caret::after { content: "\2588"; animation: blink 0.9s steps(2) infinite; margin-left: 2px; }
+@keyframes blink { 50% { opacity: 0; } }
+#ask { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+#ask input { padding: 9px 10px; font-size: 14px; min-width: 0; }
+#ask input::placeholder { color: var(--dim); }
+
+@media (max-width: 760px) {
+  #console { grid-template-columns: 1fr; height: 44vh; }
+  #dossier { width: calc(100vw - 36px); }
+  #dossier p { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #transcript .caret::after { animation: none; }
+}

@@ -15,6 +15,9 @@ import {
 } from './sim/model';
 import { SCRIPTED_SUBJECTS, STANDARD_SCRIPT, ScriptRunner } from './sim/scripted';
 import { SubjectSim } from './sim/SubjectSim';
+import { Interview } from './game/Interview';
+import { Hud } from './game/ui';
+import type { PublicCharacter } from './game/types';
 
 const canvas = document.getElementById('scene') as HTMLCanvasElement;
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false });
@@ -27,8 +30,9 @@ renderer.toneMappingExposure = 1.0;
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 100);
-const CAM_DIST = 9.5;
-const lookAt = new THREE.Vector3(0.15, 1.85, 0);
+// Framed with the machine in the upper two thirds; the examiner's console sits below.
+const CAM_DIST = 11.2;
+const lookAt = new THREE.Vector3(0.15, 1.05, 0);
 
 buildRoom(scene, renderer);
 
@@ -80,7 +84,7 @@ function resize(): void {
   eye.setHeight(Math.min(1152, h * pixelRatio * 0.34 * 1.5));
   camera.aspect = w / h;
   // keep the whole machine in frame on narrow windows
-  const minHalfWidth = 4.3;
+  const minHalfWidth = 4.6;
   const vHalf = Math.max(Math.tan(THREE.MathUtils.degToRad(15)), minHalfWidth / (CAM_DIST * camera.aspect));
   camera.fov = THREE.MathUtils.radToDeg(Math.atan(vHalf)) * 2;
   camera.updateProjectionMatrix();
@@ -91,6 +95,7 @@ resize();
 // ---------- debug controls ----------
 const ui2 = { autoResolution: true, pixelRatio: pixelRatio };
 const gui = new GUI({ title: 'VK debug' });
+gui.close();
 const ui = {
   iris: 'hazel',
   seed: 1,
@@ -108,7 +113,7 @@ const ui = {
   identity: 'hidden',
   intensity: 0.7,
   newSubject: () => seatSubject(rollProfile()),
-  reveal: () => { ui.identity = describe(sim.model.profile); },
+  reveal: () => { ui.identity = describe(sim.model.profile); gui.controllersRecursive().forEach((c) => c.updateDisplay()); },
   stimulate: () => stimulate(ui.intensity),
   runScript: () => script.start(),
   // derived model, read-only
@@ -130,14 +135,14 @@ function rollProfile(): SubjectProfile {
 }
 
 /** Put a new subject in the chair: new response model, new eye, cleared instruments. */
-function seatSubject(profile: SubjectProfile): void {
+function seatSubject(profile: SubjectProfile, character?: PublicCharacter): void {
   sim.setModel(buildModel(profile));
   readouts.aidLevel = aidLevelForDifficulty(ui.difficulty);
   readouts.reset(sim.bio);
   script.stop();
   const irises = Object.keys(IRIS_PRESETS);
-  ui.iris = irises[Math.floor(Math.random() * irises.length)];
-  ui.seed = Math.round(Math.random() * 500) / 10;
+  ui.iris = character?.iris ?? irises[Math.floor(Math.random() * irises.length)];
+  ui.seed = character?.irisSeed ?? Math.round(Math.random() * 500) / 10;
   eye.setPreset(ui.iris);
   eye.material.uniforms.uSeed.value = ui.seed;
   ui.identity = 'hidden';
@@ -197,7 +202,7 @@ fAtmo.add(ui2, 'pixelRatio', 0.6, MAX_RATIO, 0.01).listen().onChange((v: number)
 fAtmo.close();
 
 window.addEventListener('keydown', (e) => {
-  if (e.code === 'Space' && !(e.target instanceof HTMLInputElement)) {
+  if (e.code === 'Space' && !(e.target instanceof HTMLElement && e.target.closest('input, button, select, textarea'))) {
     e.preventDefault();
     stimulate(ui.intensity);
   }
@@ -242,6 +247,29 @@ function adaptResolution(): void {
 
 seatSubject(rollProfile());
 
+// ---------- interview ----------
+const hud = new Hud({
+  askPreset: (id) => void interview.askPreset(id),
+  askFree: (text) => void interview.ask(text),
+  newSubject: (difficulty) => startRound(difficulty),
+});
+const interview = new Interview({
+  seat: (profile, character) => seatSubject(profile, character),
+  stimulate,
+  onRound: (round) => hud.setRound(round),
+  onQuestion: (text) => hud.showQuestion(text),
+  onAnswer: (text, done) => hud.showAnswer(text, done),
+  onBusy: (busy) => hud.setBusy(busy),
+  onNotice: (message) => hud.showNotice(message),
+});
+function startRound(difficulty: number): void {
+  ui.difficulty = difficulty;
+  interview.newRound(difficulty);
+}
+interview.init()
+  .then(() => startRound(hud.difficultyValue))
+  .catch((err: unknown) => hud.showNotice(`Could not load subjects: ${err instanceof Error ? err.message : err}`));
+
 // ---------- loop ----------
 const clock = new THREE.Clock();
 let smokeTime = 0;
@@ -277,7 +305,7 @@ function frame(): void {
   smokeLayers[frameIndex++ % smokeLayers.length].render(renderer);
 
   // slow handheld drift
-  camera.position.set(0.3 + 0.14 * Math.sin(t * 0.11), 2.05 + 0.05 * Math.sin(t * 0.17 + 1.0), CAM_DIST);
+  camera.position.set(0.3 + 0.14 * Math.sin(t * 0.11), 1.75 + 0.05 * Math.sin(t * 0.17 + 1.0), CAM_DIST);
   camera.lookAt(lookAt);
 
   composer.render(dt);
@@ -286,4 +314,4 @@ function frame(): void {
 requestAnimationFrame(frame);
 
 // handles for console tuning during development
-Object.assign(window, { vk: { sim, eye, machine, camera, renderer, composer, smokeLayers, ui, ui2, gui, readouts, seatSubject, stimulate } });
+Object.assign(window, { vk: { sim, eye, machine, camera, renderer, composer, smokeLayers, ui, ui2, gui, readouts, seatSubject, stimulate, interview, hud } });
