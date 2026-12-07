@@ -1,4 +1,5 @@
 import type { Nature, Temperament } from '../sim/model';
+import type { EyeLook } from '../eye/EyeRenderer';
 import type { VoiceSpec } from '../voice/types';
 
 /** What the examiner is shown about a subject. Shared by client and server. */
@@ -13,6 +14,10 @@ export interface PublicCharacter {
   iris: string;
   irisSeed: number;
   voice: VoiceSpec;
+  /** Skin, age and make-up around the eye. */
+  look: EyeLook;
+  /** How likely this person is to be smoking during the interview, 0..1. */
+  smokeChance: number;
 }
 
 export interface Exchange {
@@ -26,6 +31,8 @@ export interface AskRequest {
   sophistication: number;
   history: Exchange[];
   question: string;
+  /** The subject has a cigarette going. */
+  smoker?: boolean;
 }
 
 export type QuestionCategory = 'calibration' | 'animal' | 'object' | 'social' | 'memory' | 'moral';

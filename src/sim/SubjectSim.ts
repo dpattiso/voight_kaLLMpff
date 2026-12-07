@@ -150,6 +150,14 @@ export class SubjectSim {
     this.motion.blinkNow();
   }
 
+  glance(kind: 'away' | 'down', hold?: number): void {
+    this.motion.glance(kind, hold);
+  }
+
+  stare(seconds?: number): void {
+    this.motion.stare(seconds);
+  }
+
   update(dt: number): void {
     const m = this.model;
     const b = this.bio;

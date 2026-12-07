@@ -6,17 +6,18 @@ Nothing here is scheduled.
 ## Eye
 
 - Eyelid, further: lid thickness seen at an angle, skin that bunches at the
-  corners, real subsurface scattering, and a per-character skin tone. (Lid
-  shape, crease, skin shading, waterline and attached lashes are done.)
+  corners, deeper subsurface scattering.
 - Lashes that curl in depth and cast a soft shadow on the eye.
-- Tear film: a moving specular layer and a meniscus that follows the lower lid.
+- A tear that actually forms and runs, rather than only a brighter tear line.
 - Inner corner (caruncle) and a view wide enough to show it on a glance.
 - Pupil shape that goes slightly irregular at small sizes.
-- Reflections of the room in the cornea that match the actual scene.
+- Reflections in the cornea taken from the actual scene (the examiner, the
+  machine's screens) rather than a drawn window.
+- Iris seen through the cornea with true refraction as the eye turns.
 - Fine iris detail shimmers when seen unfiltered; soften or supersample it.
-- Motion, further: expressive movement tied to what is being said (a glance
-  away while recalling, a held stare when lying), and head turns rather than
-  only shifts.
+- The `?debug&eye` view can render zoomed in after the window is resized.
+- Motion, further: head turns rather than only shifts; more cues (a laugh, a
+  shrug felt as a head movement, a flinch).
 
 ## Machine and room
 
@@ -24,7 +25,11 @@ Nothing here is scheduled.
 - Make the sensor arm and lens a visible feature rather than tucked behind
   the housing.
 - A visible table surface with reflections of the screens.
-- Dust motes in the light shafts; rain on the window.
+- Dust motes in the light shafts; rain visible on the window.
+- An ashtray and a visible cigarette; the examiner's own.
+- The flyer itself glimpsed through the blinds, and its searchlight as a
+  moving beam in the smoke.
+- A screen-space lens streak on every bright highlight, not just the window.
 
 ## Instruments
 

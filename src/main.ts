@@ -4,12 +4,15 @@ import {
   BloomEffect, ChromaticAberrationEffect, EffectComposer, EffectPass, NoiseEffect,
   RenderPass, ToneMappingEffect, ToneMappingMode, VignetteEffect, BlendFunction,
 } from 'postprocessing';
-import { EyeRenderer, IRIS_PRESETS } from './eye/EyeRenderer';
+import { DEFAULT_LOOK, EyeRenderer, IRIS_PRESETS } from './eye/EyeRenderer';
 import { Readouts } from './crt/Readouts';
 import { Machine } from './machine/Machine';
 import { LightRig } from './scene/LightRig';
 import { buildRoom } from './scene/Room';
-import { SmokeLayer } from './scene/Smoke';
+import { Cigarette, DRAG_SECONDS } from './scene/Cigarette';
+import { SmokeLayer, SmokePuff } from './scene/Smoke';
+import { wait } from './voice/types';
+import type { Cue } from './game/cues';
 import {
   MAX_DIFFICULTY, MIN_DIFFICULTY, TEMPERAMENTS, aidLevelForDifficulty, buildModel, generateSubject,
   type Nature, type SubjectProfile, type Temperament,
@@ -66,6 +69,11 @@ const smokeLayers = [smokeBack, smokeMid, smokeFront];
 const smokeBase = smokeLayers.map((l) => l.uniforms.uDensity.value as number);
 const shaftBase = smokeLayers.map((l) => l.uniforms.uShafts.value as number);
 scene.add(...smokeLayers.map((l) => l.mesh));
+
+// The subject's cigarette: its smoke rises from their side of the table, behind the machine.
+const cigarette = new Cigarette();
+const puff = new SmokePuff(smokeMid, [1.4, 3.3, -3.4]);
+scene.add(puff.mesh);
 
 // ---------- post-processing ----------
 const composer = new EffectComposer(renderer, { frameBufferType: THREE.HalfFloatType, multisampling: 0 });
@@ -144,7 +152,9 @@ function rollProfile(): SubjectProfile {
 }
 
 /** Put a new subject in the chair: new response model, new eye, cleared instruments. */
-function seatSubject(profile: SubjectProfile, character?: PublicCharacter): void {
+function seatSubject(profile: SubjectProfile, character?: PublicCharacter, smoker = false): void {
+  eye.setLook(character?.look ?? DEFAULT_LOOK);
+  cigarette.light(smoker);
   sim.setModel(buildModel(profile));
   readouts.aidLevel = aidLevelForDifficulty(ui.difficulty);
   readouts.reset(sim.bio);
@@ -273,7 +283,9 @@ const hud = new Hud({
   verdict: (call) => void interview.callVerdict(call),
 });
 const interview = new Interview({
-  seat: (profile, character) => seatSubject(profile, character),
+  seat: (profile, character, smoker) => seatSubject(profile, character, smoker),
+  perform,
+  onAnswerStart: () => ambience.breath('in'),
   stimulate,
   onRound: (round) => hud.setRound(round),
   onQuestion: (text) => hud.showQuestion(text),
@@ -292,6 +304,41 @@ voice.onStatus = (status) => hud.setVoice(voice.mode, status);
 hud.setVoice(voice.mode, '');
 hud.setSound(ambience.enabled);
 lights.onFlyby = (duration) => ambience.flyby(duration);
+/** Act out a stage cue from the subject's answer. Resolves when speech may go on. */
+async function perform(cue: Cue, signal: AbortSignal): Promise<void> {
+  switch (cue) {
+    case 'pause': return wait(750, signal);
+    case 'swallow': return wait(550, signal);
+    case 'breath':
+      ambience.breath('in');
+      return wait(800, signal);
+    case 'sigh':
+      ambience.breath('out');
+      return wait(1100, signal);
+    case 'look away':
+      sim.glance('away', 1.3);
+      return wait(450, signal);
+    case 'look down':
+      sim.glance('down', 1.3);
+      return wait(450, signal);
+    case 'stare':
+      sim.stare(3.5);
+      return wait(300, signal);
+    case 'drag':
+      // the pull, a held moment, then the words come out with the smoke
+      cigarette.drag();
+      ambience.breath('drag');
+      return wait(DRAG_SECONDS * 1000 + 350, signal);
+  }
+}
+cigarette.onExhale = () => {
+  ambience.breath('out');
+  puff.emit();
+  // smoke in the eye: a couple of blinks as it drifts past
+  setTimeout(() => sim.blinkNow(), 500);
+  setTimeout(() => sim.blinkNow(), 1700);
+};
+
 function startRound(difficulty: number): void {
   ui.difficulty = difficulty;
   interview.newRound(difficulty);
@@ -328,16 +375,20 @@ function frame(): void {
   (eu.uHead.value as THREE.Vector2).set(bio.headX, bio.headY);
   eu.uHeadScale.value = bio.headScale;
   eu.uHeadRoll.value = bio.headRoll;
-  eu.uLidLift.value = 0.035 * bio.response;   // the eyes widen a touch as the response peaks
-  eu.uTears.value = bio.tears;
-  eye.setLights(lights.state, 0);
+  cigarette.update(dt);
+  puff.update(dt);
+  // the eyes widen a touch as the response peaks, and narrow against smoke
+  eu.uLidLift.value = 0.035 * bio.response - 0.05 * cigarette.smoke;
+  eu.uTears.value = Math.min(1, bio.tears + 0.3 * cigarette.smoke);
+  eu.uSmoke.value = cigarette.smoke;
+  eye.setLights(lights.state, cigarette.ember);
 
   // The eye camera: exposure catches up with a change in light over about a second,
   // so a flyer's beam flares the picture and its passing leaves it briefly dark;
   // focus lags when the head moves toward or away from the lens.
   exposure += (lights.state.level - exposure) * (1 - Math.exp(-dt / 0.7));
   focus += (bio.headScale - focus) * (1 - Math.exp(-dt / 0.5));
-  machine.setEyeCamera(1.55 / (0.3 + 0.7 * exposure), 0.0012 + 0.4 * Math.abs(bio.headScale - focus));
+  machine.setEyeCamera(1.55 / (0.3 + 0.7 * exposure), 0.0012 + 0.4 * Math.abs(bio.headScale - focus) + 0.0015 * cigarette.smoke);
   eye.render(renderer);
 
   readouts.update(dt, bio, sim.records);
@@ -366,4 +417,4 @@ function frame(): void {
 requestAnimationFrame(frame);
 
 // handles for console tuning during development
-Object.assign(window, { vk: { sim, eye, machine, camera, renderer, composer, smokeLayers, ui, ui2, gui, lights, readouts, seatSubject, stimulate, interview, hud, voice, ambience } });
+Object.assign(window, { vk: { sim, eye, machine, camera, renderer, composer, smokeLayers, ui, ui2, gui, lights, cigarette, perform, readouts, seatSubject, stimulate, interview, hud, voice, ambience } });

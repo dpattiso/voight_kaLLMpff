@@ -121,6 +121,29 @@ export class Ambience {
     osc.stop(t + duration + 0.05);
   }
 
+  /** A breath, heard close: in before speaking, a sigh out, or a pull on a cigarette. */
+  breath(kind: 'in' | 'out' | 'drag'): void {
+    if (!this.ctx || !this.master || !this.enabled) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    const [freq, q, duration, level, peakAt] = kind === 'in' ? [1900, 0.9, 0.5, 0.05, 0.7]
+      : kind === 'out' ? [750, 0.7, 1.0, 0.06, 0.2]
+        : [3200, 0.6, 1.2, 0.045, 0.6];
+    const src = this.noise(2, false);
+    const band = ctx.createBiquadFilter();
+    band.type = 'bandpass';
+    band.frequency.value = freq;
+    band.Q.value = q;
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.0001, t);
+    env.gain.exponentialRampToValueAtTime(level, t + duration * peakAt);
+    env.gain.exponentialRampToValueAtTime(0.0001, t + duration);
+    src.connect(band).connect(env).connect(this.master);
+    src.stop(t + duration + 0.1);
+    // burning paper crackles as the ember is drawn
+    if (kind === 'drag') for (let i = 0; i < 7; i++) this.blip(2400 + 2600 * Math.random(), 0.02, 0.012, 'square', 0.1 + Math.random() * 0.9);
+  }
+
   /** A flyer passing outside: engine drone falling in pitch, and the rush of air. */
   flyby(duration: number): void {
     if (!this.ctx || !this.master || !this.enabled) return;

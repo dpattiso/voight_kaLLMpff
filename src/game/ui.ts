@@ -124,7 +124,7 @@ export class Hud {
     this.round = round;
     const c = round.character;
     this.name.textContent = c.name;
-    this.meta.textContent = `${c.age} · ${c.occupation}`;
+    this.meta.textContent = `${c.age} · ${c.occupation}${round.smoker ? ' · smoking' : ''}`;
     this.blurb.textContent = c.dossier;
     const left = round.budget - round.count;
     this.count.textContent = `Questions ${String(round.count).padStart(2, '0')} / ${round.budget}`;

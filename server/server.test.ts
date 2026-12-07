@@ -8,6 +8,15 @@ import { buildSubjectPrompt } from './prompts';
 import { heuristicRating } from './rate';
 
 describe('characters', () => {
+  it('each have a look and a smoking habit', () => {
+    for (const c of CHARACTERS) {
+      expect(c.look.skin).toHaveLength(3);
+      expect(c.smokeChance).toBeGreaterThanOrEqual(0);
+      expect(c.smokeChance).toBeLessThanOrEqual(1);
+    }
+    expect(new Set(CHARACTERS.map((c) => c.look.skin.join())).size).toBeGreaterThan(4);
+  });
+
   it('have unique ids and valid temperaments', () => {
     expect(new Set(CHARACTERS.map((c) => c.id)).size).toBe(CHARACTERS.length);
     for (const c of CHARACTERS) expect(TEMPERAMENTS).toContain(c.temperament);
@@ -39,6 +48,13 @@ describe('subject prompt', () => {
     expect(prompt).toContain(c.replicant.model);
     expect(prompt).toContain(c.replicant.secret);
     expect(prompt).toContain('Never admit');
+  });
+
+  it('offers the drag cue only to a smoker', () => {
+    expect(buildSubjectPrompt(c, 'human', 0, false)).not.toContain('[drag]');
+    const smoking = buildSubjectPrompt(c, 'human', 0, true);
+    expect(smoking).toContain('[drag]');
+    expect(smoking).toContain('smoking a cigarette');
   });
 
   it('changes the conversational tells with sophistication', () => {

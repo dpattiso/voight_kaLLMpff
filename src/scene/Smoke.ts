@@ -156,3 +156,59 @@ export class SmokeLayer {
     renderer.setRenderTarget(prev);
   }
 }
+
+const puffFragment = /* glsl */ `
+precision highp float;
+varying vec2 vUv;
+uniform sampler2D tMap;
+uniform float uAmount;
+uniform float uDrift;
+void main() {
+  // borrow the swirling structure of an existing smoke sheet and shape it into a rising cloud
+  vec2 c = vUv * 2.0 - 1.0;
+  vec4 t = texture2D(tMap, vUv * 0.45 + vec2(0.2 + uDrift * 0.05, 0.3 - uDrift * 0.12));
+  float body = exp(-dot(c * vec2(1.25, 1.0), c * vec2(1.25, 1.0)) * 2.0);
+  float alpha = clamp((t.a * 3.0 + 0.3) * body * uAmount, 0.0, 0.85);
+  gl_FragColor = vec4(t.rgb * 1.25 + 0.06, alpha);
+}
+`;
+
+/** A breath of cigarette smoke rising from the subject's side of the table. */
+export class SmokePuff {
+  readonly mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
+  private age = 99;
+
+  constructor(source: SmokeLayer, private readonly origin: [number, number, number]) {
+    const texture = (source.mesh.material as THREE.ShaderMaterial).uniforms.tMap.value as THREE.Texture;
+    this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(4.5, 4.5), new THREE.ShaderMaterial({
+      vertexShader: vertex,
+      fragmentShader: puffFragment,
+      transparent: true,
+      depthWrite: false,
+      uniforms: { tMap: { value: texture }, uAmount: { value: 0 }, uDrift: { value: 0 } },
+    }));
+    this.mesh.position.set(...origin);
+    this.mesh.visible = false;
+  }
+
+  emit(): void {
+    this.age = 0;
+    this.mesh.visible = true;
+  }
+
+  update(dt: number): void {
+    if (!this.mesh.visible) return;
+    this.age += dt;
+    const life = 9;
+    if (this.age > life) {
+      this.mesh.visible = false;
+      return;
+    }
+    const u = this.age / life;
+    const m = this.mesh;
+    m.position.set(this.origin[0] - 0.9 * u, this.origin[1] + 2.6 * u, this.origin[2]);
+    m.scale.setScalar(0.55 + 1.3 * u);
+    m.material.uniforms.uAmount.value = Math.min(1, this.age / 0.6) * (1 - u) * (1 - u) * 0.9;
+    m.material.uniforms.uDrift.value = this.age;
+  }
+}

@@ -16,7 +16,8 @@ function replicantCraft(sophistication: number): string {
  * The system prompt for the subject in the chair. Stable for the whole
  * interview, so it caches: only the conversation changes between requests.
  */
-export function buildSubjectPrompt(c: Character, nature: Nature, sophistication: number): string {
+export function buildSubjectPrompt(c: Character, nature: Nature, sophistication: number, smoker = false): string {
+  const cueList = `[pause], [breath], [sigh], [swallow], [look away], [look down], [stare]${smoker ? ', [drag]' : ''}`;
   const identity = `You are ${c.name}, ${c.age}, ${c.occupation}.
 
 Personality: ${c.personality}
@@ -40,7 +41,8 @@ ${identity}
 ${natureBlock}
 
 How to answer:
-- Reply with only the words ${c.name} says aloud. Your reply is shown as a transcript line and may be read out by a speech synthesiser, so write no stage directions, no actions in asterisks, no quotation marks around the reply and no narration.
+- Reply with the words ${c.name} says aloud. They are shown as a transcript and read out by a speech synthesiser, so write no narration, no actions in asterisks and no quotation marks around the reply.
+- The one exception is a stage cue: a short action in square brackets, chosen only from this list: ${cueList}. The game performs each cue on the subject's face and breath (the eye really does look away, the pause really is held) and does not speak it. Use them the way a film actor would, sparingly and where they mean something: a [pause] before a hard admission, [look away] while reaching for a memory, [stare] when challenging the examiner, a [sigh] of irritation. Most answers need none or one; never more than two. Never invent a cue outside the list.${smoker ? `\n- ${c.name} is smoking a cigarette through this interview. Take a [drag] before answering roughly one question in three, and more readily when stalling or rattled. Smoke as this person would: for comfort, for show, or to buy time.` : ''}
 - Keep it short. Most answers are one or two sentences. Three sentences is the hard limit, used only when a memory or a story is asked for. People under interrogation do not make speeches, and every word will be spoken aloud, so a long answer stalls the test.
 - Let the personality and speech style carry every line. Hesitations, false starts and trailing off can be written into the words themselves.
 - Answer the question that was asked. You may dodge, bristle, flirt or turn the question around when that is in character, but do it as a person in that chair would.

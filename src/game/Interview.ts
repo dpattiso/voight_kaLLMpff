@@ -3,13 +3,17 @@ import { askSubject, fetchCharacters, fetchDebrief, rateQuestion } from './api';
 import { scoreVerdict, type ScoreResult } from './scoring';
 import { dealQuestions, type PresetQuestion } from './questions';
 import type { Debrief, Exchange, PublicCharacter } from './types';
-import { takeSentences } from '../voice/sentences';
+import { cueLabel, takeSegments, type Cue } from './cues';
 import { EXAMINER_VOICE, wait, type Clip, type VoiceEngine } from '../voice/types';
 
 /** What the interview needs from the scene and the screen. */
 export interface InterviewHooks {
   /** Put a new subject in the chair. */
-  seat(profile: SubjectProfile, character: PublicCharacter): void;
+  seat(profile: SubjectProfile, character: PublicCharacter, smoker: boolean): void;
+  /** Act out a stage cue. Resolves when speech may continue. */
+  perform(cue: Cue, signal: AbortSignal): Promise<void>;
+  /** The subject draws breath to answer. */
+  onAnswerStart(): void;
   /** The provoking phrase has landed: fire the stimulus at the machine. */
   stimulate(intensity: number): void;
   onRound(state: RoundState): void;
@@ -40,6 +44,8 @@ export interface RoundState {
   difficulty: number;
   /** True once a verdict has been given. */
   over: boolean;
+  /** The subject has a cigarette going this round. */
+  smoker: boolean;
 }
 
 
@@ -84,6 +90,7 @@ export class Interview {
     this.profile = { ...generateSubject(difficulty, Math.random), temperament: character.temperament };
     this.history = [];
     this.offlineNoticed = false;
+    const smoker = Math.random() < character.smokeChance;
     this.round = {
       character,
       questions: dealQuestions(Math.random),
@@ -92,8 +99,9 @@ export class Interview {
       budget: questionBudget(difficulty),
       difficulty,
       over: false,
+      smoker,
     };
-    this.hooks.seat(this.profile, character);
+    this.hooks.seat(this.profile, character, smoker);
     this.hooks.onRound(this.round);
   }
 
@@ -138,6 +146,7 @@ export class Interview {
           sophistication: this.profile.sophistication,
           history: this.history,
           question,
+          smoker: round.smoker,
         };
         for await (const event of askSubject(request, abort.signal)) {
           if (event.type === 'delta') answer += event.text;
@@ -160,27 +169,41 @@ export class Interview {
     const [intensity] = await Promise.all([rating, heard]);
     if (abort.signal.aborted) return;
     this.hooks.stimulate(intensity);
+    this.hooks.onAnswerStart();
     await wait(550, abort.signal);
 
-    // Speak the answer sentence by sentence as it arrives, revealing the
-    // transcript in step. Later sentences are prepared while earlier ones play.
+    // Perform the answer as it arrives: speech is spoken sentence by sentence
+    // with the transcript revealed in step, and stage cues are acted out in
+    // between. Later sentences are prepared while earlier ones play.
     const spec = round.character.voice;
-    const prepared: Array<{ text: string; clip: Clip }> = [];
+    type Item = { kind: 'speech'; text: string; clip: Clip } | { kind: 'cue'; cue: Cue };
+    const items: Item[] = [];
     let consumed = 0;
     const feed = () => {
-      const { chunks, consumed: used } = takeSentences(answer.slice(consumed), finished);
-      for (const text of chunks) prepared.push({ text, clip: this.voice.prepare(text, spec) });
+      const { segments, consumed: used } = takeSegments(answer.slice(consumed), finished);
+      for (const seg of segments) {
+        if (seg.kind === 'speech') items.push({ kind: 'speech', text: seg.text, clip: this.voice.prepare(seg.text, spec) });
+        // cues the subject cannot perform are dropped; without a cigarette a drag is just a pause
+        else if (seg.cue) items.push({ kind: 'cue', cue: seg.cue === 'drag' && !round.smoker ? 'pause' : seg.cue });
+      }
       consumed += used;
     };
     const feeder = setInterval(feed, 60);
-    let spoken = '';
+    let shown = '';
     for (let next = 0; !abort.signal.aborted;) {
       feed();
-      if (next < prepared.length) {
-        const { text, clip } = prepared[next++];
-        const before = spoken;
-        await clip.play((f) => this.hooks.onAnswer(before + text.slice(0, Math.ceil(f * text.length)), false), abort.signal);
-        spoken += text;
+      if (next < items.length) {
+        const item = items[next++];
+        const before = shown;
+        if (item.kind === 'speech') {
+          const { text, clip } = item;
+          await clip.play((f) => this.hooks.onAnswer(before + text.slice(0, Math.ceil(f * text.length)), false), abort.signal);
+          shown += text;
+        } else {
+          shown += `${shown && !shown.endsWith(' ') ? ' ' : ''}${cueLabel(item.cue)} `;
+          this.hooks.onAnswer(shown, false);
+          await this.hooks.perform(item.cue, abort.signal);
+        }
       } else if (finished && consumed >= answer.length) {
         break;
       } else {
@@ -196,7 +219,7 @@ export class Interview {
       round.count--;
       this.hooks.onRound(round);
     } else {
-      this.hooks.onAnswer(answer, true);
+      this.hooks.onAnswer(shown.trim(), true);
       this.history.push({ question, answer });
     }
     this.setBusy(false);

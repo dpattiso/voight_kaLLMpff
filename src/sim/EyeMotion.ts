@@ -121,6 +121,24 @@ export class EyeMotion {
     if (this.blinkT < 0) this.startBlink(1);
   }
 
+  /** Look off to one side, or down, for a moment, then come back. */
+  glance(kind: 'away' | 'down', hold = 1.1): void {
+    const side = this.rng() < 0.5 ? -1 : 1;
+    const [x, y] = kind === 'away' ? [side * (0.09 + 0.04 * this.rng()), -0.015] : [side * 0.03, -0.085 - 0.03 * this.rng()];
+    this.startSaccade(x, y);
+    this.away = true;
+    this.nextSaccade = this.t + hold;
+    this.nextMicro = this.t + 0.4;
+  }
+
+  /** Fix on the examiner and hold it, unblinking. */
+  stare(seconds = 3.5): void {
+    this.startSaccade(0, 0.004);
+    this.away = false;
+    this.nextSaccade = this.t + seconds;
+    this.nextBlink = Math.max(this.nextBlink, this.t + seconds);
+  }
+
   /** breath: 0 exhaled .. 1 inhaled. */
   update(dt: number, p: EyeMotionParams, breath: number): void {
     // fixed small steps keep the springs stable and the motion identical at any frame rate

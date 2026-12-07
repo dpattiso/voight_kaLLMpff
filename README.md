@@ -61,7 +61,9 @@ model and the scene controls.
 | Subject | `server` | Characters, prompts and the API, served by the Vite dev server under `/api`. The hidden parts of a character never reach the browser. |
 | Game | `src/game` | Interview flow, question bank, scoring, career and interface. |
 | Voice | `src/voice` | Browser speech synthesis, or a neural voice (Kokoro) run locally in a worker, with automatic fallback if the device is too slow. |
-| Sound | `src/audio` | Rain, room tone and machine sounds, synthesised in the browser. |
+| Sound | `src/audio` | Rain, room tone, machine sounds, breath and passing flyers, synthesised in the browser. |
+| Light | `src/scene/LightRig.ts` | Flyers passing the window and drifting neon. One lighting state drives the room and the subject's eye, and the pupil reacts to it. |
+| Performance | `src/game/cues.ts` | The subject's answer can carry stage cues (`[pause]`, `[look away]`, `[drag]`…) that the game acts out on the eye, the breath and the cigarette rather than speaking. |
 
 ```
 npm test         # unit tests

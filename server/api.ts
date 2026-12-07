@@ -106,7 +106,7 @@ async function streamAnswer(body: AskRequest, c: Character, send: (e: AskEvent) 
         ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const }
         : {}),
       // The character prompt is identical for the whole interview, so cache it.
-      system: [{ type: 'text', text: buildSubjectPrompt(c, body.nature, body.sophistication), cache_control: { type: 'ephemeral' } }],
+      system: [{ type: 'text', text: buildSubjectPrompt(c, body.nature, body.sophistication, body.smoker === true), cache_control: { type: 'ephemeral' } }],
       messages: toMessages(body.history, body.question),
     }, { signal });
     stream.on('text', (text) => {
@@ -196,7 +196,7 @@ function parseAsk(raw: unknown): { body: AskRequest; character: Character } | st
     if (typeof h?.question !== 'string' || typeof h?.answer !== 'string' || !h.question || !h.answer) return 'bad history';
     history.push({ question: h.question.slice(0, MAX_QUESTION_LENGTH), answer: h.answer.slice(0, 2000) });
   }
-  return { body: { characterId: character.id, nature: r.nature, sophistication, history, question }, character };
+  return { body: { characterId: character.id, nature: r.nature, sophistication, history, question, smoker: r.smoker === true }, character };
 }
 
 /** Handles every /api/* request. Mounted on the Vite dev and preview servers. */
