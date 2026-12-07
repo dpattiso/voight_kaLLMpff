@@ -63,7 +63,7 @@ export const BASIC_REPLICANT_TRAITS: ResponseTraits = {
  * Even the most advanced replicant closes only this much of the gap to human,
  * so a patient examiner can still find the tell.
  */
-export const MAX_CONVERGENCE = 0.9;
+export const MAX_CONVERGENCE = 0.94;
 
 const TRAIT_KEYS = Object.keys(HUMAN_TRAITS) as Array<keyof ResponseTraits>;
 
@@ -77,6 +77,13 @@ export function replicantTraits(sophistication: number): ResponseTraits {
 
 export function buildModel(profile: SubjectProfile, rng: Rng = Math.random): ResponseModel {
   const traits = profile.nature === 'human' ? { ...HUMAN_TRAITS } : replicantTraits(profile.sophistication);
+  // No two people respond alike. This spread is what lets an advanced replicant
+  // hide: its small remaining gap sits inside ordinary human variation.
+  const vary = (sd: number) => clamp(1 + gaussian(rng) * sd, 0.55, 1.6);
+  traits.latency *= vary(0.14);
+  traits.dilationGain *= vary(0.15);
+  traits.blushGain *= vary(0.22);
+  traits.bpmGain *= vary(0.2);
   const m: ResponseModel = {
     ...traits,
     profile,
@@ -126,9 +133,21 @@ export const MIN_DIFFICULTY = 1;
 export const MAX_DIFFICULTY = 10;
 const difficultyT = (d: number) => clamp((d - MIN_DIFFICULTY) / (MAX_DIFFICULTY - MIN_DIFFICULTY), 0, 1);
 
+/**
+ * Replicant sophistication fielded at difficulty 1..10. It climbs fast and then
+ * flattens: crude models are so obvious that a straight line would leave most
+ * levels easy and put the whole challenge into the last step. These values were
+ * tuned against the reference examiner (see examiner.ts) so that reading the
+ * instruments alone gets steadily less reliable from about level 6 upward.
+ */
+export const SOPHISTICATION_BY_DIFFICULTY = [0, 0.3, 0.5, 0.64, 0.74, 0.81, 0.87, 0.92, 0.96, 1];
+
 /** Difficulty 1 fields crude replicants; difficulty 10 fields the most advanced. */
 export function sophisticationForDifficulty(difficulty: number, rng: Rng = Math.random): number {
-  return clamp(difficultyT(difficulty) + gaussian(rng) * 0.05, 0, 1);
+  const x = clamp(difficulty, MIN_DIFFICULTY, MAX_DIFFICULTY) - MIN_DIFFICULTY;
+  const i = Math.min(SOPHISTICATION_BY_DIFFICULTY.length - 2, Math.floor(x));
+  const base = lerp(SOPHISTICATION_BY_DIFFICULTY[i], SOPHISTICATION_BY_DIFFICULTY[i + 1], x - i);
+  return clamp(base + gaussian(rng) * 0.03, 0, 1);
 }
 
 /** Roll a subject for a round. Harder rounds also bring more confounding temperaments. */
