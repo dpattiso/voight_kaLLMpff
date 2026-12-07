@@ -36,3 +36,10 @@ Nothing here is scheduled.
 ## Audio
 
 - Room tone, rain, machine hum, bellows, and a tick when a question lands.
+
+## Game
+
+- Roll the subject's nature on the server so it cannot be read from the
+  browser's developer tools.
+- A case log: past subjects, verdicts and transcripts.
+- Career reset button.

@@ -1,86 +1,136 @@
 import './ui.css';
-import { MAX_DIFFICULTY, MIN_DIFFICULTY } from '../sim/model';
-import type { RoundState } from './Interview';
+import { MAX_DIFFICULTY, MIN_DIFFICULTY, type Nature } from '../sim/model';
+import type { ResponseSummary } from '../sim/scripted';
+import type { RoundState, Verdict } from './Interview';
+import { MANUAL, MANUAL_INTRO } from './manual';
+import { rankFor, type Career, type Outcome } from './scoring';
 import { MAX_QUESTION_LENGTH } from './types';
 
 export interface HudActions {
   askPreset(id: string): void;
   askFree(text: string): void;
   newSubject(difficulty: number): void;
+  verdict(call: Nature): void;
 }
 
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> = {}, ...children: Array<Node | string>): HTMLElementTagNameMap[K] {
+type Child = Node | string;
+
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> = {}, ...children: Child[]): HTMLElementTagNameMap[K] {
   const node = Object.assign(document.createElement(tag), props);
   node.append(...children);
   return node;
 }
 
-/** The examiner's panels: dossier, question cards, transcript and the question box. */
+const OUTCOME_TITLE: Record<Outcome, string> = {
+  'human-cleared': 'Human. Cleared.',
+  'replicant-retired': 'Replicant. Retired.',
+  'human-retired': 'You retired a human.',
+  'replicant-escaped': 'A replicant walked out.',
+};
+
+/** Typical measured values for a calm human, for comparison on the result screen. */
+const HUMAN_NORM = { latency: 0.45, flush: 0.2 };
+
+const signed = (n: number) => (n > 0 ? `+${n}` : String(n));
+
+/** The examiner's interface: dossier, question cards, transcript, verdict, and the modal screens. */
 export class Hud {
   private readonly name = el('h1');
   private readonly meta = el('div', { className: 'meta' });
   private readonly blurb = el('p');
   private readonly count = el('span', { className: 'count' });
-  private readonly difficulty = el('select', { ariaLabel: 'Difficulty' });
+  private readonly careerLine = el('span', { className: 'count' });
   private readonly cards = el('div', { id: 'cards', className: 'panel' });
   private readonly transcript = el('div', { id: 'transcript' });
   private readonly input = el('input', { type: 'text', maxLength: MAX_QUESTION_LENGTH, placeholder: 'Ask anything…', ariaLabel: 'Your question' });
   private readonly askButton = el('button', { type: 'submit' }, 'Ask');
+  private readonly humanButton = el('button', { type: 'button', className: 'verdict human' }, 'Human');
+  private readonly replicantButton = el('button', { type: 'button', className: 'verdict replicant' }, 'Replicant');
+  private readonly nextButton = el('button', { type: 'button', hidden: true }, 'Next subject');
+  private readonly modal = el('div', { id: 'modal', hidden: true });
+  private readonly root: HTMLElement;
   private answerLine: HTMLElement | undefined;
   private busy = false;
   private round: RoundState | undefined;
+  private difficulty = MIN_DIFFICULTY;
+  private armed: Nature | undefined;
+  private armTimer = 0;
 
   constructor(private readonly actions: HudActions) {
-    for (let d = MIN_DIFFICULTY; d <= MAX_DIFFICULTY; d++) this.difficulty.append(el('option', { value: String(d) }, `Difficulty ${d}`));
-    const next = el('button', { type: 'button' }, 'Next subject');
-    next.addEventListener('click', () => this.actions.newSubject(this.difficultyValue));
+    this.humanButton.addEventListener('click', () => this.pressVerdict('human'));
+    this.replicantButton.addEventListener('click', () => this.pressVerdict('replicant'));
+    const manual = el('button', { type: 'button' }, 'Manual');
+    manual.addEventListener('click', () => this.showManual());
+    this.nextButton.addEventListener('click', () => this.actions.newSubject(this.difficulty));
 
     const dossier = el('section', { id: 'dossier', className: 'panel' },
       el('div', { className: 'label' }, 'Subject'),
       this.name, this.meta, this.blurb,
-      el('div', { className: 'row' }, this.difficulty, next),
-      el('div', { className: 'row spaced' }, this.count),
+      el('div', { className: 'label' }, 'Verdict'),
+      el('div', { className: 'row verdicts' }, this.humanButton, this.replicantButton),
+      el('div', { className: 'row spaced' }, this.count, manual),
+      el('div', { className: 'row spaced' }, this.careerLine, this.nextButton),
     );
 
     const form = el('form', { id: 'ask' }, this.input, this.askButton);
     form.addEventListener('submit', (e) => {
       e.preventDefault();
       const text = this.input.value.trim();
-      if (!text || this.busy) return;
+      if (!text || this.busy || this.round?.over) return;
       this.input.value = '';
       this.actions.askFree(text);
     });
     const talk = el('section', { id: 'talk', className: 'panel' }, this.transcript, form);
-    const consoleEl = el('div', { id: 'console' }, this.cards, talk);
-    document.body.append(el('div', { id: 'hud' }, dossier, consoleEl));
+    this.root = el('div', { id: 'hud' }, dossier, el('div', { id: 'console' }, this.cards, talk), this.modal);
+    document.body.append(this.root);
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && this.modal.dataset.dismissable === 'true') this.closeModal();
+    });
   }
 
-  get difficultyValue(): number {
-    return Number(this.difficulty.value);
-  }
-
+  // ---------- interview panels ----------
   setRound(round: RoundState): void {
-    const fresh = this.round?.character.id !== round.character.id || round.count === 0;
+    const fresh = round.count === 0 && !round.over;
     this.round = round;
     const c = round.character;
     this.name.textContent = c.name;
     this.meta.textContent = `${c.age} · ${c.occupation}`;
     this.blurb.textContent = c.dossier;
+    const left = round.budget - round.count;
     this.count.textContent = `Questions ${String(round.count).padStart(2, '0')} / ${round.budget}`;
-    if (fresh && round.count === 0) {
+    this.count.classList.toggle('warn', left <= 3);
+    if (fresh) {
       this.transcript.replaceChildren();
       this.answerLine = undefined;
+      this.disarm();
     }
+    this.refreshControls();
     this.renderCards();
+  }
+
+  setCareer(career: Career): void {
+    this.careerLine.textContent = `${rankFor(career.score)} · ${career.score} pts · ${career.correct}/${career.cases}`;
+  }
+
+  private refreshControls(): void {
+    const over = this.round?.over ?? true;
+    const spent = !!this.round && this.round.count >= this.round.budget;
+    this.input.disabled = this.busy || over || spent;
+    this.askButton.disabled = this.busy || over || spent;
+    this.humanButton.disabled = over;
+    this.replicantButton.disabled = over;
+    this.nextButton.hidden = !this.round?.over;
+    this.input.placeholder = spent && !over ? 'No questions left. Give your verdict.' : 'Ask anything…';
   }
 
   private renderCards(): void {
     const round = this.round;
     if (!round) return;
+    const locked = this.busy || round.over || round.count >= round.budget;
     const nodes: Node[] = [el('div', { className: 'label' }, 'Prepared questions')];
     for (const q of round.questions) {
       const used = round.asked.has(q.id);
-      const card = el('button', { type: 'button', className: used ? 'card used' : 'card', disabled: used || this.busy },
+      const card = el('button', { type: 'button', className: used ? 'card used' : 'card', disabled: used || locked },
         el('span', { className: 'tag' }, q.category), el('span', {}, q.text));
       card.addEventListener('click', () => this.actions.askPreset(q.id));
       nodes.push(card);
@@ -113,9 +163,149 @@ export class Hud {
 
   setBusy(busy: boolean): void {
     this.busy = busy;
-    this.input.disabled = busy;
-    this.askButton.disabled = busy;
+    this.refreshControls();
     this.renderCards();
-    if (!busy) this.input.focus({ preventScroll: true });
+    if (!busy && this.modal.hidden && !this.input.disabled) this.input.focus({ preventScroll: true });
+  }
+
+  // ---------- verdict: press once to arm, again to commit ----------
+  private pressVerdict(call: Nature): void {
+    if (this.armed === call) {
+      this.disarm();
+      this.actions.verdict(call);
+      return;
+    }
+    this.disarm();
+    this.armed = call;
+    const button = call === 'human' ? this.humanButton : this.replicantButton;
+    button.classList.add('armed');
+    button.textContent = call === 'human' ? 'Confirm: release' : 'Confirm: retire';
+    this.armTimer = window.setTimeout(() => this.disarm(), 4000);
+  }
+
+  private disarm(): void {
+    window.clearTimeout(this.armTimer);
+    this.armed = undefined;
+    this.humanButton.classList.remove('armed');
+    this.replicantButton.classList.remove('armed');
+    this.humanButton.textContent = 'Human';
+    this.replicantButton.textContent = 'Replicant';
+  }
+
+  // ---------- modal screens ----------
+  private openModal(dismissable: boolean, ...content: Child[]): void {
+    const box = el('div', { className: 'panel sheet', role: 'dialog', ariaModal: 'true' }, ...content);
+    this.modal.replaceChildren(box);
+    this.modal.dataset.dismissable = String(dismissable);
+    this.modal.hidden = false;
+    box.querySelector<HTMLElement>('[data-primary]')?.focus();
+  }
+
+  private closeModal(): void {
+    this.modal.hidden = true;
+    this.modal.replaceChildren();
+    if (!this.input.disabled) this.input.focus({ preventScroll: true });
+  }
+
+  private difficultyControl(): HTMLElement {
+    const value = el('strong', {}, String(this.difficulty));
+    const hint = el('span', { className: 'hint' }, this.difficultyHint());
+    const slider = el('input', {
+      type: 'range', min: String(MIN_DIFFICULTY), max: String(MAX_DIFFICULTY), step: '1',
+      value: String(this.difficulty), ariaLabel: 'Difficulty',
+    });
+    slider.addEventListener('input', () => {
+      this.difficulty = Number(slider.value);
+      value.textContent = slider.value;
+      hint.textContent = this.difficultyHint();
+    });
+    return el('div', { className: 'difficulty' }, el('label', {}, 'Difficulty ', value), slider, hint);
+  }
+
+  private difficultyHint(): string {
+    if (this.difficulty <= 3) return 'Crude replicants. The machine reads out latency and deltas.';
+    if (this.difficulty <= 7) return 'Better replicants. Latency readout only.';
+    return 'The most advanced models. Raw traces, fewer questions.';
+  }
+
+  private manualBody(): HTMLElement {
+    const body = el('div', { className: 'manual' }, el('p', {}, MANUAL_INTRO));
+    for (const s of MANUAL) {
+      body.append(el('h3', {}, s.title), el('ul', {}, ...s.points.map((p) => el('li', {}, p))));
+    }
+    return body;
+  }
+
+  showStart(career: Career): void {
+    const begin = el('button', { type: 'button', className: 'primary' }, 'Begin');
+    begin.dataset.primary = '';
+    begin.addEventListener('click', () => {
+      this.closeModal();
+      this.actions.newSubject(this.difficulty);
+    });
+    const manual = el('button', { type: 'button' }, 'Field manual');
+    manual.addEventListener('click', () => this.showManual(() => this.showStart(career)));
+    this.openModal(false,
+      el('div', { className: 'label' }, 'Rep-detect unit'),
+      el('h2', { className: 'title' }, 'Voight-KaLLMpff'),
+      el('p', {}, 'A subject is waiting. Ask your questions, watch the eye, and decide what is sitting across from you.'),
+      this.difficultyControl(),
+      el('p', { className: 'hint' }, career.cases ? `${rankFor(career.score)} · ${career.score} pts · ${career.correct} of ${career.cases} correct` : 'No cases on file.'),
+      el('div', { className: 'row actions' }, manual, begin),
+    );
+  }
+
+  showManual(onClose?: () => void): void {
+    const close = el('button', { type: 'button', className: 'primary' }, 'Close');
+    close.dataset.primary = '';
+    close.addEventListener('click', () => (onClose ? onClose() : this.closeModal()));
+    this.openModal(!onClose,
+      el('div', { className: 'label' }, 'Field manual'),
+      el('h2', {}, 'Reading the machine'),
+      this.manualBody(),
+      el('div', { className: 'row actions' }, close),
+    );
+  }
+
+  showResult(v: Verdict, readings: ResponseSummary, career: Career): void {
+    const next = el('button', { type: 'button', className: 'primary' }, 'Next subject');
+    next.dataset.primary = '';
+    next.addEventListener('click', () => {
+      this.closeModal();
+      this.actions.newSubject(this.difficulty);
+    });
+    const review = el('button', { type: 'button' }, 'Review transcript');
+    review.addEventListener('click', () => this.closeModal());
+
+    const latency = Number.isNaN(readings.meanLatency) ? 'no response' : `${readings.meanLatency.toFixed(2)} s`;
+    const table = el('table', { className: 'readings' },
+      el('tr', {}, el('th', {}, 'Reading'), el('th', {}, 'Subject'), el('th', {}, 'Typical human')),
+      el('tr', {}, el('td', {}, 'Response latency'), el('td', {}, latency), el('td', {}, `${HUMAN_NORM.latency.toFixed(2)} s`)),
+      el('tr', {}, el('td', {}, 'Flush rise'), el('td', {}, Number.isNaN(readings.meanBlush) ? '–' : `+${readings.meanBlush.toFixed(2)}`), el('td', {}, `+${HUMAN_NORM.flush.toFixed(2)}`)),
+      el('tr', {}, el('td', {}, 'Questions with no response'), el('td', {}, `${Math.round(readings.missRate * 100)}%`), el('td', {}, '0%')),
+    );
+    const points = el('ul', { className: 'points' },
+      ...v.score.breakdown.map((b) => el('li', {}, el('span', {}, b.label), el('strong', {}, signed(b.points)))),
+      el('li', { className: 'total' }, el('span', {}, 'Career'), el('strong', {}, `${career.score} pts`)),
+    );
+    const truth = v.truth.nature === 'replicant'
+      ? `Sophistication ${Math.round(v.truth.sophistication * 100)}% · ${v.truth.temperament} · difficulty ${v.difficulty}`
+      : `${v.truth.temperament} · difficulty ${v.difficulty}`;
+
+    this.openModal(false,
+      el('div', { className: 'label' }, `Case closed · you called ${v.call}`),
+      el('h2', { className: v.score.correct ? 'good' : 'bad' }, OUTCOME_TITLE[v.score.outcome]),
+      el('p', { className: 'headline' }, v.debrief.headline),
+      el('p', {}, v.debrief.detail),
+      el('p', { className: 'hint' }, truth),
+      el('div', { className: 'label' }, 'What the machine saw (provoking questions)'),
+      readings.missRate === 0 && Number.isNaN(readings.meanBlush)
+        ? el('p', { className: 'hint' }, 'No provoking questions were asked.')
+        : table,
+      points,
+      el('p', { className: 'hint' }, `${rankFor(career.score)} · ${career.correct} of ${career.cases} correct · best streak ${career.bestStreak}`),
+      this.difficultyControl(),
+      el('div', { className: 'row actions' }, review, next),
+    );
   }
 }

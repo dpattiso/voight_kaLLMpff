@@ -1,7 +1,8 @@
-import { generateSubject, questionBudget, type SubjectProfile } from '../sim/model';
-import { askSubject, fetchCharacters, rateQuestion } from './api';
+import { generateSubject, questionBudget, type Nature, type SubjectProfile } from '../sim/model';
+import { askSubject, fetchCharacters, fetchDebrief, rateQuestion } from './api';
+import { scoreVerdict, type ScoreResult } from './scoring';
 import { dealQuestions, type PresetQuestion } from './questions';
-import type { Exchange, PublicCharacter } from './types';
+import type { Debrief, Exchange, PublicCharacter } from './types';
 
 /** What the interview needs from the scene and the screen. */
 export interface InterviewHooks {
@@ -14,6 +15,18 @@ export interface InterviewHooks {
   onAnswer(textSoFar: string, done: boolean): void;
   onBusy(busy: boolean): void;
   onNotice(message: string): void;
+  onVerdict(verdict: Verdict): void;
+}
+
+export interface Verdict {
+  call: Nature;
+  truth: SubjectProfile;
+  character: PublicCharacter;
+  score: ScoreResult;
+  debrief: Debrief;
+  asked: number;
+  budget: number;
+  difficulty: number;
 }
 
 export interface RoundState {
@@ -22,6 +35,9 @@ export interface RoundState {
   asked: Set<string>;
   count: number;
   budget: number;
+  difficulty: number;
+  /** True once a verdict has been given. */
+  over: boolean;
 }
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -75,6 +91,8 @@ export class Interview {
       asked: new Set(),
       count: 0,
       budget: questionBudget(difficulty),
+      difficulty,
+      over: false,
     };
     this.hooks.seat(this.profile, character);
     this.hooks.onRound(this.round);
@@ -82,7 +100,7 @@ export class Interview {
 
   askPreset(id: string): Promise<void> {
     const q = this.round?.questions.find((x) => x.id === id);
-    if (!q || !this.round || this.round.asked.has(id)) return Promise.resolve();
+    if (!q || !this.round || this.round.over || this.busy || this.round.asked.has(id)) return Promise.resolve();
     this.round.asked.add(id);
     return this.ask(q.text, q.intensity);
   }
@@ -91,7 +109,7 @@ export class Interview {
   async ask(text: string, presetIntensity?: number): Promise<void> {
     const round = this.round;
     const question = text.trim();
-    if (!round || this.busy || !question) return;
+    if (!round || round.over || this.busy || !question) return;
     if (round.count >= round.budget) {
       this.hooks.onNotice('Question budget spent. Call it.');
       return;
@@ -159,6 +177,28 @@ export class Interview {
       this.history.push({ question, answer });
     }
     this.setBusy(false);
+  }
+
+  /** Close the case. The call is final; the truth comes back with the score. */
+  async callVerdict(call: Nature): Promise<void> {
+    const round = this.round;
+    if (!round || round.over) return;
+    this.abort?.abort();
+    round.over = true;
+    this.setBusy(false);
+    this.hooks.onRound(round);
+    const truth = this.profile;
+    const score = scoreVerdict({
+      truth: truth.nature, call, difficulty: round.difficulty, asked: round.count, budget: round.budget,
+    });
+    const debrief = await fetchDebrief(round.character.id, truth.nature).catch((): Debrief => ({
+      headline: `${round.character.name} was ${truth.nature === 'human' ? 'human' : 'a replicant'}.`,
+      detail: 'The case file could not be retrieved.',
+    }));
+    this.hooks.onVerdict({
+      call, truth, character: round.character, score, debrief,
+      asked: round.count, budget: round.budget, difficulty: round.difficulty,
+    });
   }
 
   private setBusy(busy: boolean): void {

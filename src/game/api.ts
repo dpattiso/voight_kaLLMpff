@@ -1,4 +1,5 @@
-import type { AskEvent, AskRequest, PublicCharacter, Rating } from './types';
+import type { AskEvent, AskRequest, Debrief, PublicCharacter, Rating } from './types';
+import type { Nature } from '../sim/model';
 
 async function failure(res: Response): Promise<Error> {
   const body = await res.json().catch(() => ({}));
@@ -16,6 +17,16 @@ export async function rateQuestion(question: string): Promise<Rating> {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ question }),
+  });
+  if (!res.ok) throw await failure(res);
+  return res.json();
+}
+
+export async function fetchDebrief(characterId: string, nature: Nature): Promise<Debrief> {
+  const res = await fetch('/api/debrief', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ characterId, nature }),
   });
   if (!res.ok) throw await failure(res);
   return res.json();

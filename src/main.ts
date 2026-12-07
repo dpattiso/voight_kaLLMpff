@@ -13,10 +13,11 @@ import {
   MAX_DIFFICULTY, MIN_DIFFICULTY, TEMPERAMENTS, aidLevelForDifficulty, buildModel, generateSubject,
   type Nature, type SubjectProfile, type Temperament,
 } from './sim/model';
-import { SCRIPTED_SUBJECTS, STANDARD_SCRIPT, ScriptRunner } from './sim/scripted';
+import { SCRIPTED_SUBJECTS, STANDARD_SCRIPT, ScriptRunner, summarize } from './sim/scripted';
 import { SubjectSim } from './sim/SubjectSim';
 import { Interview } from './game/Interview';
 import { Hud } from './game/ui';
+import { applyResult, loadCareer, saveCareer } from './game/scoring';
 import type { PublicCharacter } from './game/types';
 
 const canvas = document.getElementById('scene') as HTMLCanvasElement;
@@ -94,8 +95,11 @@ resize();
 
 // ---------- debug controls ----------
 const ui2 = { autoResolution: true, pixelRatio: pixelRatio };
+// The debug panel shows the hidden model, so it only appears with ?debug in the address.
+const DEBUG = new URLSearchParams(window.location.search).has('debug');
 const gui = new GUI({ title: 'VK debug' });
 gui.close();
+if (!DEBUG) gui.hide();
 const ui = {
   iris: 'hazel',
   seed: 1,
@@ -202,7 +206,7 @@ fAtmo.add(ui2, 'pixelRatio', 0.6, MAX_RATIO, 0.01).listen().onChange((v: number)
 fAtmo.close();
 
 window.addEventListener('keydown', (e) => {
-  if (e.code === 'Space' && !(e.target instanceof HTMLElement && e.target.closest('input, button, select, textarea'))) {
+  if (DEBUG && e.code === 'Space' && !(e.target instanceof HTMLElement && e.target.closest('input, button, select, textarea'))) {
     e.preventDefault();
     stimulate(ui.intensity);
   }
@@ -248,10 +252,12 @@ function adaptResolution(): void {
 seatSubject(rollProfile());
 
 // ---------- interview ----------
+let career = loadCareer();
 const hud = new Hud({
   askPreset: (id) => void interview.askPreset(id),
   askFree: (text) => void interview.ask(text),
   newSubject: (difficulty) => startRound(difficulty),
+  verdict: (call) => void interview.callVerdict(call),
 });
 const interview = new Interview({
   seat: (profile, character) => seatSubject(profile, character),
@@ -261,13 +267,20 @@ const interview = new Interview({
   onAnswer: (text, done) => hud.showAnswer(text, done),
   onBusy: (busy) => hud.setBusy(busy),
   onNotice: (message) => hud.showNotice(message),
+  onVerdict: (verdict) => {
+    career = applyResult(career, verdict.score);
+    saveCareer(career);
+    hud.setCareer(career);
+    hud.showResult(verdict, summarize(sim.records), career);
+  },
 });
 function startRound(difficulty: number): void {
   ui.difficulty = difficulty;
   interview.newRound(difficulty);
 }
+hud.setCareer(career);
 interview.init()
-  .then(() => startRound(hud.difficultyValue))
+  .then(() => hud.showStart(career))
   .catch((err: unknown) => hud.showNotice(`Could not load subjects: ${err instanceof Error ? err.message : err}`));
 
 // ---------- loop ----------

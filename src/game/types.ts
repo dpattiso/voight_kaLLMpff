@@ -44,5 +44,11 @@ export type AskEvent =
   | { type: 'done'; offline: boolean; reason?: string }
   | { type: 'error'; message: string };
 
+/** What the case file says once the verdict is in. */
+export interface Debrief {
+  headline: string;
+  detail: string;
+}
+
 export const MAX_QUESTION_LENGTH = 400;
 export const MAX_HISTORY = 40;

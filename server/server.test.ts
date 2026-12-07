@@ -3,6 +3,7 @@ import { QUESTION_BANK, dealQuestions } from '../src/game/questions';
 import { TEMPERAMENTS } from '../src/sim/model';
 import { seededRng } from '../src/sim/rng';
 import { CHARACTERS, toPublic } from './characters';
+import { debrief } from './api';
 import { buildSubjectPrompt } from './prompts';
 import { heuristicRating } from './rate';
 
@@ -45,6 +46,16 @@ describe('subject prompt', () => {
     expect(new Set(tiers).size).toBe(3);
     expect(tiers[0]).toContain('crude');
     expect(tiers[2]).toContain('nearly perfect');
+  });
+});
+
+describe('debrief', () => {
+  it('reveals the replicant file only for a replicant', () => {
+    const c = CHARACTERS[2];
+    expect(debrief(c, 'human').headline).toContain('was human');
+    expect(debrief(c, 'human').detail).not.toContain(c.replicant.secret);
+    expect(debrief(c, 'replicant').headline).toContain(c.replicant.model);
+    expect(debrief(c, 'replicant').detail).toContain(c.replicant.secret);
   });
 });
 

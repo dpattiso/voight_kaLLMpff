@@ -4,7 +4,7 @@ import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
 import { z } from 'zod';
 import {
   MAX_HISTORY, MAX_QUESTION_LENGTH,
-  type AskEvent, type AskRequest, type Exchange, type Rating,
+  type AskEvent, type AskRequest, type Debrief, type Exchange, type Rating,
 } from '../src/game/types';
 import { CHARACTERS, findCharacter, toPublic, type Character } from './characters';
 import { buildSubjectPrompt, RATER_PROMPT } from './prompts';
@@ -133,6 +133,18 @@ async function streamAnswer(body: AskRequest, c: Character, send: (e: AskEvent) 
   }
 }
 
+/** The case file opened after the verdict: what the subject really was. */
+export function debrief(c: Character, nature: 'human' | 'replicant'): Debrief {
+  if (nature === 'human') {
+    return { headline: `${c.name} was human.`, detail: c.backstory };
+  }
+  const r = c.replicant;
+  return {
+    headline: `${c.name} was a replicant: ${r.model}.`,
+    detail: `Made for ${r.madeFor}. Alive ${r.age}. The memories: ${r.implants}. The secret: ${r.secret}`,
+  };
+}
+
 // ---------- http plumbing ----------
 function json(res: ServerResponse, status: number, data: unknown): void {
   res.statusCode = status;
@@ -198,6 +210,13 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse): Prom
       const question = cleanQuestion((await readBody(req) as { question?: unknown }).question);
       if (!question) return json(res, 400, { error: `question must be 1-${MAX_QUESTION_LENGTH} characters` });
       return json(res, 200, await rateQuestion(question));
+    }
+    if (req.method === 'POST' && path === '/api/debrief') {
+      const body = await readBody(req) as { characterId?: unknown; nature?: unknown };
+      const character = typeof body.characterId === 'string' ? findCharacter(body.characterId) : undefined;
+      if (!character) return json(res, 400, { error: 'unknown character' });
+      if (body.nature !== 'human' && body.nature !== 'replicant') return json(res, 400, { error: 'nature must be human or replicant' });
+      return json(res, 200, debrief(character, body.nature));
     }
     if (req.method === 'POST' && path === '/api/ask') {
       const parsed = parseAsk(await readBody(req));
