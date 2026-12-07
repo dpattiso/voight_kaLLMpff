@@ -1,5 +1,6 @@
 import './ui.css';
 import { MAX_DIFFICULTY, MIN_DIFFICULTY, type Nature } from '../sim/model';
+import { HUMAN_NORM } from '../sim/examiner';
 import type { ResponseSummary } from '../sim/scripted';
 import type { RoundState, Verdict } from './Interview';
 import { MANUAL, MANUAL_INTRO } from './manual';
@@ -13,6 +14,7 @@ export interface HudActions {
   /** spoken: the question was dictated, so it should not be read out again. */
   askFree(text: string, spoken?: boolean): void;
   setVoiceMode(mode: VoiceMode): void;
+  setSound(on: boolean): void;
   /** A user gesture happened: audio may now be started. */
   activateAudio(): void;
   newSubject(difficulty: number): void;
@@ -34,8 +36,6 @@ const OUTCOME_TITLE: Record<Outcome, string> = {
   'replicant-escaped': 'A replicant walked out.',
 };
 
-/** Typical measured values for a calm human, for comparison on the result screen. */
-const HUMAN_NORM = { latency: 0.45, flush: 0.2 };
 
 const signed = (n: number) => (n > 0 ? `+${n}` : String(n));
 
@@ -59,6 +59,10 @@ export class Hud {
     el('option', { value: 'off' }, 'Voice: off'),
   );
   private readonly voiceStatus = el('span', { className: 'count' });
+  private readonly soundSelect = el('select', { ariaLabel: 'Sound' },
+    el('option', { value: 'on' }, 'Sound: on'),
+    el('option', { value: 'off' }, 'Sound: off'),
+  );
   private readonly dictation = new Dictation();
   private readonly nextButton = el('button', { type: 'button', hidden: true }, 'Next subject');
   private readonly modal = el('div', { id: 'modal', hidden: true });
@@ -84,8 +88,13 @@ export class Hud {
       el('div', { className: 'row verdicts' }, this.humanButton, this.replicantButton),
       el('div', { className: 'row spaced' }, this.count, manual),
       el('div', { className: 'row spaced' }, this.careerLine, this.nextButton),
-      el('div', { className: 'row spaced' }, this.voiceSelect, this.voiceStatus),
+      el('div', { className: 'row spaced' }, this.voiceSelect, this.soundSelect),
+      el('div', { className: 'row spaced' }, this.voiceStatus),
     );
+    this.soundSelect.addEventListener('change', () => {
+      this.actions.activateAudio();
+      this.actions.setSound(this.soundSelect.value === 'on');
+    });
     this.voiceSelect.addEventListener('change', () => {
       this.actions.activateAudio();
       this.actions.setVoiceMode(this.voiceSelect.value as VoiceMode);
@@ -194,6 +203,10 @@ export class Hud {
   setVoice(mode: VoiceMode, status: string): void {
     this.voiceSelect.value = mode;
     this.voiceStatus.textContent = status;
+  }
+
+  setSound(on: boolean): void {
+    this.soundSelect.value = on ? 'on' : 'off';
   }
 
   private toggleMic(): void {

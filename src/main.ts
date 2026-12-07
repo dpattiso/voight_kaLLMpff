@@ -19,6 +19,7 @@ import { Interview } from './game/Interview';
 import { Hud } from './game/ui';
 import { applyResult, loadCareer, saveCareer } from './game/scoring';
 import { Voice } from './voice/Voice';
+import { Ambience } from './audio/Ambience';
 import type { PublicCharacter } from './game/types';
 
 const canvas = document.getElementById('scene') as HTMLCanvasElement;
@@ -159,6 +160,7 @@ function seatSubject(profile: SubjectProfile, character?: PublicCharacter): void
 }
 
 function stimulate(intensity: number): void {
+  ambience.questionCue();
   sim.stimulate(intensity);
   readouts.markStimulus();
 }
@@ -255,11 +257,13 @@ seatSubject(rollProfile());
 // ---------- interview ----------
 let career = loadCareer();
 const voice = new Voice();
+const ambience = new Ambience();
 const hud = new Hud({
   askPreset: (id) => void interview.askPreset(id),
   askFree: (text, spoken) => void interview.ask(text, undefined, spoken),
   setVoiceMode: (mode) => voice.setMode(mode, true),
-  activateAudio: () => voice.activate(),
+  activateAudio: () => { voice.activate(); ambience.start(); },
+  setSound: (on) => ambience.setEnabled(on),
   newSubject: (difficulty) => startRound(difficulty),
   verdict: (call) => void interview.callVerdict(call),
 });
@@ -275,11 +279,13 @@ const interview = new Interview({
     career = applyResult(career, verdict.score);
     saveCareer(career);
     hud.setCareer(career);
+    ambience.verdictCue(verdict.score.correct);
     hud.showResult(verdict, summarize(sim.records), career);
   },
 }, voice);
 voice.onStatus = (status) => hud.setVoice(voice.mode, status);
 hud.setVoice(voice.mode, '');
+hud.setSound(ambience.enabled);
 function startRound(difficulty: number): void {
   ui.difficulty = difficulty;
   interview.newRound(difficulty);
@@ -311,6 +317,7 @@ function frame(): void {
   eye.render(renderer);
 
   readouts.update(dt, bio, sim.records);
+  ambience.update(dt, bio);
   machine.update(t, bio);
 
   smokeTime += dt * ui.smokeSpeed;
@@ -333,4 +340,4 @@ function frame(): void {
 requestAnimationFrame(frame);
 
 // handles for console tuning during development
-Object.assign(window, { vk: { sim, eye, machine, camera, renderer, composer, smokeLayers, ui, ui2, gui, readouts, seatSubject, stimulate, interview, hud, voice } });
+Object.assign(window, { vk: { sim, eye, machine, camera, renderer, composer, smokeLayers, ui, ui2, gui, readouts, seatSubject, stimulate, interview, hud, voice, ambience } });

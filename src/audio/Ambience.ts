@@ -1,0 +1,154 @@
+import type { Biometrics } from '../sim/SubjectSim';
+
+const STORAGE_KEY = 'vk-sound';
+
+/**
+ * The sound of the room, synthesised in the browser so there are no audio
+ * files to ship: rain on the window, room tone, the machine's hum, the bellows
+ * breathing with the subject, a soft pulse, and cues for questions and verdicts.
+ */
+export class Ambience {
+  enabled: boolean;
+  private ctx: AudioContext | undefined;
+  private master: GainNode | undefined;
+  private bellows: GainNode | undefined;
+  private lastBreath = 0;
+  private lastHeartPhase = 0;
+
+  constructor() {
+    const saved = (() => { try { return localStorage.getItem(STORAGE_KEY); } catch { return null; } })();
+    this.enabled = saved !== 'off';
+  }
+
+  /** Call from a user gesture. Builds the sound graph on first use. */
+  start(): void {
+    if (!this.ctx) this.build();
+    void this.ctx!.resume();
+    this.applyEnabled();
+  }
+
+  setEnabled(enabled: boolean): void {
+    this.enabled = enabled;
+    try { localStorage.setItem(STORAGE_KEY, enabled ? 'on' : 'off'); } catch { /* not persisted */ }
+    this.applyEnabled();
+  }
+
+  private applyEnabled(): void {
+    if (!this.ctx || !this.master) return;
+    this.master.gain.setTargetAtTime(this.enabled ? 0.9 : 0, this.ctx.currentTime, 0.25);
+  }
+
+  private noise(seconds: number, brown: boolean): AudioBufferSourceNode {
+    const ctx = this.ctx!;
+    const buffer = ctx.createBuffer(1, Math.floor(ctx.sampleRate * seconds), ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    let last = 0;
+    for (let i = 0; i < data.length; i++) {
+      const white = Math.random() * 2 - 1;
+      if (brown) {
+        last = (last + 0.02 * white) / 1.02;
+        data[i] = last * 3.5;
+      } else {
+        data[i] = white;
+      }
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+    src.loop = true;
+    src.start();
+    return src;
+  }
+
+  private build(): void {
+    const ctx = this.ctx = new AudioContext();
+    const master = this.master = ctx.createGain();
+    master.gain.value = 0;
+    master.connect(ctx.destination);
+    const filter = (type: BiquadFilterType, frequency: number, q = 0.7) => {
+      const f = ctx.createBiquadFilter();
+      f.type = type;
+      f.frequency.value = frequency;
+      f.Q.value = q;
+      return f;
+    };
+    const gain = (value: number) => {
+      const g = ctx.createGain();
+      g.gain.value = value;
+      return g;
+    };
+
+    // rain: hiss through the glass, swelling slowly
+    const rainGain = gain(0.045);
+    this.noise(4, false).connect(filter('highpass', 900)).connect(filter('lowpass', 6500)).connect(rainGain).connect(master);
+    const swell = ctx.createOscillator();
+    swell.frequency.value = 0.07;
+    const swellDepth = gain(0.015);
+    swell.connect(swellDepth).connect(rainGain.gain);
+    swell.start();
+    // heavier drops on the sill
+    this.noise(3, false).connect(filter('bandpass', 320, 0.9)).connect(gain(0.03)).connect(master);
+
+    // room tone: the building, the traffic far below
+    this.noise(6, true).connect(filter('lowpass', 160)).connect(gain(0.5)).connect(master);
+
+    // the machine: mains hum with a slow beat between two close tones
+    for (const [freq, level] of [[50, 0.022], [100.4, 0.01], [150.2, 0.004]] as const) {
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.value = freq;
+      osc.connect(gain(level)).connect(master);
+      osc.start();
+    }
+
+    // bellows: air moving, driven by the subject's breathing in update()
+    this.bellows = gain(0);
+    this.noise(3, false).connect(filter('bandpass', 520, 1.2)).connect(this.bellows).connect(master);
+  }
+
+  /** A short tone or thump with a quick attack and exponential decay. */
+  private blip(freq: number, duration: number, level: number, type: OscillatorType = 'sine', delay = 0): void {
+    if (!this.ctx || !this.master || !this.enabled) return;
+    const t = this.ctx.currentTime + delay;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, t);
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(level, t + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + duration);
+    osc.connect(g).connect(this.master);
+    osc.start(t);
+    osc.stop(t + duration + 0.05);
+  }
+
+  /** The relay click as a question lands. */
+  questionCue(): void {
+    this.blip(1800, 0.05, 0.05, 'square');
+    this.blip(90, 0.22, 0.12);
+  }
+
+  verdictCue(correct: boolean): void {
+    if (correct) {
+      this.blip(392, 0.9, 0.07, 'triangle');
+      this.blip(587, 1.4, 0.06, 'triangle', 0.18);
+    } else {
+      this.blip(110, 1.8, 0.1, 'sawtooth');
+      this.blip(116.5, 1.8, 0.08, 'sawtooth', 0.05);
+    }
+  }
+
+  /** Call every frame with the live biometrics. */
+  update(dt: number, bio: Biometrics): void {
+    if (!this.ctx || !this.bellows || dt <= 0) return;
+    // air moves fastest mid-breath
+    const flow = Math.min(1, Math.abs(bio.breath - this.lastBreath) / dt / 1.6);
+    this.lastBreath = bio.breath;
+    this.bellows.gain.setTargetAtTime(0.012 + 0.05 * flow, this.ctx.currentTime, 0.12);
+    // a soft pulse on each heartbeat, so the rate can be heard as well as read
+    if (this.lastHeartPhase < 0.29 && bio.heartPhase >= 0.29) {
+      this.blip(62, 0.16, 0.07);
+      this.blip(48, 0.2, 0.05, 'sine', 0.11);
+    }
+    this.lastHeartPhase = bio.heartPhase;
+  }
+}

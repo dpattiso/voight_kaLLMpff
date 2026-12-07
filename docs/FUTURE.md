@@ -41,7 +41,8 @@ Nothing here is scheduled.
   on the examiner.
 - Offline speech recognition, so dictation works outside Chrome and Edge.
 
-- Room tone, rain, machine hum, bellows, and a tick when a question lands.
+- Recorded or sampled ambience to replace the synthesised rain and hum.
+- Duck the room sound under speech; a volume control.
 
 ## Game
 
