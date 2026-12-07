@@ -1,0 +1,161 @@
+import { clamp, gaussian, lerp, type Rng } from './rng';
+
+export type Nature = 'human' | 'replicant';
+
+/**
+ * How the subject carries themselves. Temperament shifts baselines and adds
+ * noise for humans and replicants alike, so on its own it is never a tell:
+ * it is what makes the real tells harder to read.
+ */
+export type Temperament = 'calm' | 'nervous' | 'sedated' | 'guarded';
+export const TEMPERAMENTS: Temperament[] = ['calm', 'nervous', 'sedated', 'guarded'];
+
+export interface SubjectProfile {
+  nature: Nature;
+  /** Replicants only. 0 = crude early model, 1 = the most advanced. Ignored for humans. */
+  sophistication: number;
+  temperament: Temperament;
+}
+
+/** The involuntary-response traits the Voight-Kampff test reads. */
+export interface ResponseTraits {
+  /** Seconds from the provoking phrase to the start of pupil dilation. */
+  latency: number;
+  latencyJitter: number;
+  /** Extra pupil radius (fraction of iris) at a full-strength response. */
+  dilationGain: number;
+  /** Capillary flush added at a full-strength response. */
+  blushGain: number;
+  /** Seconds for the flush to develop. */
+  blushTau: number;
+  bpmGain: number;
+  /** Seconds for the heart rate to settle again. */
+  bpmRecovery: number;
+  /** Amplitude of the idle iris oscillation. */
+  flutter: number;
+  /** 1 = response scales with how provoking the question is; 0 = same canned response to everything. */
+  proportionality: number;
+  /** Chance of producing no response at all. */
+  missChance: number;
+}
+
+export interface ResponseModel extends ResponseTraits {
+  profile: SubjectProfile;
+  baseline: { pupil: number; blush: number; bpm: number; resp: number };
+  gazeWander: number;
+  blinkRate: number;
+  /** Unprompted arousal blips per second (nervous subjects). */
+  spontaneousRate: number;
+}
+
+export const HUMAN_TRAITS: ResponseTraits = {
+  latency: 0.3, latencyJitter: 0.05, dilationGain: 0.2, blushGain: 0.5, blushTau: 2.2,
+  bpmGain: 26, bpmRecovery: 4, flutter: 0.012, proportionality: 1, missChance: 0,
+};
+
+/** The crudest replicant: slow, flat and rigid. */
+export const BASIC_REPLICANT_TRAITS: ResponseTraits = {
+  latency: 1.35, latencyJitter: 0.25, dilationGain: 0.07, blushGain: 0.05, blushTau: 5.5,
+  bpmGain: 6, bpmRecovery: 14, flutter: 0.002, proportionality: 0.15, missChance: 0.3,
+};
+
+/**
+ * Even the most advanced replicant closes only this much of the gap to human,
+ * so a patient examiner can still find the tell.
+ */
+export const MAX_CONVERGENCE = 0.9;
+
+const TRAIT_KEYS = Object.keys(HUMAN_TRAITS) as Array<keyof ResponseTraits>;
+
+/** The difficulty curve: as sophistication rises, every tell converges on the human value. */
+export function replicantTraits(sophistication: number): ResponseTraits {
+  const k = clamp(sophistication, 0, 1) * MAX_CONVERGENCE;
+  const out = {} as ResponseTraits;
+  for (const key of TRAIT_KEYS) out[key] = lerp(BASIC_REPLICANT_TRAITS[key], HUMAN_TRAITS[key], k);
+  return out;
+}
+
+export function buildModel(profile: SubjectProfile, rng: Rng = Math.random): ResponseModel {
+  const traits = profile.nature === 'human' ? { ...HUMAN_TRAITS } : replicantTraits(profile.sophistication);
+  const m: ResponseModel = {
+    ...traits,
+    profile,
+    baseline: {
+      pupil: 0.36 + gaussian(rng) * 0.025,
+      blush: clamp(0.18 + gaussian(rng) * 0.03, 0.05, 0.4),
+      bpm: 68 + gaussian(rng) * 5,
+      resp: 14 + gaussian(rng) * 1.5,
+    },
+    gazeWander: 0.035,
+    blinkRate: 1,
+    spontaneousRate: 0,
+  };
+  switch (profile.temperament) {
+    case 'nervous':
+      m.baseline.bpm += 18;
+      m.baseline.blush += 0.08;
+      m.baseline.resp += 4;
+      m.flutter *= 1.6;
+      m.latencyJitter *= 1.5;
+      m.gazeWander *= 2;
+      m.blinkRate = 1.8;
+      m.spontaneousRate = 0.07;
+      break;
+    case 'sedated':
+      m.baseline.bpm -= 8;
+      m.dilationGain *= 0.55;
+      m.blushGain *= 0.55;
+      m.bpmGain *= 0.55;
+      m.latency += 0.22;
+      m.flutter *= 0.6;
+      m.blinkRate = 0.6;
+      break;
+    case 'guarded':
+      m.blushGain *= 0.7;
+      m.dilationGain *= 0.85;
+      m.gazeWander *= 0.5;
+      m.blinkRate = 0.7;
+      break;
+    case 'calm':
+      break;
+  }
+  return m;
+}
+
+export const MIN_DIFFICULTY = 1;
+export const MAX_DIFFICULTY = 10;
+const difficultyT = (d: number) => clamp((d - MIN_DIFFICULTY) / (MAX_DIFFICULTY - MIN_DIFFICULTY), 0, 1);
+
+/** Difficulty 1 fields crude replicants; difficulty 10 fields the most advanced. */
+export function sophisticationForDifficulty(difficulty: number, rng: Rng = Math.random): number {
+  return clamp(difficultyT(difficulty) + gaussian(rng) * 0.05, 0, 1);
+}
+
+/** Roll a subject for a round. Harder rounds also bring more confounding temperaments. */
+export function generateSubject(difficulty: number, rng: Rng = Math.random, nature?: Nature): SubjectProfile {
+  const t = difficultyT(difficulty);
+  const rolledNature: Nature = nature ?? (rng() < 0.5 ? 'human' : 'replicant');
+  let temperament: Temperament = 'calm';
+  if (rng() < 0.1 + 0.6 * t) temperament = TEMPERAMENTS[1 + Math.floor(rng() * 3)];
+  return {
+    nature: rolledNature,
+    sophistication: rolledNature === 'replicant' ? sophisticationForDifficulty(difficulty, rng) : 0,
+    temperament,
+  };
+}
+
+/**
+ * How much the instruments help the examiner.
+ * 2: latency readout and response deltas. 1: latency readout only. 0: raw traces.
+ */
+export type AidLevel = 0 | 1 | 2;
+export function aidLevelForDifficulty(difficulty: number): AidLevel {
+  if (difficulty <= 3) return 2;
+  if (difficulty <= 7) return 1;
+  return 0;
+}
+
+/** Questions the examiner may ask before a verdict is forced. */
+export function questionBudget(difficulty: number): number {
+  return Math.round(lerp(30, 12, difficultyT(difficulty)));
+}

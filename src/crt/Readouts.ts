@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import type { Biometrics } from '../sim/SubjectSim';
+import type { AidLevel } from '../sim/model';
+import type { Biometrics, StimulusRecord } from '../sim/SubjectSim';
 
 const BG_TOP = '#b9f3f5';
 const BG_BOT = '#6fd0d8';
@@ -23,19 +24,27 @@ function ecg(ph: number): number {
   return g(0.18, 0.03, 0.12) - g(0.265, 0.012, 0.18) + g(0.29, 0.014, 1.0) - g(0.315, 0.013, 0.28) + g(0.52, 0.055, 0.24);
 }
 
-/** The 2D instrument displays: pulse monitor, capillary monitor and the red LED readout. */
+const HISTORY = 140;          // samples kept in the strip charts
+const HISTORY_RATE = 10;      // samples per second
+
+/** The 2D instrument displays: cardiac/pupil monitor, capillary monitor and the red LED readout. */
 export class Readouts {
   readonly pulseTexture: THREE.CanvasTexture;
   readonly blushTexture: THREE.CanvasTexture;
   readonly ledTexture: THREE.CanvasTexture;
+  /** 2: latency readout and response deltas. 1: latency readout only. 0: raw traces. */
+  aidLevel: AidLevel = 2;
   private readonly pulse: CanvasRenderingContext2D;
   private readonly blush: CanvasRenderingContext2D;
   private readonly led: CanvasRenderingContext2D;
   private readonly trace = new Float32Array(240);
-  private readonly blushHist = new Float32Array(120);
+  private readonly blushHist = new Float32Array(HISTORY);
+  private readonly pupilHist = new Float32Array(HISTORY);
+  private readonly markHist = new Uint8Array(HISTORY);
   private head = 0;
   private sampleAcc = 0;
   private histAcc = 0;
+  private pendingMark = false;
   private lastLed = '';
 
   constructor() {
@@ -44,7 +53,20 @@ export class Readouts {
     [, this.led, this.ledTexture] = makeCanvas(384, 128);
   }
 
-  update(dt: number, bio: Biometrics): void {
+  /** Put a tick on the strip charts at the moment a question lands. */
+  markStimulus(): void {
+    this.pendingMark = true;
+  }
+
+  /** Clear the charts for a new subject. */
+  reset(bio: Biometrics): void {
+    this.blushHist.fill(bio.blush);
+    this.pupilHist.fill(bio.pupil);
+    this.markHist.fill(0);
+    this.trace.fill(0);
+  }
+
+  update(dt: number, bio: Biometrics, records: readonly StimulusRecord[]): void {
     this.sampleAcc += dt;
     while (this.sampleAcc > 1 / 90) {
       this.sampleAcc -= 1 / 90;
@@ -52,14 +74,20 @@ export class Readouts {
       this.head = (this.head + 1) % this.trace.length;
     }
     this.histAcc += dt;
-    if (this.histAcc > 0.1) {
+    if (this.histAcc > 1 / HISTORY_RATE) {
       this.histAcc = 0;
       this.blushHist.copyWithin(0, 1);
-      this.blushHist[this.blushHist.length - 1] = bio.blush;
+      this.pupilHist.copyWithin(0, 1);
+      this.markHist.copyWithin(0, 1);
+      this.blushHist[HISTORY - 1] = bio.blush;
+      this.pupilHist[HISTORY - 1] = bio.pupil;
+      this.markHist[HISTORY - 1] = this.pendingMark ? 1 : 0;
+      this.pendingMark = false;
     }
-    this.drawPulse(bio);
-    this.drawBlush(bio);
-    this.drawLed(bio);
+    const last = records.length ? records[records.length - 1] : undefined;
+    this.drawPulse(bio, last);
+    this.drawBlush(bio, last);
+    this.drawLed(records.length, last);
   }
 
   private frame(ctx: CanvasRenderingContext2D, title: string): void {
@@ -78,16 +106,49 @@ export class Readouts {
     ctx.fillStyle = INK;
     ctx.font = 'bold 22px "Courier New", monospace';
     ctx.textBaseline = 'top';
+    ctx.textAlign = 'left';
     ctx.fillText(title, 24, 20);
     ctx.fillRect(24, 46, w - 48, 3);
   }
 
-  private drawPulse(bio: Biometrics): void {
+  /** Strip chart with a tick wherever a question landed. */
+  private strip(
+    ctx: CanvasRenderingContext2D, data: Float32Array, lo: number, hi: number,
+    x: number, y: number, w: number, h: number,
+  ): void {
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(x, y, w, h);
+    ctx.fillStyle = INK;
+    for (let i = 0; i < HISTORY; i++) {
+      if (!this.markHist[i]) continue;
+      const mx = x + (w * i) / (HISTORY - 1);
+      ctx.fillRect(mx - 1.5, y, 3, h);
+      ctx.beginPath();
+      ctx.moveTo(mx - 7, y);
+      ctx.lineTo(mx + 7, y);
+      ctx.lineTo(mx, y + 10);
+      ctx.fill();
+    }
+    ctx.lineWidth = 3;
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    for (let i = 0; i < HISTORY; i++) {
+      const px = x + (w * i) / (HISTORY - 1);
+      const v = Math.min(1, Math.max(0, (data[i] - lo) / (hi - lo)));
+      const py = y + h - 3 - v * (h - 6);
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.stroke();
+  }
+
+  private drawPulse(bio: Biometrics, last: StimulusRecord | undefined): void {
     const ctx = this.pulse;
-    const { width: w, height: h } = ctx.canvas;
-    this.frame(ctx, 'CARDIAC / RESP');
+    const { width: w } = ctx.canvas;
+    this.frame(ctx, 'CARDIAC / PUPIL');
     const n = this.trace.length;
-    const x0 = 24, x1 = w - 24, base = 232, amp = 120;
+    const x0 = 24, x1 = w - 24, base = 150, amp = 78;
     ctx.strokeStyle = INK;
     ctx.lineWidth = 4;
     ctx.lineJoin = 'round';
@@ -101,37 +162,42 @@ export class Readouts {
       else ctx.lineTo(x, y);
     }
     ctx.stroke();
-    // respiration bar
-    ctx.fillStyle = INK_SOFT;
-    ctx.fillRect(24, 300, w - 48, 14);
+
+    // pupil diameter strip: the gap between a tick and the rise is the latency
     ctx.fillStyle = INK;
-    ctx.fillRect(24, 300, (w - 48) * (0.15 + 0.85 * bio.breath), 14);
+    ctx.font = 'bold 16px "Courier New", monospace';
+    ctx.fillText('PUPIL DIA.', 24, 190);
+    this.strip(ctx, this.pupilHist, 0.2, 0.7, 24, 210, w - 48, 96);
+
+    ctx.fillStyle = INK;
     ctx.font = 'bold 44px "Courier New", monospace';
-    ctx.fillText(String(Math.round(bio.bpm)).padStart(3, '0'), 24, 330);
+    ctx.fillText(String(Math.round(bio.bpm)).padStart(3, '0'), 24, 326);
     ctx.font = 'bold 20px "Courier New", monospace';
-    ctx.fillText('BPM', 112, 350);
-    ctx.fillText(`RESP ${bio.respRate.toFixed(0).padStart(2, '0')}/M`, 330, 350);
+    ctx.fillText('BPM', 112, 346);
+    if (this.aidLevel >= 2 && last) {
+      ctx.fillText(`Δ +${Math.max(0, last.bpmDelta).toFixed(0).padStart(2, '0')}`, 180, 346);
+    }
+    ctx.fillText(`RESP ${bio.respRate.toFixed(0).padStart(2, '0')}`, 380, 346);
     if (bio.heartPhase > 0.27 && bio.heartPhase < 0.42) {
       ctx.beginPath();
       ctx.arc(w - 40, 32, 9, 0, Math.PI * 2);
       ctx.fill();
     }
-    void h;
     this.pulseTexture.needsUpdate = true;
   }
 
-  private drawBlush(bio: Biometrics): void {
+  private drawBlush(bio: Biometrics, last: StimulusRecord | undefined): void {
     const ctx = this.blush;
     const { width: w } = ctx.canvas;
     this.frame(ctx, 'CAPILLARY DIL.');
     // schematic face with flush zones
-    const cx = 150, cy = 205;
+    const cx = 130, cy = 205;
     ctx.strokeStyle = INK;
     ctx.lineWidth = 3;
     for (let i = 0; i < 4; i++) {
       ctx.globalAlpha = 1 - i * 0.22;
       ctx.beginPath();
-      ctx.ellipse(cx, cy, 96 - i * 16, 128 - i * 20, 0, 0, Math.PI * 2);
+      ctx.ellipse(cx, cy, 86 - i * 14, 124 - i * 20, 0, 0, Math.PI * 2);
       ctx.stroke();
     }
     ctx.globalAlpha = 1;
@@ -145,38 +211,32 @@ export class Readouts {
       ctx.arc(x, y, r, 0, Math.PI * 2);
       ctx.fill();
     };
-    zone(cx - 46, cy + 26, 44, 1.3);
-    zone(cx + 46, cy + 26, 44, 1.3);
-    zone(cx, cy - 72, 40, 0.7);
+    zone(cx - 42, cy + 26, 42, 1.3);
+    zone(cx + 42, cy + 26, 42, 1.3);
+    zone(cx, cy - 70, 38, 0.7);
     zone(cx, cy + 20, 22, 0.9);
     ctx.fillStyle = INK;
-    ctx.fillRect(cx - 52, cy - 30, 30, 5);
-    ctx.fillRect(cx + 22, cy - 30, 30, 5);
-    ctx.fillRect(cx - 22, cy + 70, 44, 4);
-    // history trace
-    const gx = 290, gy = 80, gw = w - gx - 24, gh = 190;
-    ctx.strokeStyle = INK;
-    ctx.lineWidth = 2;
-    ctx.strokeRect(gx, gy, gw, gh);
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    const n = this.blushHist.length;
-    for (let i = 0; i < n; i++) {
-      const x = gx + (gw * i) / (n - 1);
-      const y = gy + gh - Math.min(1, this.blushHist[i]) * gh;
-      if (i === 0) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
-    }
-    ctx.stroke();
+    ctx.fillRect(cx - 48, cy - 30, 28, 5);
+    ctx.fillRect(cx + 20, cy - 30, 28, 5);
+    ctx.fillRect(cx - 20, cy + 68, 40, 4);
+
+    const gx = 250;
+    this.strip(ctx, this.blushHist, 0, 0.8, gx, 76, w - gx - 24, 196);
+    ctx.fillStyle = INK;
     ctx.font = 'bold 44px "Courier New", monospace';
-    ctx.fillText(bio.blush.toFixed(2), gx, 300);
+    ctx.fillText(bio.blush.toFixed(2), gx, 290);
+    ctx.font = 'bold 20px "Courier New", monospace';
+    if (this.aidLevel >= 2 && last) ctx.fillText(`Δ +${Math.max(0, last.blushDelta).toFixed(2)}`, gx + 136, 310);
     ctx.font = 'bold 18px "Courier New", monospace';
-    ctx.fillText('FLUSH INDEX', gx, 350);
+    ctx.fillText('FLUSH INDEX', gx, 346);
     this.blushTexture.needsUpdate = true;
   }
 
-  private drawLed(bio: Biometrics): void {
-    const text = bio.lastLatency == null ? '--.--' : bio.lastLatency.toFixed(2).padStart(5, ' ');
+  private drawLed(count: number, last: StimulusRecord | undefined): void {
+    // With aids on the LED reads out the measured latency; without, only the question count.
+    let text = '--.--';
+    if (this.aidLevel === 0) text = `Q-${String(count).padStart(2, '0')}`;
+    else if (last && last.latency !== null) text = last.latency.toFixed(2).padStart(5, ' ');
     if (text === this.lastLed) return;
     this.lastLed = text;
     const ctx = this.led;

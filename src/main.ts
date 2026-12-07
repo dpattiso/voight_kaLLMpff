@@ -9,6 +9,11 @@ import { Readouts } from './crt/Readouts';
 import { Machine } from './machine/Machine';
 import { buildRoom } from './scene/Room';
 import { SmokeLayer } from './scene/Smoke';
+import {
+  MAX_DIFFICULTY, MIN_DIFFICULTY, TEMPERAMENTS, aidLevelForDifficulty, buildModel, generateSubject,
+  type Nature, type SubjectProfile, type Temperament,
+} from './sim/model';
+import { SCRIPTED_SUBJECTS, STANDARD_SCRIPT, ScriptRunner } from './sim/scripted';
 import { SubjectSim } from './sim/SubjectSim';
 
 const canvas = document.getElementById('scene') as HTMLCanvasElement;
@@ -89,45 +94,97 @@ const gui = new GUI({ title: 'VK debug' });
 const ui = {
   iris: 'hazel',
   seed: 1,
-  manualBlink: 0,
   smoke: 1,
   smokeSpeed: 1,
   shafts: 1,
   bloom: bloom.intensity,
   exposure: 1,
-  stimulate: () => sim.stimulate(),
   blink: () => sim.blinkNow(),
-  human: () => applyProfile({ latency: 0.3, blushGain: 0.55, flutter: 0.012, dilationGain: 0.2, bpmGain: 28 }),
-  basicReplicant: () => applyProfile({ latency: 1.3, blushGain: 0.06, flutter: 0.002, dilationGain: 0.07, bpmGain: 6 }),
-  advancedReplicant: () => applyProfile({ latency: 0.55, blushGain: 0.38, flutter: 0.008, dilationGain: 0.16, bpmGain: 20 }),
+  // subject
+  difficulty: 1,
+  nature: 'random' as 'random' | Nature,
+  temperament: 'auto' as 'auto' | Temperament,
+  preset: 'none',
+  identity: 'hidden',
+  intensity: 0.7,
+  newSubject: () => seatSubject(rollProfile()),
+  reveal: () => { ui.identity = describe(sim.model.profile); },
+  stimulate: () => stimulate(ui.intensity),
+  runScript: () => script.start(),
+  // derived model, read-only
+  latency: 0,
+  blushGain: 0,
+  flutter: 0,
+  dilationGain: 0,
 };
-function applyProfile(p: Partial<typeof sim.params>): void {
-  Object.assign(sim.params, p);
+
+function describe(p: SubjectProfile): string {
+  const kind = p.nature === 'human' ? 'human' : `replicant ${(p.sophistication * 100).toFixed(0)}%`;
+  return `${kind}, ${p.temperament}`;
+}
+
+function rollProfile(): SubjectProfile {
+  const p = generateSubject(ui.difficulty, Math.random, ui.nature === 'random' ? undefined : ui.nature);
+  if (ui.temperament !== 'auto') p.temperament = ui.temperament;
+  return p;
+}
+
+/** Put a new subject in the chair: new response model, new eye, cleared instruments. */
+function seatSubject(profile: SubjectProfile): void {
+  sim.setModel(buildModel(profile));
+  readouts.aidLevel = aidLevelForDifficulty(ui.difficulty);
+  readouts.reset(sim.bio);
+  script.stop();
+  const irises = Object.keys(IRIS_PRESETS);
+  ui.iris = irises[Math.floor(Math.random() * irises.length)];
+  ui.seed = Math.round(Math.random() * 500) / 10;
+  eye.setPreset(ui.iris);
+  eye.material.uniforms.uSeed.value = ui.seed;
+  ui.identity = 'hidden';
+  ui.latency = sim.model.latency;
+  ui.blushGain = sim.model.blushGain;
+  ui.flutter = sim.model.flutter;
+  ui.dilationGain = sim.model.dilationGain;
   gui.controllersRecursive().forEach((c) => c.updateDisplay());
 }
+
+function stimulate(intensity: number): void {
+  sim.stimulate(intensity);
+  readouts.markStimulus();
+}
+
+const script = new ScriptRunner(STANDARD_SCRIPT, (step) => stimulate(step.intensity));
+
+const fSubject = gui.addFolder('Subject');
+fSubject.add(ui, 'difficulty', MIN_DIFFICULTY, MAX_DIFFICULTY, 1);
+fSubject.add(ui, 'nature', ['random', 'human', 'replicant']);
+fSubject.add(ui, 'temperament', ['auto', ...TEMPERAMENTS]);
+fSubject.add(ui, 'newSubject').name('new subject');
+fSubject.add(ui, 'preset', ['none', ...Object.keys(SCRIPTED_SUBJECTS)]).name('scripted subject').onChange((v: string) => {
+  if (v !== 'none') seatSubject({ ...SCRIPTED_SUBJECTS[v] });
+});
+fSubject.add(ui, 'identity').disable();
+fSubject.add(ui, 'reveal');
+
+const fTest = gui.addFolder('Test');
+fTest.add(ui, 'intensity', 0, 1, 0.01).name('question intensity');
+fTest.add(ui, 'stimulate').name('ask (space)');
+fTest.add(ui, 'runScript').name('run scripted interview');
+
+const fModel = gui.addFolder('Model (hidden from player)');
+fModel.add(ui, 'latency').disable();
+fModel.add(ui, 'dilationGain').disable();
+fModel.add(ui, 'blushGain').disable();
+fModel.add(ui, 'flutter').disable();
+fModel.close();
 
 const fEye = gui.addFolder('Eye');
 fEye.add(ui, 'iris', Object.keys(IRIS_PRESETS)).onChange((v: string) => eye.setPreset(v));
 fEye.add(ui, 'seed', 0, 50, 0.1).onChange((v: number) => { eye.material.uniforms.uSeed.value = v; });
-fEye.add(sim.params, 'pupilBase', 0.15, 0.7, 0.005);
-fEye.add(sim.params, 'flutter', 0, 0.05, 0.001);
-fEye.add(sim.params, 'gazeWander', 0, 0.15, 0.005);
-fEye.add(sim.params, 'autoBlink');
-fEye.add(ui, 'manualBlink', 0, 1, 0.01).onChange((v: number) => sim.setManualBlink(v));
+fEye.add(sim, 'autoBlink');
+fEye.add(sim, 'manualBlink', 0, 1, 0.01);
 fEye.add(ui, 'blink');
-
-const fResp = gui.addFolder('Response');
-fResp.add(ui, 'stimulate').name('stimulate (space)');
-fResp.add(sim.params, 'latency', 0.1, 2, 0.01);
-fResp.add(sim.params, 'dilationGain', 0, 0.4, 0.005);
-fResp.add(sim.params, 'blushBase', 0, 1, 0.01);
-fResp.add(sim.params, 'blushGain', 0, 1, 0.01);
-fResp.add(sim.params, 'bpmBase', 45, 130, 1);
-fResp.add(sim.params, 'bpmGain', 0, 60, 1);
-fResp.add(sim.params, 'respRate', 6, 30, 1);
-fResp.add(ui, 'human').name('profile: human');
-fResp.add(ui, 'basicReplicant').name('profile: basic replicant');
-fResp.add(ui, 'advancedReplicant').name('profile: advanced replicant');
+fEye.close();
 
 const fAtmo = gui.addFolder('Atmosphere');
 fAtmo.add(ui, 'smoke', 0, 3, 0.01);
@@ -142,7 +199,7 @@ fAtmo.close();
 window.addEventListener('keydown', (e) => {
   if (e.code === 'Space' && !(e.target instanceof HTMLInputElement)) {
     e.preventDefault();
-    sim.stimulate();
+    stimulate(ui.intensity);
   }
 });
 
@@ -183,6 +240,8 @@ function adaptResolution(): void {
   }
 }
 
+seatSubject(rollProfile());
+
 // ---------- loop ----------
 const clock = new THREE.Clock();
 let smokeTime = 0;
@@ -192,6 +251,7 @@ function frame(): void {
   const dt = Math.min(clock.getDelta(), 0.05);
   const t = clock.elapsedTime;
 
+  script.update(dt);
   sim.update(dt);
   const bio = sim.bio;
 
@@ -203,7 +263,7 @@ function frame(): void {
   (eu.uGaze.value as THREE.Vector2).set(bio.gazeX, bio.gazeY);
   eye.render(renderer);
 
-  readouts.update(dt, bio);
+  readouts.update(dt, bio, sim.records);
   machine.update(t, bio);
 
   smokeTime += dt * ui.smokeSpeed;
@@ -226,4 +286,4 @@ function frame(): void {
 requestAnimationFrame(frame);
 
 // handles for console tuning during development
-Object.assign(window, { vk: { sim, eye, machine, camera, renderer, composer, smokeLayers, ui, ui2, gui } });
+Object.assign(window, { vk: { sim, eye, machine, camera, renderer, composer, smokeLayers, ui, ui2, gui, readouts, seatSubject, stimulate } });

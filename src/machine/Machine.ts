@@ -293,13 +293,14 @@ export class Machine {
     const spread = 0.045 + 0.075 * bio.breath;
     this.fins.forEach((f, i) => { f.rotation.z = -(i + 0.4) * spread; });
     // response gauge
-    const level = Math.min(1, bio.arousal) * 16;
+    const level = bio.response * 16;
     this.gauge.forEach((m, i) => {
       const on = THREE.MathUtils.clamp(level - i + 1, 0, 1);
       const idle = i < 2 ? 1 : 0;
       m.emissiveIntensity = 0.04 + 3.4 * Math.max(on, idle);
     });
-    this.amber.emissiveIntensity = 2.3 + 0.5 * Math.sin(time * 2.1);
+    // the amber key flashes when a question lands, so the gap to the response can be seen
+    this.amber.emissiveIntensity = 0.5 + 5.5 * bio.stimulusFlash;
     const beat = bio.heartPhase > 0.27 && bio.heartPhase < 0.4 ? 1 : 0;
     this.redBar.emissiveIntensity = 2.2 + 2.0 * beat;
     this.sensorLed.emissiveIntensity = 1.5 + 2.5 * (0.5 + 0.5 * Math.sin(time * 3.0));

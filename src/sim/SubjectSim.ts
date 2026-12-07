@@ -1,22 +1,7 @@
-/**
- * Placeholder subject for milestone 1. It turns a handful of debug parameters into
- * live biometrics so the scene can be tuned. Milestone 2 replaces the parameter
- * source with the real simulation (human vs replicant, difficulty curve).
- */
-export interface SubjectParams {
-  pupilBase: number;     // resting pupil radius, fraction of iris
-  dilationGain: number;  // extra dilation at full arousal
-  latency: number;       // seconds between stimulus and involuntary response
-  flutter: number;       // amplitude of the idle iris oscillation
-  blushBase: number;
-  blushGain: number;
-  bpmBase: number;
-  bpmGain: number;
-  respRate: number;      // breaths per minute
-  gazeWander: number;
-  autoBlink: boolean;
-}
+import { buildModel, type ResponseModel } from './model';
+import { clamp, gaussian, type Rng } from './rng';
 
+/** Live signals the machine displays. */
 export interface Biometrics {
   pupil: number;
   gazeX: number;
@@ -27,96 +12,197 @@ export interface Biometrics {
   heartPhase: number;
   breath: number;        // 0 exhaled .. 1 inhaled
   respRate: number;
-  arousal: number;
-  lastLatency: number | null;
+  /** Measured pupil response above resting level, 0..1. Drives the bar gauge. */
+  response: number;
+  /** 1 at the moment a stimulus is delivered, fading over half a second. */
+  stimulusFlash: number;
 }
 
-export const defaultParams = (): SubjectParams => ({
-  pupilBase: 0.36,
-  dilationGain: 0.2,
-  latency: 0.3,
-  flutter: 0.012,
-  blushBase: 0.18,
-  blushGain: 0.55,
-  bpmBase: 72,
-  bpmGain: 28,
-  respRate: 14,
-  gazeWander: 0.035,
-  autoBlink: true,
-});
+/** What the instruments measured for one stimulus. */
+export interface StimulusRecord {
+  time: number;
+  intensity: number;
+  /** Seconds to the onset of dilation, or null if the pupil never responded. */
+  latency: number | null;
+  peakDilation: number;
+  blushDelta: number;
+  bpmDelta: number;
+  /** True once the measurement window has closed. */
+  done: boolean;
+}
+
+const ONSET_THRESHOLD = 0.03;   // dilation above resting level that counts as a response
+const ONSET_WINDOW = 3.5;       // seconds in which an onset is accepted
+const RECORD_WINDOW = 8;        // seconds until a record is closed
 
 const approach = (cur: number, target: number, tau: number, dt: number) =>
   cur + (target - cur) * (1 - Math.exp(-dt / tau));
 
+/**
+ * Turns a response model into live biometrics, and measures each response the
+ * way the VK machine would: from the signals alone, never from the hidden model.
+ */
 export class SubjectSim {
-  params = defaultParams();
-  readonly bio: Biometrics = {
-    pupil: 0.36, gazeX: 0, gazeY: 0, blink: 0, blush: 0.18, bpm: 72,
-    heartPhase: 0, breath: 0, respRate: 14, arousal: 0, lastLatency: null,
-  };
+  model: ResponseModel;
+  readonly bio: Biometrics;
+  readonly records: StimulusRecord[] = [];
+  autoBlink = true;
+  manualBlink = 0;
+
   private t = 0;
-  private pending: number[] = [];
+  private pending: Array<{ at: number; magnitude: number }> = [];
+  private pupilDrive = 0;
   private pupilResp = 0;
+  private blushDrive = 0;
+  private heartDrive = 0;
+  private pupilSmooth: number;
+  private pupilRest: number;
+  private blushRest: number;
+  private bpmRest: number;
+  private lastStimulus = -Infinity;
   private breathPhase = 0;
   private gazeTX = 0;
   private gazeTY = 0;
   private nextSaccade = 1;
   private nextBlink = 2.5;
   private blinkT = -1;
-  private manualBlink = 0;
 
-  /** Present an emotional stimulus; the involuntary response fires after the latency. */
-  stimulate(): void {
-    this.pending.push(this.t + this.params.latency);
-    this.bio.lastLatency = this.params.latency;
+  constructor(model?: ResponseModel, private readonly rng: Rng = Math.random) {
+    this.model = model ?? buildModel({ nature: 'human', sophistication: 0, temperament: 'calm' }, rng);
+    const b = this.model.baseline;
+    this.bio = {
+      pupil: b.pupil, gazeX: 0, gazeY: 0, blink: 0, blush: b.blush, bpm: b.bpm,
+      heartPhase: 0, breath: 0, respRate: b.resp, response: 0, stimulusFlash: 0,
+    };
+    this.pupilSmooth = this.pupilRest = b.pupil;
+    this.blushRest = b.blush;
+    this.bpmRest = b.bpm;
+  }
+
+  /** Seat a new subject. Clears every measurement. */
+  setModel(model: ResponseModel): void {
+    this.model = model;
+    const b = model.baseline;
+    this.pending = [];
+    this.records.length = 0;
+    this.pupilDrive = this.pupilResp = this.blushDrive = this.heartDrive = 0;
+    this.pupilSmooth = this.pupilRest = this.bio.pupil = b.pupil;
+    this.blushRest = this.bio.blush = b.blush;
+    this.bpmRest = this.bio.bpm = b.bpm;
+    this.bio.response = 0;
+    this.lastStimulus = -Infinity;
+  }
+
+  get time(): number {
+    return this.t;
+  }
+
+  /**
+   * Deliver a provoking phrase. intensity 0..1 is how emotionally loaded it is:
+   * near 0 for calibration questions, near 1 for the strongest scenarios.
+   */
+  stimulate(intensity = 0.7): StimulusRecord {
+    const m = this.model;
+    const strength = clamp(intensity, 0, 1);
+    const prev = this.records[this.records.length - 1];
+    if (prev) prev.done = true;
+    const record: StimulusRecord = {
+      time: this.t, intensity: strength, latency: null, peakDilation: 0, blushDelta: 0, bpmDelta: 0, done: false,
+    };
+    this.records.push(record);
+    this.lastStimulus = this.t;
+    this.bio.stimulusFlash = 1;
+
+    if (this.rng() >= m.missChance) {
+      // humans respond in proportion to the content; crude replicants play back a canned response
+      const shaped = (1 - m.proportionality) * 0.5 + m.proportionality * strength;
+      const magnitude = shaped * (0.85 + 0.3 * this.rng());
+      const delay = Math.max(0.12, m.latency + gaussian(this.rng) * m.latencyJitter);
+      this.pending.push({ at: this.t + delay, magnitude });
+      this.pending.sort((a, b) => a.at - b.at);
+    }
+    return record;
   }
 
   blinkNow(): void {
     if (this.blinkT < 0) this.blinkT = 0;
   }
 
-  setManualBlink(v: number): void {
-    this.manualBlink = v;
-  }
-
   update(dt: number): void {
-    const p = this.params;
+    const m = this.model;
     const b = this.bio;
     this.t += dt;
     const t = this.t;
 
-    while (this.pending.length && this.pending[0] <= t) {
-      this.pending.shift();
-      b.arousal = Math.min(1.5, b.arousal + 1);
-    }
-    b.arousal *= Math.exp(-dt / 3.5);
+    while (this.pending.length && this.pending[0].at <= t) this.excite(this.pending.shift()!.magnitude);
+    if (m.spontaneousRate > 0 && this.rng() < m.spontaneousRate * dt) this.excite(0.12 + 0.2 * this.rng());
+
+    this.pupilDrive *= Math.exp(-dt / 2.5);
+    this.blushDrive *= Math.exp(-dt / 6);
+    this.heartDrive *= Math.exp(-dt / m.bpmRecovery);
 
     // pupil: quick involuntary dilation plus idle flutter (hippus)
-    this.pupilResp = approach(this.pupilResp, b.arousal, 0.22, dt);
+    this.pupilResp = approach(this.pupilResp, this.pupilDrive, 0.22, dt);
     const hippus = Math.sin(t * 1.9) * 0.55 + Math.sin(t * 4.3 + 1.3) * 0.3 + Math.sin(t * 9.1 + 0.4) * 0.15;
-    b.pupil = Math.min(0.82, Math.max(0.14, p.pupilBase + p.dilationGain * this.pupilResp + p.flutter * hippus));
+    b.pupil = clamp(m.baseline.pupil + m.dilationGain * this.pupilResp + m.flutter * hippus, 0.14, 0.82);
 
     // blush is slow, heart rate in between
-    b.blush = approach(b.blush, Math.min(1, p.blushBase + p.blushGain * b.arousal), 2.2, dt);
-    b.bpm = approach(b.bpm, p.bpmBase + p.bpmGain * b.arousal, 1.4, dt);
+    b.blush = approach(b.blush, clamp(m.baseline.blush + m.blushGain * this.blushDrive, 0, 1), m.blushTau, dt);
+    b.bpm = approach(b.bpm, m.baseline.bpm + m.bpmGain * this.heartDrive, 1.4, dt);
     b.heartPhase = (b.heartPhase + (dt * b.bpm) / 60) % 1;
 
-    b.respRate = p.respRate * (1 + 0.5 * b.arousal);
+    b.respRate = m.baseline.resp * (1 + 0.5 * Math.min(1, this.heartDrive));
     this.breathPhase += (dt * b.respRate) / 60;
     b.breath = 0.5 - 0.5 * Math.cos(this.breathPhase * Math.PI * 2);
 
-    // saccades and tremor
+    b.stimulusFlash = Math.max(0, b.stimulusFlash - dt / 0.5);
+    this.measure(dt);
+    this.moveEye(dt);
+  }
+
+  private excite(magnitude: number): void {
+    this.pupilDrive = Math.min(1.5, this.pupilDrive + magnitude);
+    this.blushDrive = Math.min(1.5, this.blushDrive + magnitude);
+    this.heartDrive = Math.min(1.5, this.heartDrive + magnitude);
+  }
+
+  /** The machine's own reading of the signals. It knows when it asked, nothing else. */
+  private measure(dt: number): void {
+    const b = this.bio;
+    const since = this.t - this.lastStimulus;
+    this.pupilSmooth = approach(this.pupilSmooth, b.pupil, 0.08, dt);
+    // resting levels are only tracked while no response is being measured
+    if (since > RECORD_WINDOW) {
+      this.pupilRest = approach(this.pupilRest, this.pupilSmooth, 1.5, dt);
+      this.blushRest = approach(this.blushRest, b.blush, 3, dt);
+      this.bpmRest = approach(this.bpmRest, b.bpm, 3, dt);
+    }
+    const dilation = this.pupilSmooth - this.pupilRest;
+    b.response = clamp(dilation / 0.18, 0, 1);
+
+    const rec = this.records[this.records.length - 1];
+    if (!rec || rec.done) return;
+    if (rec.latency === null && since <= ONSET_WINDOW && dilation > ONSET_THRESHOLD) rec.latency = since;
+    rec.peakDilation = Math.max(rec.peakDilation, dilation);
+    rec.blushDelta = Math.max(rec.blushDelta, b.blush - this.blushRest);
+    rec.bpmDelta = Math.max(rec.bpmDelta, b.bpm - this.bpmRest);
+    if (since > RECORD_WINDOW) rec.done = true;
+  }
+
+  private moveEye(dt: number): void {
+    const m = this.model;
+    const b = this.bio;
+    const t = this.t;
     if (t > this.nextSaccade) {
-      this.nextSaccade = t + 0.5 + Math.random() * 2.6;
-      this.gazeTX = (Math.random() * 2 - 1) * p.gazeWander;
-      this.gazeTY = (Math.random() * 2 - 1) * p.gazeWander * 0.6;
+      this.nextSaccade = t + 0.5 + this.rng() * 2.6;
+      this.gazeTX = (this.rng() * 2 - 1) * m.gazeWander;
+      this.gazeTY = (this.rng() * 2 - 1) * m.gazeWander * 0.6;
     }
     const tremor = 0.0012;
-    b.gazeX = approach(b.gazeX, this.gazeTX, 0.035, dt) + (Math.random() - 0.5) * tremor;
-    b.gazeY = approach(b.gazeY, this.gazeTY, 0.035, dt) + (Math.random() - 0.5) * tremor;
+    b.gazeX = approach(b.gazeX, this.gazeTX, 0.035, dt) + (this.rng() - 0.5) * tremor;
+    b.gazeY = approach(b.gazeY, this.gazeTY, 0.035, dt) + (this.rng() - 0.5) * tremor;
 
-    // blinks
-    if (p.autoBlink && this.blinkT < 0 && t > this.nextBlink) this.blinkT = 0;
+    if (this.autoBlink && this.blinkT < 0 && t > this.nextBlink) this.blinkT = 0;
     let blink = 0;
     if (this.blinkT >= 0) {
       this.blinkT += dt;
@@ -125,7 +211,7 @@ export class SubjectSim {
       else if (this.blinkT < close + open) blink = 1 - (this.blinkT - close) / open;
       else {
         this.blinkT = -1;
-        this.nextBlink = t + 2.5 + Math.random() * 5;
+        this.nextBlink = t + (2.5 + this.rng() * 5) / m.blinkRate;
       }
     }
     b.blink = Math.max(blink, this.manualBlink);
