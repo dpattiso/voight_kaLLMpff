@@ -333,6 +333,7 @@ const telemetry = new Telemetry(() => ({
   sound: ambience.enabled,
   busy: interview.isBusy,
   flyer: lights.state.sweep > 0,
+  stalls: resolution.stalls,
 }));
 telemetry.onPowerChange = () => resolution.setMax(telemetry.onBattery ? BATTERY_RATIO : MAX_RATIO);
 {
@@ -359,6 +360,7 @@ let exposure = 1;
 let focus = 1;
 let frameIndex = 0;
 function frame(): void {
+  const frameStarted = performance.now();
   resolution.frame();
   telemetry.frame();
   const dt = Math.min(clock.getDelta(), 0.05);
@@ -420,6 +422,7 @@ function frame(): void {
   // ?debug&eye shows the eye texture alone, full screen
   if (EYE_ONLY) eye.renderToScreen(renderer);
   else composer.render(dt);
+  telemetry.frameWork(performance.now() - frameStarted);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);

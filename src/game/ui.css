@@ -2,12 +2,14 @@
   position: fixed; inset: 0; pointer-events: none; z-index: 5;
   font-family: "Courier New", ui-monospace, monospace; color: #bfe9e6;
   --ink: #bfe9e6; --dim: #6f9a9b; --amber: #ffb648; --line: rgba(143, 230, 238, 0.28);
-  --panel: rgba(4, 12, 14, 0.72);
+  --panel: rgba(4, 12, 14, 0.84);
 }
 #hud * { box-sizing: border-box; }
 #hud .panel {
+  /* No backdrop blur: over a picture that changes every frame the browser would have to
+     re-blur everything under each panel sixty times a second. A darker panel does the job. */
   pointer-events: auto; background: var(--panel); border: 1px solid var(--line);
-  backdrop-filter: blur(6px); box-shadow: 0 0 24px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 0 24px rgba(0, 0, 0, 0.5);
 }
 #hud .label { font-size: 10px; letter-spacing: 0.22em; color: var(--dim); text-transform: uppercase; }
 

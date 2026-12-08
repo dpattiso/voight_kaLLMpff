@@ -11,7 +11,10 @@ function makeCanvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingCo
   const c = document.createElement('canvas');
   c.width = w;
   c.height = h;
-  const ctx = c.getContext('2d')!;
+  // willReadFrequently keeps the canvas in ordinary memory. These canvases are copied into
+  // textures many times a second, and pulling a GPU-backed canvas back for that is slow in
+  // some browsers.
+  const ctx = c.getContext('2d', { willReadFrequently: true })!;
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 8;
@@ -46,6 +49,8 @@ export class Readouts {
   private sampleAcc = 0;
   private histAcc = 0;
   private pendingMark = false;
+  private redrawAcc = 0;
+  private pulseTurn = true;
   private lastLed = '';
 
   constructor() {
@@ -89,8 +94,16 @@ export class Readouts {
       this.pendingMark = false;
     }
     const last = records.length ? records[records.length - 1] : undefined;
-    this.drawPulse(bio, last);
-    this.drawBlush(bio, last);
+    // Redrawing a monitor means drawing its canvas and copying it to the GPU. Twenty
+    // times a second each is plenty for a strip chart, and taking turns keeps it to
+    // one copy in any frame.
+    this.redrawAcc += dt;
+    if (this.redrawAcc >= 1 / 40) {
+      this.redrawAcc = Math.min(this.redrawAcc - 1 / 40, 1 / 40);
+      if (this.pulseTurn) this.drawPulse(bio, last);
+      else this.drawBlush(bio, last);
+      this.pulseTurn = !this.pulseTurn;
+    }
     this.drawLed(records.length, last);
   }
 

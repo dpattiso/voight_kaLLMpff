@@ -18,6 +18,7 @@ export class Telemetry {
   onPowerChange: () => void = () => {};
   private queue: Array<{ event: string } & Fields> = [];
   private gaps: number[] = [];
+  private work: number[] = [];
   private last = performance.now();
   private battery: BatteryLike | undefined;
   private flushTimer: ReturnType<typeof setTimeout> | undefined;
@@ -62,6 +63,15 @@ export class Telemetry {
     this.last = now;
   }
 
+  /**
+   * Call at the end of each frame with the time the page's own code took. If
+   * frames are late while this is small, the delay is in the browser or the
+   * graphics path; if it is large, it is ours.
+   */
+  frameWork(ms: number): void {
+    this.work.push(ms);
+  }
+
   /** Record something that happened. Sent within a second. */
   event(event: string, fields: Fields): void {
     this.queue.push({ event, ...fields });
@@ -70,11 +80,15 @@ export class Telemetry {
 
   private heartbeat(): void {
     const gaps = this.gaps.splice(0).sort((a, b) => a - b);
-    const at = (p: number) => (gaps.length ? Math.round(gaps[Math.min(gaps.length - 1, Math.floor(gaps.length * p))]) : 0);
+    const pick = (xs: number[], p: number) => (xs.length ? Math.round(xs[Math.min(xs.length - 1, Math.floor(xs.length * p))]) : 0);
+    const at = (p: number) => pick(gaps, p);
+    const work = this.work.splice(0).sort((a, b) => a - b);
     const memory = (performance as Performance & { memory?: { usedJSHeapSize: number } }).memory;
     this.event('heartbeat', {
       fps: Math.round(gaps.length / (HEARTBEAT_MS / 1000)),
       frameMs: [at(0.5), at(0.95), at(1)],          // median, 95th percentile, worst
+      workMs: [pick(work, 0.5), pick(work, 0.95), pick(work, 1)],   // the page's own code per frame
+      late: gaps.filter((g) => g > 25).length,      // frames that took more than a 60 Hz refresh and a half
       heapMb: memory ? Math.round(memory.usedJSHeapSize / 1048576) : -1,
       visible: document.visibilityState === 'visible',
       battery: this.battery ? Math.round(this.battery.level * 100) : -1,

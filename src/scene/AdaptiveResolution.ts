@@ -12,12 +12,17 @@ const MIN_RATIO = 0.6;
  * refresh. The refresh interval itself is learned from the shortest gaps seen,
  * which is why the session starts at a low ratio: at least some frames must be
  * on time for the true rate to show.
+ *
+ * Frames can also be late for reasons that have nothing to do with resolution:
+ * the browser stalling on something else, or the display path itself. Lowering
+ * the resolution then only blurs the picture. So if two steps down have not
+ * reduced the misses, the ratio is put back and left alone for a while.
  */
 export class AdaptiveResolution {
   enabled = true;
   ratio: number;
   private readonly gaps: number[] = [];
-  private last = performance.now();
+  private last: number;
   private refresh = Infinity;       // ms between display refreshes, as far as we have seen
   private settle = 3;               // windows to ignore after a change (resizing hitches)
   private clean = 0;                // consecutive windows with no missed frames
@@ -26,11 +31,24 @@ export class AdaptiveResolution {
   private holdMs = 60_000;
   private lastMove = 0;
   private everMissed = false;
+  /** Where a run of step-downs began, and how bad the misses were then. 0 when not stepping down. */
+  private descentFrom = 0;
+  private descentMissed = 0;
+  private leaveAloneUntil = 0;
+  private stallHoldMs = 120_000;
+  /** Times the misses turned out not to be about resolution. For the log. */
+  stalls = 0;
 
-  constructor(private maxRatio: number, private readonly apply: (ratio: number) => void) {
+  /** now: the clock to use, in milliseconds. Tests pass their own. */
+  constructor(
+    private maxRatio: number,
+    private readonly apply: (ratio: number) => void,
+    private readonly now: () => number = () => performance.now(),
+  ) {
+    this.last = now();
     this.ceiling = maxRatio;
     // start a little under what worked last time, or low if this is the first visit
-    const saved = Number((() => { try { return localStorage.getItem(STORAGE_KEY); } catch { return null; } })());
+    const saved = Number((() => { try { return localStorage.getItem(STORAGE_KEY); } catch { return null; } })()) || 0;
     this.ratio = Math.min(maxRatio, saved > 0 ? Math.max(MIN_RATIO, saved * 0.85) : MIN_RATIO);
   }
 
@@ -54,12 +72,12 @@ export class AdaptiveResolution {
 
   /** Call once per frame. */
   frame(): void {
-    const now = performance.now();
+    const now = this.now();
     this.gaps.push(Math.min(now - this.last, 250));
     this.last = now;
     if (this.gaps.length < WINDOW) return;
     const gaps = this.gaps.splice(0).sort((a, b) => a - b);
-    if (!this.enabled || document.hidden) return;
+    if (!this.enabled || (typeof document !== 'undefined' && document.hidden)) return;
     if (this.settle > 0) { this.settle--; return; }
 
     // the display's pace: the quickest frames we have managed (ignoring flukes)
@@ -70,18 +88,41 @@ export class AdaptiveResolution {
 
     let next = this.ratio;
     if (missed > 0.15) {
-      if (this.lastMove > 0) {
-        // that step up was too much: stay below it for a while, longer each time it happens
-        this.ceiling = this.ratio * 0.92;
-        this.ceilingUntil = now + this.holdMs;
-        this.holdMs = Math.min(this.holdMs * 2, 600_000);
-      }
-      next = Math.max(MIN_RATIO, this.ratio * (missed > 0.6 ? 0.8 : 0.9));
-      this.everMissed = true;
       this.clean = 0;
-      this.lastMove = -1;
+      this.everMissed = true;
+      if (now < this.leaveAloneUntil) {
+        // already established that resolution is not what is making frames late
+      } else if (
+        this.descentFrom > 0 && missed >= this.descentMissed * 0.7
+        // A few late frames mean the GPU is at most just over its limit, so two steps down
+        // (a third fewer pixels) must cure it if resolution is the cause. When most frames
+        // are late the GPU may be far out of its depth, and only the floor settles it.
+        && (this.descentMissed > 0.5 ? this.ratio <= MIN_RATIO + 0.01 : this.ratio <= this.descentFrom * 0.82)
+      ) {
+        // lower resolution and no better: something else is stalling the frames
+        next = this.descentFrom;
+        this.descentFrom = 0;
+        this.leaveAloneUntil = now + this.stallHoldMs;
+        this.stallHoldMs = Math.min(this.stallHoldMs * 2, 600_000);   // check again later, less and less often
+        this.stalls++;
+        this.lastMove = 0;
+      } else {
+        if (this.descentFrom === 0) {
+          this.descentFrom = this.ratio;
+          this.descentMissed = missed;
+        }
+        if (this.lastMove > 0) {
+          // that step up was too much: stay below it for a while, longer each time it happens
+          this.ceiling = this.ratio * 0.92;
+          this.ceilingUntil = now + this.holdMs;
+          this.holdMs = Math.min(this.holdMs * 2, 600_000);
+        }
+        next = Math.max(MIN_RATIO, this.ratio * (missed > 0.6 ? 0.8 : 0.9));
+        this.lastMove = -1;
+      }
     } else if (missed === 0) {
       this.clean++;
+      this.descentFrom = 0;
       // climb quickly until the first miss, cautiously after
       const needed = this.everMissed ? 3 : 1;
       const limit = Math.min(this.maxRatio, this.ceiling);
