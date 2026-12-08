@@ -44,6 +44,9 @@ Nothing here is scheduled.
   resolution, would let integrated graphics hold a higher pixel ratio.
 - Measure GPU time directly (timer queries) so resolution can be raised with
   known headroom instead of by probing.
+- A frame-rate limit option (30 fps) for running cool on battery.
+- Use the discrete GPU when the machine has one: the browser picks the
+  integrated chip unless Windows is told otherwise.
 
 ## Audio
 
@@ -51,6 +54,10 @@ Nothing here is scheduled.
   does not whisper, hesitate or crack. A hosted expressive voice (for example
   ElevenLabs) is the upgrade, at a cost per line.
 - Start speaking sooner: synthesise the first clause of an answer on its own.
+- Precompute the audio for the prepared questions (and any fixed responses)
+  as WAV files, so the examiner's voice starts instantly and costs no CPU
+  during play. Not needed yet: synthesis keeps up.
+- A volume control, and separate levels for voice and room sound.
 
 - Voice treatment: a little room reverb on the subject, intercom filtering
   on the examiner.

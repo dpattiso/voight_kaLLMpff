@@ -27,11 +27,22 @@ export class AdaptiveResolution {
   private lastMove = 0;
   private everMissed = false;
 
-  constructor(private readonly maxRatio: number, private readonly apply: (ratio: number) => void) {
+  constructor(private maxRatio: number, private readonly apply: (ratio: number) => void) {
     this.ceiling = maxRatio;
     // start a little under what worked last time, or low if this is the first visit
     const saved = Number((() => { try { return localStorage.getItem(STORAGE_KEY); } catch { return null; } })());
     this.ratio = Math.min(maxRatio, saved > 0 ? Math.max(MIN_RATIO, saved * 0.85) : MIN_RATIO);
+  }
+
+  /** Change the highest ratio allowed, for instance when the machine goes onto battery. */
+  setMax(maxRatio: number): void {
+    this.maxRatio = maxRatio;
+    this.ceiling = Math.min(this.ceiling, maxRatio);
+    if (this.ratio > maxRatio + 0.005) this.set(maxRatio);
+  }
+
+  get max(): number {
+    return this.maxRatio;
   }
 
   /** Force a ratio (from the debug panel). */

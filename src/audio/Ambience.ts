@@ -35,7 +35,7 @@ export class Ambience {
 
   private applyEnabled(): void {
     if (!this.ctx || !this.master) return;
-    this.master.gain.setTargetAtTime(this.enabled ? 0.9 : 0, this.ctx.currentTime, 0.25);
+    this.master.gain.setTargetAtTime(this.enabled ? 0.8 : 0, this.ctx.currentTime, 0.25);
   }
 
   private noise(seconds: number, brown: boolean): AudioBufferSourceNode {
@@ -78,15 +78,16 @@ export class Ambience {
     };
 
     // rain: hiss through the glass, swelling slowly
-    const rainGain = gain(0.045);
-    this.noise(4, false).connect(filter('highpass', 900)).connect(filter('lowpass', 6500)).connect(rainGain).connect(master);
+    // kept low and with the top rolled off: bright noise at any real level reads as tape hiss, not rain
+    const rainGain = gain(0.011);
+    this.noise(4, false).connect(filter('highpass', 700)).connect(filter('lowpass', 2800)).connect(rainGain).connect(master);
     const swell = ctx.createOscillator();
     swell.frequency.value = 0.07;
-    const swellDepth = gain(0.015);
+    const swellDepth = gain(0.004);
     swell.connect(swellDepth).connect(rainGain.gain);
     swell.start();
     // heavier drops on the sill
-    this.noise(3, false).connect(filter('bandpass', 320, 0.9)).connect(gain(0.03)).connect(master);
+    this.noise(3, false).connect(filter('bandpass', 320, 0.9)).connect(gain(0.014)).connect(master);
 
     // room tone: the building, the traffic far below
     this.noise(6, true).connect(filter('lowpass', 160)).connect(gain(0.5)).connect(master);
@@ -256,7 +257,7 @@ export class Ambience {
     // air moves fastest mid-breath
     const flow = Math.min(1, Math.abs(bio.breath - this.lastBreath) / dt / 1.6);
     this.lastBreath = bio.breath;
-    this.bellows.gain.setTargetAtTime(0.012 + 0.05 * flow, this.ctx.currentTime, 0.12);
+    this.bellows.gain.setTargetAtTime(0.003 + 0.028 * flow, this.ctx.currentTime, 0.12);
     // a soft pulse on each heartbeat, so the rate can be heard as well as read
     if (this.lastHeartPhase < 0.29 && bio.heartPhase >= 0.29) {
       this.blip(62, 0.16, 0.07);

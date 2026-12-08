@@ -7,6 +7,7 @@ import {
   type AskEvent, type AskRequest, type Debrief, type Exchange, type Rating,
 } from '../src/game/types';
 import { CHARACTERS, findCharacter, toPublic, type Character } from './characters';
+import { log, logClientEvents, startLogging } from './log';
 import { buildSubjectPrompt, RATER_PROMPT } from './prompts';
 import { heuristicRating } from './rate';
 import { isVoice, loadVoice, synthesize, voiceStatus } from './tts';
@@ -203,7 +204,12 @@ function parseAsk(raw: unknown): { body: AskRequest; character: Character } | st
 /** Handles every /api/* request. Mounted on the Vite dev and preview servers. */
 export async function handleApi(req: IncomingMessage, res: ServerResponse): Promise<void> {
   const path = (req.url ?? '').split('?')[0];
+  startLogging();
   try {
+    if (req.method === 'POST' && path === '/api/log') {
+      const body = await readBody(req, 32 * 1024) as { events?: unknown };
+      return json(res, 200, { logged: logClientEvents(body.events) });
+    }
     if (req.method === 'GET' && path === '/api/characters') {
       return json(res, 200, CHARACTERS.map(toPublic));
     }
@@ -246,13 +252,26 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse): Prom
       res.setHeader('Cache-Control', 'no-cache');
       const abort = new AbortController();
       res.on('close', () => { if (!res.writableEnded) abort.abort(); });
-      await streamAnswer(parsed.body, parsed.character, (e) => { res.write(`${JSON.stringify(e)}\n`); }, abort.signal);
+      const startedAt = performance.now();
+      let chars = 0;
+      let outcome = 'ok';
+      await streamAnswer(parsed.body, parsed.character, (e) => {
+        if (e.type === 'delta') chars += e.text.length;
+        else if (e.type === 'error') outcome = 'error';
+        else if (e.offline) outcome = 'offline';
+        res.write(`${JSON.stringify(e)}\n`);
+      }, abort.signal);
+      log('server', 'ask', {
+        character: parsed.character.id, turn: parsed.body.history.length + 1, chars, outcome,
+        ms: Math.round(performance.now() - startedAt), aborted: abort.signal.aborted,
+      });
       res.end();
       return;
     }
     json(res, 404, { error: 'not found' });
   } catch (err) {
     const message = err instanceof Error ? err.message : 'server error';
+    log('server', 'request-failed', { path, message });
     if (!res.headersSent) json(res, message === 'body too large' || message === 'invalid JSON' ? 400 : 500, { error: message });
     else res.end();
   }

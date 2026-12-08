@@ -325,7 +325,7 @@ export class Hud {
     manual.addEventListener('click', () => this.showManual(() => this.showStart(career)));
     this.openModal(false,
       el('div', { className: 'label' }, 'Rep-detect unit'),
-      el('h2', { className: 'title' }, 'Voight-KaLLMpff'),
+      el('h2', { className: 'title', ariaLabel: 'Voight-KaLLMpff' }, 'Voight-Ka', el('span', { className: 'llm' }, 'LLM'), 'pff'),
       el('p', {}, 'A subject is waiting. Ask your questions, watch the eye, and decide what is sitting across from you.'),
       this.difficultyControl(),
       el('p', { className: 'hint' }, career.cases ? `${rankFor(career.score)} · ${career.score} pts · ${career.correct} of ${career.cases} correct` : 'No cases on file.'),

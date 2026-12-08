@@ -68,6 +68,18 @@ model and the scene controls.
 | Light | `src/scene/LightRig.ts` | Flyers passing the window and drifting neon. One lighting state drives the room and the subject's eye, and the pupil reacts to it. |
 | Performance | `src/game/cues.ts` | The subject's answer can carry stage cues (`[pause]`, `[look away]`, `[drag]`…) that the game acts out on the eye, the breath and the cigarette rather than speaking. |
 
+## If something goes wrong
+
+The game keeps a log in `logs/`, one file per day, one JSON object per line.
+Every line is forced to disk as it is written, so the file survives a crash
+or a power cut up to the last few seconds. It records what the server did
+(questions, speech, errors, CPU and memory every ten seconds) and what the
+page was doing (frame rate, resolution, memory, battery, graphics chip).
+
+The voice model is limited to a quarter of the CPU's threads and the picture
+to a pixel ratio of 1.5 (1.0 on battery), because running both flat out makes
+a thin laptop very hot. `VK_VOICE_THREADS` in `.env` changes the first.
+
 ```
 npm test         # unit tests
 npm run build    # type-check and production build

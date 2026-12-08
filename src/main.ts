@@ -25,12 +25,17 @@ import { Hud } from './game/ui';
 import { applyResult, loadCareer, saveCareer } from './game/scoring';
 import { Voice } from './voice/Voice';
 import { Ambience } from './audio/Ambience';
+import { Telemetry } from './telemetry';
 import type { PublicCharacter } from './game/types';
 
 const canvas = document.getElementById('scene') as HTMLCanvasElement;
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false });
-const MAX_RATIO = Math.min(window.devicePixelRatio, 2);
-// Sharpness is chosen at run time: as high as the GPU can hold at full frame rate.
+// Sharpness is chosen at run time: as high as the GPU can hold at full frame
+// rate, up to a ceiling. The ceiling is there because 'as much as the GPU can
+// take' means running it flat out, and on a laptop that is heat. On battery
+// the ceiling drops further.
+const MAX_RATIO = Math.min(window.devicePixelRatio, 1.5);
+const BATTERY_RATIO = Math.min(MAX_RATIO, 1);
 const resolution = new AdaptiveResolution(MAX_RATIO, () => resize());
 renderer.setPixelRatio(resolution.ratio);
 renderer.shadowMap.enabled = true;
@@ -263,6 +268,7 @@ const interview = new Interview({
     hud.setCareer(career);
     ambience.verdictCue(verdict.score.correct);
     hud.showResult(verdict, summarize(sim.records), career);
+    telemetry.event('verdict', { correct: verdict.score.correct, asked: verdict.asked });
   },
 }, voice);
 voice.onStatus = (status) => hud.setVoice(voice.mode, status, voice.fallback);
@@ -308,11 +314,43 @@ cigarette.onExhale = () => {
 function startRound(difficulty: number): void {
   ui.difficulty = difficulty;
   interview.newRound(difficulty);
+  telemetry.event('round', { difficulty });
 }
 hud.setCareer(career);
 interview.init()
   .then(() => hud.showStart(career))
   .catch((err: unknown) => hud.showNotice(`Could not load subjects: ${err instanceof Error ? err.message : err}`));
+
+// ---------- telemetry: a record that outlives a crash ----------
+const telemetry = new Telemetry(() => ({
+  ratio: Number(resolution.ratio.toFixed(2)),
+  canvas: `${canvas.width}x${canvas.height}`,
+  textures: renderer.info.memory.textures,
+  geometries: renderer.info.memory.geometries,
+  programs: renderer.info.programs?.length ?? 0,
+  voice: voice.mode,
+  voiceFallback: voice.fallback,
+  sound: ambience.enabled,
+  busy: interview.isBusy,
+  flyer: lights.state.sweep > 0,
+}));
+telemetry.onPowerChange = () => resolution.setMax(telemetry.onBattery ? BATTERY_RATIO : MAX_RATIO);
+{
+  const gl = renderer.getContext();
+  const info = gl.getExtension('WEBGL_debug_renderer_info');
+  telemetry.start({
+    gpu: info ? String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) : 'unknown',
+    window: `${window.innerWidth}x${window.innerHeight}`,
+    maxRatio: MAX_RATIO,
+  });
+}
+// If the graphics driver resets, the browser takes the canvas away. Say so, and record it.
+canvas.addEventListener('webglcontextlost', (e) => {
+  e.preventDefault();
+  telemetry.event('webgl-context-lost', {});
+  hud.showNotice('The graphics driver reset. Reload the page to restore the picture.');
+});
+canvas.addEventListener('webglcontextrestored', () => telemetry.event('webgl-context-restored', {}));
 
 // ---------- loop ----------
 const clock = new THREE.Clock();
@@ -322,6 +360,7 @@ let focus = 1;
 let frameIndex = 0;
 function frame(): void {
   resolution.frame();
+  telemetry.frame();
   const dt = Math.min(clock.getDelta(), 0.05);
   const t = clock.elapsedTime;
 

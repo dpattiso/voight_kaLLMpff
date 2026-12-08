@@ -1,7 +1,9 @@
 // Writes sample lines in the game's neural voices to voice-samples/, so the
 // voices can be heard outside the game, and reports how fast they synthesise.
-//   node scripts/voice-sample.mjs
+//   node scripts/voice-sample.mjs [precision] [threads] [lines]
+//   e.g. node scripts/voice-sample.mjs fp32 4
 import { mkdirSync } from 'node:fs';
+import { AutoTokenizer, StyleTextToSpeech2Model } from '@huggingface/transformers';
 import { KokoroTTS } from 'kokoro-js';
 
 const LINES = [
@@ -15,11 +17,17 @@ const LINES = [
 const dtype = process.argv[2] ?? 'q8';
 mkdirSync('voice-samples', { recursive: true });
 let t0 = performance.now();
-const tts = await KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-v1.0-ONNX', { dtype, device: 'cpu' });
-console.log(`model (${dtype}) loaded in ${((performance.now() - t0) / 1000).toFixed(1)} s`);
+const threads = Number(process.argv[3]) || 4;
+const MODEL = 'onnx-community/Kokoro-82M-v1.0-ONNX';
+const [net, tokenizer] = await Promise.all([
+  StyleTextToSpeech2Model.from_pretrained(MODEL, { dtype, device: 'cpu', session_options: { intraOpNumThreads: threads, interOpNumThreads: 1 } }),
+  AutoTokenizer.from_pretrained(MODEL),
+]);
+const tts = new KokoroTTS(net, tokenizer);
+console.log(`model (${dtype}, ${threads} threads) loaded in ${((performance.now() - t0) / 1000).toFixed(1)} s`);
 await tts.generate('Warming up.', { voice: 'af_heart' });
 
-for (const [name, voice, speed, text] of LINES) {
+for (const [name, voice, speed, text] of LINES.slice(0, Number(process.argv[4]) || LINES.length)) {
   t0 = performance.now();
   const audio = await tts.generate(text, { voice, speed });
   const took = (performance.now() - t0) / 1000;

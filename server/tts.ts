@@ -1,4 +1,7 @@
+import os from 'node:os';
+import { AutoTokenizer, StyleTextToSpeech2Model } from '@huggingface/transformers';
 import { KokoroTTS } from 'kokoro-js';
+import { log } from './log';
 
 // The neural voice runs here, in the game's own server process, not in the
 // browser. Natively the model speaks about four times faster than real time
@@ -12,6 +15,18 @@ const MODEL = 'onnx-community/Kokoro-82M-v1.0-ONNX';
  * times slower when measured.
  */
 const dtype = () => (process.env.VK_VOICE_DTYPE || 'fp32') as 'fp32' | 'fp16' | 'q8' | 'q4' | 'q4f16';
+
+/**
+ * CPU threads the voice model may use. Left alone it takes every core, flat
+ * out, for each sentence, alongside a game that is already working the
+ * graphics chip hard. On a thin laptop that is a lot of heat for a small gain,
+ * so by default it gets a quarter of the cores (at least two, at most four).
+ */
+export const voiceThreads = () => {
+  const asked = Number(process.env.VK_VOICE_THREADS);
+  if (asked >= 1) return Math.floor(asked);
+  return Math.max(2, Math.min(4, Math.floor(os.cpus().length / 4)));
+};
 
 export type VoiceState = 'idle' | 'loading' | 'ready' | 'failed';
 
@@ -27,15 +42,27 @@ export function loadVoice(): void {
   if (state === 'loading' || state === 'ready') return;
   state = 'loading';
   failure = '';
-  KokoroTTS.from_pretrained(MODEL, { dtype: dtype(), device: 'cpu' })
-    .then(async (model) => {
+  const threads = voiceThreads();
+  const startedAt = performance.now();
+  log('server', 'voice-loading', { dtype: dtype(), threads });
+  // built by hand rather than with KokoroTTS.from_pretrained, which offers no way to limit threads
+  Promise.all([
+    StyleTextToSpeech2Model.from_pretrained(MODEL, {
+      dtype: dtype(), device: 'cpu', session_options: { intraOpNumThreads: threads, interOpNumThreads: 1 },
+    }),
+    AutoTokenizer.from_pretrained(MODEL),
+  ])
+    .then(async ([net, tokenizer]) => {
+      const model = new KokoroTTS(net as StyleTextToSpeech2Model, tokenizer);
       await model.generate('Ready.', { voice: 'af_heart' });   // the first run is slow: get it out of the way
       tts = model;
       state = 'ready';
+      log('server', 'voice-ready', { seconds: Number(((performance.now() - startedAt) / 1000).toFixed(1)) });
     })
     .catch((err: unknown) => {
       failure = err instanceof Error ? err.message : String(err);
       state = 'failed';
+      log('server', 'voice-failed', { message: failure });
       console.error('[vk] voice model failed to load:', err);
     });
 }
@@ -79,11 +106,10 @@ export function synthesize(text: string, voice: string, speed: number): Promise<
     const started = performance.now();
     const audio = await tts.generate(text, { voice: voice as never, speed });
     const samples = audio.audio as Float32Array;
-    return {
-      wav: toWav(samples, audio.sampling_rate),
-      seconds: samples.length / audio.sampling_rate,
-      synthMs: performance.now() - started,
-    };
+    const seconds = samples.length / audio.sampling_rate;
+    const synthMs = performance.now() - started;
+    log('server', 'speak', { voice, chars: text.length, audioS: Number(seconds.toFixed(1)), synthMs: Math.round(synthMs) });
+    return { wav: toWav(samples, audio.sampling_rate), seconds, synthMs };
   });
   queue = job.catch(() => {});
   return job;

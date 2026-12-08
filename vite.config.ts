@@ -17,7 +17,7 @@ function vkApi(): Plugin {
 export default defineConfig(({ mode }) => {
   // Make .env values visible to the API code. Real environment variables win.
   const env = loadEnv(mode, process.cwd(), '');
-  for (const key of ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'VK_SUBJECT_MODEL', 'VK_RATER_MODEL', 'VK_OFFLINE', 'VK_VOICE_DTYPE']) {
+  for (const key of ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'VK_SUBJECT_MODEL', 'VK_RATER_MODEL', 'VK_OFFLINE', 'VK_VOICE_DTYPE', 'VK_VOICE_THREADS']) {
     if (env[key] && !process.env[key]) process.env[key] = env[key];
   }
   return { plugins: [vkApi()] };
