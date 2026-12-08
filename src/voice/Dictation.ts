@@ -31,6 +31,8 @@ export interface DictationHandlers {
 /** Ask a question by voice, using the browser's speech recognition (Chrome and Edge). */
 export class Dictation {
   private rec: Recognition | undefined;
+  private giveUp: ReturnType<typeof setTimeout> | undefined;
+  private finishNow: (() => void) | undefined;
 
   static get supported(): boolean {
     return typeof window !== 'undefined' && !!ctor();
@@ -44,6 +46,23 @@ export class Dictation {
     const Ctor = ctor();
     if (!Ctor || this.rec) return;
     const rec = this.rec = new Ctor();
+    // The browser does not always say when listening has failed: a microphone
+    // that is missing, muted or waiting on a permission prompt can leave it
+    // silent for good. So this ends the session itself, once, however it ends.
+    let ended = false;
+    const finish = (text: string, reason?: string) => {
+      if (ended) return;
+      ended = true;
+      clearTimeout(this.giveUp);
+      if (this.rec === rec) this.rec = undefined;
+      this.finishNow = undefined;
+      handlers.onEnd(text, reason);
+    };
+    this.finishNow = () => finish('', 'cancelled');
+    const armGiveUp = () => {
+      clearTimeout(this.giveUp);
+      this.giveUp = setTimeout(() => { rec.abort(); finish(finalText.trim(), finalText ? undefined : 'no-speech'); }, 9000);
+    };
     rec.lang = 'en-US';
     rec.interimResults = true;
     rec.continuous = false;
@@ -57,16 +76,27 @@ export class Dictation {
         else interim += r[0].transcript;
       }
       handlers.onText((finalText + interim).trim());
+      armGiveUp();   // still hearing something: keep going
     };
     rec.onerror = (e) => { error = e.error; };
-    rec.onend = () => {
-      this.rec = undefined;
-      handlers.onEnd(finalText.trim(), error);
-    };
-    rec.start();
+    rec.onend = () => finish(finalText.trim(), error);
+    armGiveUp();
+    try {
+      rec.start();
+    } catch {
+      finish('', 'failed');
+    }
   }
 
+  /** Stop listening and use whatever was heard. */
   stop(): void {
     this.rec?.stop();
+  }
+
+  /** Give up at once, whether or not the browser ever answers. Nothing heard is used. */
+  cancel(): void {
+    const rec = this.rec;
+    this.finishNow?.();
+    try { rec?.abort(); } catch { /* already gone */ }
   }
 }

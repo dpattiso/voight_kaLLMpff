@@ -15,7 +15,10 @@ npm run dev
 ```
 
 Open http://localhost:5173. A normal Chrome or Edge tab works best: the
-neural voice and the microphone both depend on it.
+microphone depends on it.
+
+`node scripts/voice-sample.mjs` writes a few lines in the game's voices to
+`voice-samples/`, to hear them outside the game.
 
 ### Credentials
 
@@ -60,7 +63,7 @@ model and the scene controls.
 | Biometrics | `src/sim` | A response model per subject drives pupil, flush and pulse. The machine measures from the signals alone. `examiner.ts` is the reference examiner used to tune the difficulty curve. |
 | Subject | `server` | Characters, prompts and the API, served by the Vite dev server under `/api`. The hidden parts of a character never reach the browser. |
 | Game | `src/game` | Interview flow, question bank, scoring, career and interface. |
-| Voice | `src/voice` | Browser speech synthesis, or a neural voice (Kokoro) run locally in a worker, with automatic fallback if the device is too slow. |
+| Voice | `src/voice`, `server/tts.ts` | A neural voice (Kokoro) synthesised by the local server, about four times faster than real time on a laptop CPU, with each character's own voice. Falls back to the browser's speech synthesis, and says so, if the model cannot load. First use downloads about 325 MB. |
 | Sound | `src/audio` | Rain, room tone, machine sounds, breath and passing flyers, synthesised in the browser. |
 | Light | `src/scene/LightRig.ts` | Flyers passing the window and drifting neon. One lighting state drives the room and the subject's eye, and the pupil reacts to it. |
 | Performance | `src/game/cues.ts` | The subject's answer can carry stage cues (`[pause]`, `[look away]`, `[drag]`…) that the game acts out on the eye, the breath and the cigarette rather than speaking. |

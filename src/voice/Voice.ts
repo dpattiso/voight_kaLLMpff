@@ -7,26 +7,26 @@ export type VoiceMode = 'off' | 'browser' | 'neural';
 export const VOICE_MODES: VoiceMode[] = ['off', 'browser', 'neural'];
 
 const STORAGE_KEY = 'vk-voice';
-/** Remembers that the neural voice was too slow on this device, to skip the download and test next time. */
-const SLOW_KEY = 'vk-voice-neural-slow';
 
 /** Slower than this and speech would lag the conversation, so the browser voice is used instead. */
 const MAX_REAL_TIME_FACTOR = 0.9;
 
 /**
  * Chooses which engine speaks. In neural mode the browser voice covers for the
- * model while it downloads, and takes over again if the model cannot load.
+ * model while it loads, and takes over, saying so, if the model cannot be used.
  */
 export class Voice implements VoiceEngine {
   mode: VoiceMode;
   /** Short description of what is happening, for the interface. */
   status = '';
+  /** True when the voice being heard is not the one that was asked for. */
+  fallback = false;
   onStatus: (status: string) => void = () => {};
   private readonly silent = new SilentEngine();
   private readonly browser = BrowserEngine.supported ? new BrowserEngine() : undefined;
   private readonly kokoro = new KokoroEngine();
   private neuralReady = false;
-  private neuralFailed = false;
+  private neuralFailed = '';
   private activated = false;
 
   constructor() {
@@ -34,7 +34,7 @@ export class Voice implements VoiceEngine {
     this.mode = VOICE_MODES.includes(saved as VoiceMode) ? (saved as VoiceMode) : 'neural';
   }
 
-  /** Call from a user gesture: lets audio play and starts any model download. */
+  /** Call from a user gesture: lets audio play and starts loading the neural voice if it is wanted. */
   activate(): void {
     this.kokoro.unlock();
     if (this.activated) return;
@@ -42,43 +42,41 @@ export class Voice implements VoiceEngine {
     this.setMode(this.mode);
   }
 
-  /** explicit: the user picked this mode just now, so retry the neural voice even if it was slow before. */
+  /** explicit: the user picked this mode just now, so try the neural voice again even if it failed before. */
   setMode(mode: VoiceMode, explicit = false): void {
     this.mode = mode;
-    if (explicit && mode === 'neural' && !this.neuralReady) {
-      this.neuralFailed = false;
-      try { localStorage.removeItem(SLOW_KEY); } catch { /* ignore */ }
-    } else if (mode === 'neural' && !this.neuralReady && !this.neuralFailed) {
-      try { this.neuralFailed = localStorage.getItem(SLOW_KEY) === '1'; } catch { /* ignore */ }
-    }
+    if (explicit && mode === 'neural' && !this.neuralReady) this.neuralFailed = '';
     try { localStorage.setItem(STORAGE_KEY, mode); } catch { /* not persisted */ }
     this.stop();
     if (mode === 'off') return this.report('Voice off');
-    if (mode === 'browser') return this.report(this.browser ? 'Browser voice' : 'No browser voice available');
-    if (this.neuralReady) return this.report('Neural voice ready');
-    if (this.neuralFailed) return this.report('Neural voice too slow here, using browser voice. Pick it again to retry.');
-    this.report('Neural voice: loading…');
-    this.kokoro.load((f) => { if (this.mode === 'neural' && !this.neuralReady) this.report(f < 0.995 ? `Neural voice: downloading ${Math.round(f * 100)}%` : 'Neural voice: checking speed…'); })
+    if (mode === 'browser') return this.report(this.browser ? 'Browser voice' : 'No browser voice available', !this.browser);
+    if (this.neuralReady) return this.report('Neural voice');
+    if (this.neuralFailed) return this.report(`NOT the neural voice: ${this.neuralFailed}. Using the browser voice.`, true);
+    this.report('Neural voice loading; browser voice until then', true);
+    this.kokoro.load((seconds) => {
+      if (this.mode !== 'neural' || this.neuralReady) return;
+      const first = seconds > 20 ? ' (first use downloads about 325 MB)' : '';
+      this.report(`Neural voice loading, ${Math.round(seconds)} s${first}; browser voice until then`, true);
+    })
       .then(() => {
         if (this.kokoro.realTimeFactor > MAX_REAL_TIME_FACTOR) {
-          this.neuralFailed = true;
-          try { localStorage.setItem(SLOW_KEY, '1'); } catch { /* ignore */ }
-          console.warn(`[vk] neural voice too slow here: ${this.kokoro.realTimeFactor.toFixed(1)}x real time on ${this.kokoro.threads} thread(s)`);
-          if (this.mode === 'neural') this.report('Neural voice too slow on this device, using browser voice');
+          this.neuralFailed = `it runs at ${this.kokoro.realTimeFactor.toFixed(1)}x real time here, too slow to converse`;
+          if (this.mode === 'neural') this.report(`NOT the neural voice: ${this.neuralFailed}. Using the browser voice.`, true);
           return;
         }
         this.neuralReady = true;
-        if (this.mode === 'neural') this.report('Neural voice ready');
+        if (this.mode === 'neural') this.report('Neural voice');
       })
       .catch((err: unknown) => {
-        this.neuralFailed = true;
+        this.neuralFailed = err instanceof Error ? err.message : 'it could not be loaded';
         console.warn('[vk] neural voice failed to load:', err);
-        if (this.mode === 'neural') this.report('Neural voice unavailable, using browser voice');
+        if (this.mode === 'neural') this.report(`NOT the neural voice: ${this.neuralFailed}. Using the browser voice.`, true);
       });
   }
 
-  private report(status: string): void {
+  private report(status: string, fallback = false): void {
     this.status = status;
+    this.fallback = fallback;
     this.onStatus(status);
   }
 

@@ -1,54 +1,38 @@
-import type { WorkerRequest, WorkerResponse } from './kokoro.worker';
 import { wait, type Clip, type VoiceEngine, type VoiceSpec } from './types';
 
-interface Audio {
-  samples: Float32Array;
-  rate: number;
-  synthMs: number;
-}
-
 /**
- * Neural voice (Kokoro, 82M parameters) running locally in a worker. The model
- * is a one-time download of roughly 90 MB, cached by the browser afterwards.
+ * Neural voice (Kokoro). The speech is synthesised by the game's server and
+ * sent back as audio; this side only asks for it and plays it.
  */
 export class KokoroEngine implements VoiceEngine {
-  /** Synthesis time divided by audio length for the most recent clip. Below 1 keeps up with speech. */
+  /** Synthesis time divided by audio length for the most recent line. Below 1 keeps up with speech. */
   realTimeFactor = 0;
-  /** CPU threads the model is using. */
-  threads = 1;
-  private worker: Worker | undefined;
   private ctx: AudioContext | undefined;
-  private nextId = 1;
-  private readonly jobs = new Map<number, { resolve: (a: Audio) => void; reject: (e: Error) => void }>();
   private readonly playing = new Set<AudioBufferSourceNode>();
   private loading: Promise<void> | undefined;
 
-  /** Start (or join) the model download. onProgress gets 0..1. */
-  load(onProgress: (fraction: number) => void): Promise<void> {
-    this.loading ??= new Promise<void>((resolve, reject) => {
-      const worker = new Worker(new URL('./kokoro.worker.ts', import.meta.url), { type: 'module' });
-      this.worker = worker;
-      worker.onmessage = (e: MessageEvent<WorkerResponse>) => {
-        const msg = e.data;
-        if (msg.type === 'progress') onProgress(msg.fraction);
-        else if (msg.type === 'ready') {
-          this.realTimeFactor = msg.realTimeFactor;
-          this.threads = msg.threads;
-          resolve();
-        }
-        else if (msg.type === 'error') reject(new Error(msg.message));
-        else if (msg.type === 'audio') {
-          this.realTimeFactor = msg.synthMs / ((msg.samples.length / msg.rate) * 1000);
-          this.jobs.get(msg.id)?.resolve(msg);
-          this.jobs.delete(msg.id);
-        } else {
-          this.jobs.get(msg.id)?.reject(new Error(msg.message));
-          this.jobs.delete(msg.id);
-        }
-      };
-      worker.onerror = (e) => reject(new Error(e.message || 'voice worker failed'));
-      worker.postMessage({ type: 'load' } satisfies WorkerRequest);
-    });
+  /**
+   * Ask the server to load the voice model and wait until it is ready, then
+   * speak one test line to see how fast it runs here. onWait reports the
+   * seconds waited so far. Rejects if the model cannot be loaded.
+   */
+  load(onWait: (seconds: number) => void): Promise<void> {
+    this.loading ??= (async () => {
+      const started = performance.now();
+      await fetch('/api/voice', { method: 'POST' });
+      for (;;) {
+        const res = await fetch('/api/voice');
+        if (!res.ok) throw new Error(`voice status ${res.status}`);
+        const status = await res.json() as { state: string; error: string };
+        if (status.state === 'ready') break;
+        if (status.state === 'failed') throw new Error(status.error || 'the voice model failed to load');
+        onWait((performance.now() - started) / 1000);
+        await wait(800);
+      }
+      await this.fetchSpeech('The quick test of a waiting voice.', 'af_heart', 1);
+    })();
+    // a failed load may be retried
+    this.loading.catch(() => { this.loading = undefined; });
     return this.loading;
   }
 
@@ -58,25 +42,33 @@ export class KokoroEngine implements VoiceEngine {
     void this.ctx.resume();
   }
 
+  private async fetchSpeech(text: string, voice: string, speed: number): Promise<AudioBuffer> {
+    const res = await fetch('/api/speak', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text, voice, speed }),
+    });
+    if (!res.ok) throw new Error(`speech request failed (${res.status})`);
+    const seconds = Number(res.headers.get('X-Audio-Seconds'));
+    const synthMs = Number(res.headers.get('X-Synth-Ms'));
+    if (seconds > 0) this.realTimeFactor = synthMs / (seconds * 1000);
+    this.ctx ??= new AudioContext();
+    return this.ctx.decodeAudioData(await res.arrayBuffer());
+  }
+
   prepare(text: string, spec: VoiceSpec): Clip {
     const spoken = text.trim();
-    // synthesis starts now, so the clip is usually ready by the time it is played
-    const audio = spoken && this.worker
-      ? new Promise<Audio>((resolve, reject) => {
-        const id = this.nextId++;
-        this.jobs.set(id, { resolve, reject });
-        this.worker!.postMessage({ type: 'generate', id, text: spoken, voice: spec.kokoro, speed: spec.rate } satisfies WorkerRequest);
-      })
-      : Promise.reject(new Error('nothing to say'));
+    // the request goes out now, so the audio is usually back by the time it is played
+    const audio = spoken ? this.fetchSpeech(spoken, spec.kokoro, spec.rate) : Promise.reject(new Error('nothing to say'));
     audio.catch(() => {});   // handled in play()
 
     return {
       play: async (onProgress, signal) => {
-        let clip: Audio;
+        let buffer: AudioBuffer;
         try {
-          clip = await audio;
+          buffer = await audio;
         } catch {
-          // synthesis failed: keep the transcript moving without sound
+          // no audio: keep the transcript moving without sound
           const ms = Math.max(450, text.length * 20);
           const t0 = performance.now();
           while (!signal?.aborted && performance.now() - t0 < ms) {
@@ -89,8 +81,6 @@ export class KokoroEngine implements VoiceEngine {
         if (signal?.aborted) return;
         this.unlock();
         const ctx = this.ctx!;
-        const buffer = ctx.createBuffer(1, clip.samples.length, clip.rate);
-        buffer.copyToChannel(clip.samples as Float32Array<ArrayBuffer>, 0);
         const source = ctx.createBufferSource();
         source.buffer = buffer;
         // a little pitch character per speaker (also shifts tempo slightly)

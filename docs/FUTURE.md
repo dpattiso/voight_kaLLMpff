@@ -47,11 +47,11 @@ Nothing here is scheduled.
 
 ## Audio
 
-- Better voices are the next piece of work: the browser voices are robotic
-  and the neural one is too slow on this machine.
+- More expressive voices: the neural voice is natural but even-tempered. It
+  does not whisper, hesitate or crack. A hosted expressive voice (for example
+  ElevenLabs) is the upgrade, at a cost per line.
+- Start speaking sooner: synthesise the first clause of an answer on its own.
 
-- Neural voice on the GPU (WebGPU) for machines with a discrete card, and a
-  hosted expressive voice (for example ElevenLabs) as an optional upgrade.
 - Voice treatment: a little room reverb on the subject, intercom filtering
   on the examiner.
 - Offline speech recognition, so dictation works outside Chrome and Edge.

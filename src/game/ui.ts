@@ -207,9 +207,11 @@ export class Hud {
   }
 
   // ---------- voice ----------
-  setVoice(mode: VoiceMode, status: string): void {
+  /** warn: what is being heard is not the voice that was chosen. */
+  setVoice(mode: VoiceMode, status: string, warn = false): void {
     this.voiceSelect.value = mode;
     this.voiceStatus.textContent = status;
+    this.voiceStatus.classList.toggle('warn', warn);
   }
 
   setSound(on: boolean): void {
@@ -217,17 +219,21 @@ export class Hud {
   }
 
   private toggleMic(): void {
-    if (this.dictation.listening) return this.dictation.stop();
+    // a second press always gets out, even if the microphone never answered
+    if (this.dictation.listening) return this.dictation.cancel();
     this.actions.activateAudio();
     this.micButton.classList.add('live');
-    this.micButton.textContent = 'Listening';
+    this.micButton.textContent = 'Stop';
     this.dictation.start({
       onText: (text) => { this.input.value = text.slice(0, MAX_QUESTION_LENGTH); },
       onEnd: (finalText, error) => {
         this.micButton.classList.remove('live');
         this.micButton.textContent = 'Mic';
+        if (error === 'cancelled') return;
         if (error === 'not-allowed' || error === 'service-not-allowed') {
           this.showNotice('Microphone access was refused. Type the question instead.');
+        } else if (error === 'no-speech' && !finalText) {
+          this.showNotice('Heard nothing. Check the microphone, or type the question.');
         } else if (error && error !== 'no-speech' && error !== 'aborted') {
           this.showNotice(`Could not hear the question (${error}).`);
         }

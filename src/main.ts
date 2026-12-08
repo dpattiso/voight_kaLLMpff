@@ -265,7 +265,7 @@ const interview = new Interview({
     hud.showResult(verdict, summarize(sim.records), career);
   },
 }, voice);
-voice.onStatus = (status) => hud.setVoice(voice.mode, status);
+voice.onStatus = (status) => hud.setVoice(voice.mode, status, voice.fallback);
 hud.setVoice(voice.mode, '');
 hud.setSound(ambience.enabled);
 lights.onFlyby = (duration, from) => ambience.flyby(duration, from);

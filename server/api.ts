@@ -9,6 +9,7 @@ import {
 import { CHARACTERS, findCharacter, toPublic, type Character } from './characters';
 import { buildSubjectPrompt, RATER_PROMPT } from './prompts';
 import { heuristicRating } from './rate';
+import { isVoice, loadVoice, synthesize, voiceStatus } from './tts';
 
 // Read at call time: the dev server loads .env after this module is imported.
 const subjectModel = () => process.env.VK_SUBJECT_MODEL || 'claude-opus-5-5';
@@ -210,6 +211,25 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse): Prom
       const question = cleanQuestion((await readBody(req) as { question?: unknown }).question);
       if (!question) return json(res, 400, { error: `question must be 1-${MAX_QUESTION_LENGTH} characters` });
       return json(res, 200, await rateQuestion(question));
+    }
+    if (path === '/api/voice' && (req.method === 'GET' || req.method === 'POST')) {
+      if (req.method === 'POST') loadVoice();
+      return json(res, 200, voiceStatus());
+    }
+    if (req.method === 'POST' && path === '/api/speak') {
+      const body = await readBody(req) as { text?: unknown; voice?: unknown; speed?: unknown };
+      const text = typeof body.text === 'string' ? body.text.trim() : '';
+      if (!text || text.length > 600) return json(res, 400, { error: 'text must be 1-600 characters' });
+      if (voiceStatus().state !== 'ready') return json(res, 503, { error: 'voice model not ready' });
+      if (typeof body.voice !== 'string' || !isVoice(body.voice)) return json(res, 400, { error: 'unknown voice' });
+      const speed = typeof body.speed === 'number' ? Math.min(1.5, Math.max(0.6, body.speed)) : 1;
+      const speech = await synthesize(text, body.voice, speed);
+      res.statusCode = 200;
+      res.setHeader('Content-Type', 'audio/wav');
+      res.setHeader('X-Audio-Seconds', speech.seconds.toFixed(3));
+      res.setHeader('X-Synth-Ms', speech.synthMs.toFixed(0));
+      res.end(speech.wav);
+      return;
     }
     if (req.method === 'POST' && path === '/api/debrief') {
       const body = await readBody(req) as { characterId?: unknown; nature?: unknown };
