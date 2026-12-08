@@ -19,6 +19,7 @@
     "check": "npm run lint && npm run format:check && npm run typecheck && npm test",
     "voices": "node scripts/precompute-voices.mjs",
     "voice:bench": "node scripts/voice-bench.mjs",
+    "adverts": "node scripts/make-adverts.mjs",
     "prepare": "husky"
   },
   "lint-staged": {

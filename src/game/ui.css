@@ -116,15 +116,28 @@
 }
 #cards {
   padding: 10px;
+  display: grid;
+  grid-template-rows: auto 1fr;
+  gap: 8px;
+  min-height: 0;
+}
+#cards .body {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+#cards .list {
+  flex: 1;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: 6px;
+  min-height: 0;
 }
-#cards .label {
+#cards .list .label {
   padding: 2px 2px 4px;
 }
-#cards .label:not(:first-child) {
+#cards .list .label:not(:first-child) {
   margin-top: 8px;
 }
 #cards button.card {
@@ -154,6 +167,12 @@
 
 #talk {
   padding: 12px 14px;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  gap: 10px;
+  min-height: 0;
+}
+#talk .body {
   display: grid;
   grid-template-rows: 1fr auto;
   gap: 10px;
@@ -435,9 +454,6 @@
 }
 
 /* ---------- notes pinned from the subject's answers ---------- */
-#talk {
-  grid-template-rows: 1fr auto auto;
-}
 #transcript button.pin {
   padding: 1px 6px;
   font-size: 9px;
@@ -540,4 +556,48 @@
 }
 #modal p.key {
   margin: 0 0 12px;
+}
+
+/* ---------- panels that fold down to their title bars ---------- */
+#hud .bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+#hud .bar .brief {
+  display: none;
+  flex: 1;
+  min-width: 0;
+  font-size: 11px;
+  color: var(--amber);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#hud .panel.min .bar .brief {
+  display: block;
+}
+#hud button.min {
+  padding: 0 7px;
+  font-size: 14px;
+  line-height: 18px;
+  letter-spacing: 0;
+  color: var(--dim);
+}
+#hud .panel.min > .body {
+  display: none;
+}
+#dossier.min {
+  padding: 8px 12px;
+}
+/* a folded panel takes only its own height, at the foot of the window */
+#console > .panel.min {
+  align-self: end;
+  grid-template-rows: auto;
+  padding-top: 8px;
+  padding-bottom: 8px;
+}
+#console > #talk.min {
+  grid-template-rows: auto auto;
 }

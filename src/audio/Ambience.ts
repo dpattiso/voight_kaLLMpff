@@ -1,5 +1,5 @@
 import type { Biometrics } from '../sim/SubjectSim';
-import { ADVERT_LINES, ADVERT_VOICE } from './adverts';
+import { ADVERTS, type Muffle } from './adverts';
 
 const STORAGE_KEY = 'vk-sound';
 
@@ -17,7 +17,7 @@ export function advertTimes(
 ): Array<[number, number]> {
   const times: Array<[number, number]> = [];
   const lead = 0.3; // the picture changes, then the voice
-  const room = 3.9; // a line takes a little under this long to say
+  const room = 3.6; // a line takes a little under this long to say
   if (untilNext >= room + lead && seconds >= room + lead) times.push([lead, showing % adverts]);
   for (let at = untilNext + lead, i = showing + 1; at <= seconds - room; at += each, i++) times.push([at, i % adverts]);
   return times;
@@ -37,7 +37,7 @@ export class Ambience {
   private lastHeartPhase = 0;
   /** Seconds until the machine next makes a noise of its own. */
   private nextWhirr = 4 + 6 * Math.random();
-  /** What the advertising barge announces, one recording for each advert on its screen. Empty until made. */
+  /** What the advertising barge announces, one recording for each advert on its screen. Empty until loaded. */
   private adverts: AudioBuffer[] = [];
   private advertsAsked = false;
 
@@ -55,6 +55,7 @@ export class Ambience {
   /** Call from a user gesture. Builds the sound graph on first use. */
   start(): void {
     if (!this.ctx) this.build();
+    void this.loadAdverts();
     void this.ctx!.resume();
     this.applyEnabled();
   }
@@ -364,9 +365,9 @@ export class Ambience {
   }
 
   /**
-   * Have the neural voice record the barge's announcements. They are the one
-   * sound here that is not synthesised in the browser, so until the voice
-   * model is ready (or if it never is) the barge plays its jingle alone.
+   * Fetch the barge's announcements. They are recordings that ship with the
+   * game, the one sound here that is not synthesised in the browser. Until
+   * they have arrived (or if they cannot be had) the barge plays its jingle alone.
    */
   async loadAdverts(): Promise<void> {
     if (this.advertsAsked || this.adverts.length || !this.ctx) return;
@@ -374,28 +375,83 @@ export class Ambience {
     const ctx = this.ctx;
     try {
       this.adverts = await Promise.all(
-        ADVERT_LINES.map(async (text) => {
-          const res = await fetch('/api/speak', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ text, voice: ADVERT_VOICE.kokoro, speed: ADVERT_VOICE.rate }),
-          });
-          if (!res.ok) throw new Error(`speech request failed (${res.status})`);
+        ADVERTS.map(async (advert) => {
+          const res = await fetch(`${import.meta.env.BASE_URL}adverts/${advert.file}`);
+          if (!res.ok) throw new Error(`advert not found (${res.status})`);
           return ctx.decodeAudioData(await res.arrayBuffer());
         }),
       );
     } catch {
-      // the voice is not ready, or not there at all: ask again another time
       this.adverts = [];
+      this.advertsAsked = false; // ask again another time
     }
-    this.advertsAsked = false;
+  }
+
+  /**
+   * Play one announcement as it sounds from in here: through a wall, each in
+   * its own way, and not far off unintelligible.
+   */
+  private muffled(buffer: AudioBuffer, m: Muffle, out: AudioNode, at: number): void {
+    const ctx = this.ctx!;
+    const line = ctx.createBufferSource();
+    line.buffer = buffer;
+    line.playbackRate.value = m.rate;
+    const length = buffer.duration / m.rate;
+    if (m.wow) {
+      // the speed wanders, slowly and a little, like a tape that has been played too often
+      const wander = ctx.createOscillator();
+      wander.frequency.value = 0.9;
+      const depth = ctx.createGain();
+      depth.gain.value = m.wow * 100; // cents
+      wander.connect(depth).connect(line.detune);
+      wander.start(at);
+      wander.stop(at + length + 0.1);
+    }
+    let node: AudioNode = line;
+    const through = (filter: BiquadFilterNode) => {
+      node.connect(filter);
+      node = filter;
+    };
+    if (m.band) {
+      const band = ctx.createBiquadFilter();
+      band.type = 'bandpass';
+      band.frequency.value = m.band[0];
+      band.Q.value = m.band[1];
+      through(band);
+    }
+    // a wall takes the top off steeply: two filters, one after the other
+    for (let i = 0; i < 2; i++) {
+      const wall = ctx.createBiquadFilter();
+      wall.type = 'lowpass';
+      wall.frequency.value = m.lowpass;
+      wall.Q.value = 0.6;
+      through(wall);
+    }
+    if (m.boom) {
+      const boom = ctx.createBiquadFilter();
+      boom.type = 'peaking';
+      boom.frequency.value = m.boom[0];
+      boom.Q.value = 1.2;
+      boom.gain.value = m.boom[1];
+      through(boom);
+    }
+    const level = ctx.createGain();
+    level.gain.value = m.gain;
+    node.connect(level);
+    level.connect(out);
+    const echo = ctx.createDelay(1);
+    echo.delayTime.value = m.echo[0];
+    const echoLevel = ctx.createGain();
+    echoLevel.gain.value = m.echo[1];
+    level.connect(echo).connect(echoLevel).connect(out);
+    line.start(at);
   }
 
   /**
    * The advertising barge going by: the drone of its lift, and over it the
-   * jingle it plays to the street and a voice naming what is on its screen,
-   * thin and echoing as if from a tannoy a long way off. Tune, voice and
-   * brands are this game's own.
+   * jingle it plays to the street, thin and echoing as if from a tannoy a long
+   * way off, and a voice naming what is on its screen, which comes through the
+   * wall as little more than a murmur. Tune, voices and brands are this game's own.
    * from: -1 it comes from the left, 1 from the right.
    * showing, untilNext, each: which advert is on the screen now, how many
    * seconds until the next, and how long each is held.
@@ -425,20 +481,16 @@ export class Ambience {
     horn.connect(loudness).connect(pan).connect(this.master);
     horn.connect(echo).connect(echoLevel).connect(loudness);
     // the announcer: each advert is named as it comes up on the screen
-    const spoken = this.adverts.length === ADVERT_LINES.length;
+    const spoken = this.adverts.length === ADVERTS.length;
     if (spoken) {
-      const mouth = ctx.createBiquadFilter();
-      mouth.type = 'highpass';
-      mouth.frequency.value = 500;
-      const level = ctx.createGain();
-      level.gain.value = 2.2;
-      mouth.connect(level).connect(horn);
-      for (const [at, advert] of advertTimes(seconds, showing, untilNext, each, this.adverts.length)) {
-        const line = ctx.createBufferSource();
-        line.buffer = this.adverts[advert];
-        line.connect(mouth);
-        line.start(t + at);
-      }
+      // the voice swells and dies away with the barge, on its own path: it has its own wall to come through
+      const voice = ctx.createGain();
+      voice.gain.setValueAtTime(0.0001, t);
+      voice.gain.exponentialRampToValueAtTime(0.3, t + seconds * 0.45);
+      voice.gain.exponentialRampToValueAtTime(0.0001, t + seconds);
+      voice.connect(pan);
+      for (const [at, advert] of advertTimes(seconds, showing, untilNext, each, this.adverts.length))
+        this.muffled(this.adverts[advert], ADVERTS[advert].muffle, voice, t + at);
     }
     // a rising five-note phrase and its answer, over and over (kept under the voice when there is one)
     const tune = spoken ? 0.45 : 1;

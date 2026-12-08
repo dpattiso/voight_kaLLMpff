@@ -6,11 +6,13 @@ import type { RoundState, Verdict } from './Interview';
 import { cueLabel, CUES } from './cues';
 import { shorten, type InterviewReview, type Sign } from './debrief';
 import { MANUAL, MANUAL_INTRO } from './manual';
+import { loadMinimised, saveMinimised, toggleMinimised, type PanelId } from './panels';
 import { REPLAY } from './Tape';
 import { rankFor, type Career, type Outcome } from './scoring';
 import { MAX_QUESTION_LENGTH } from './types';
 import { Dictation } from '../voice/Dictation';
 import type { VoiceMode } from '../voice/Voice';
+import type { MusicLevel } from '../audio/Music';
 import type { EyeQuality } from '../eye/EyeRenderer';
 
 export interface HudActions {
@@ -19,6 +21,7 @@ export interface HudActions {
   askFree(text: string, spoken?: boolean): void;
   setVoiceMode(mode: VoiceMode): void;
   setSound(on: boolean): void;
+  setMusic(level: MusicLevel): void;
   setEyeQuality(quality: EyeQuality): void;
   setView(view: View): void;
   /** Run the last response back in the scope, slowly (or stop doing so). */
@@ -27,6 +30,8 @@ export interface HudActions {
   activateAudio(): void;
   newSubject(difficulty: number): void;
   verdict(call: Nature): void;
+  /** A panel was folded down or opened: the part of the window left clear has changed. */
+  layoutChanged(): void;
 }
 
 /** What the examiner is looking at: the whole room, the machine's screen close up, or the eye itself through the lens. */
@@ -65,7 +70,10 @@ export class Hud {
     title: 'Hard questions one after another wear a subject down. A plain question lets them settle.',
   });
   private readonly careerLine = el('span', { className: 'count' });
-  private readonly cards = el('div', { id: 'cards', className: 'panel' });
+  private readonly cards = el('div', { className: 'list' });
+  // Panels folded down to their title bars, and what the dossier's bar says while it is folded.
+  private readonly minimised = loadMinimised();
+  private readonly brief = el('span', { className: 'brief' });
   private readonly transcript = el('div', { id: 'transcript' });
   private readonly input = el('input', {
     type: 'text',
@@ -111,6 +119,16 @@ export class Hud {
     el('option', { value: 'monitor' }, 'View: monitor'),
     el('option', { value: 'scope' }, 'View: scope'),
   );
+  private readonly musicSelect = el(
+    'select',
+    {
+      ariaLabel: 'Music',
+      title: 'An optional score for synthesiser, played here as you work. Off unless you ask for it.',
+    },
+    el('option', { value: 'off' }, 'Music: off'),
+    el('option', { value: 'soft' }, 'Music: soft'),
+    el('option', { value: 'on' }, 'Music: on'),
+  );
   private readonly replayButton = el(
     'button',
     { type: 'button', title: 'Run the last response back in the scope at a quarter speed (F4).' },
@@ -138,10 +156,10 @@ export class Hud {
     manual.addEventListener('click', () => this.showManual());
     this.nextButton.addEventListener('click', () => this.actions.newSubject(this.difficulty));
 
-    const dossier = el(
-      'section',
-      { id: 'dossier', className: 'panel' },
-      el('div', { className: 'label' }, 'Subject'),
+    const dossier = this.panel(
+      'dossier',
+      'Subject',
+      this.brief,
       this.name,
       this.meta,
       this.blurb,
@@ -152,9 +170,11 @@ export class Hud {
       el('div', { className: 'row spaced' }, this.careerLine, this.nextButton),
       el('div', { className: 'row spaced' }, this.voiceSelect, this.soundSelect),
       el('div', { className: 'row spaced' }, this.eyeSelect, this.viewSelect),
+      el('div', { className: 'row spaced' }, this.musicSelect),
       el('div', { className: 'row spaced' }, el('span', { className: 'count' }, 'Last response'), this.replayButton),
       el('div', { className: 'row spaced' }, this.voiceStatus),
     );
+    const cards = this.panel('cards', 'Questions', undefined, this.cards);
     this.eyeSelect.addEventListener('change', () => this.actions.setEyeQuality(this.eyeSelect.value as EyeQuality));
     this.replayButton.addEventListener('click', () => {
       this.actions.replay();
@@ -163,6 +183,11 @@ export class Hud {
     this.viewSelect.addEventListener('change', () => {
       this.actions.setView(this.viewSelect.value as View);
       this.viewSelect.blur(); // so the keys go back to the game
+    });
+    this.musicSelect.addEventListener('change', () => {
+      this.actions.activateAudio();
+      this.actions.setMusic(this.musicSelect.value as MusicLevel);
+      this.musicSelect.blur();
     });
     this.soundSelect.addEventListener('change', () => {
       this.actions.activateAudio();
@@ -183,12 +208,14 @@ export class Hud {
       this.input.value = '';
       this.actions.askFree(text);
     });
-    const talk = el('section', { id: 'talk', className: 'panel' }, this.transcript, this.notesBox, form);
+    // (the line for asking stays when the transcript is folded away, so the interview can go on)
+    const talk = this.panel('talk', 'Interview', undefined, this.transcript, this.notesBox);
+    talk.append(form);
     this.root = el(
       'div',
       { id: 'hud' },
       dossier,
-      el('div', { id: 'console' }, this.cards, talk),
+      el('div', { id: 'console' }, cards, talk),
       this.replayBanner,
       this.modal,
     );
@@ -196,6 +223,36 @@ export class Hud {
     window.addEventListener('keydown', (e) => {
       if (e.key === 'Escape' && this.modal.dataset.dismissable === 'true') this.closeModal();
     });
+  }
+
+  /**
+   * A windowed section: a title bar with a button that folds the rest away,
+   * and the rest. brief: something for the bar to say while it is folded.
+   */
+  private panel(id: PanelId, title: string, brief: HTMLElement | undefined, ...body: Node[]): HTMLElement {
+    const button = el('button', { type: 'button', className: 'min' });
+    const section = el(
+      'section',
+      { id, className: 'panel' },
+      el('div', { className: 'bar' }, el('span', { className: 'label' }, title), brief ?? el('span'), button),
+      el('div', { className: 'body' }, ...body),
+    );
+    const apply = () => {
+      const folded = this.minimised.has(id);
+      section.classList.toggle('min', folded);
+      button.textContent = folded ? '+' : '–';
+      button.title = folded ? `Show ${title.toLowerCase()}` : `Minimise ${title.toLowerCase()}`;
+      button.setAttribute('aria-expanded', String(!folded));
+    };
+    button.addEventListener('click', () => {
+      toggleMinimised(this.minimised, id);
+      saveMinimised(this.minimised);
+      apply();
+      button.blur(); // so the keys go back to the game
+      this.actions.layoutChanged();
+    });
+    apply();
+    return section;
   }
 
   // ---------- interview panels ----------
@@ -211,6 +268,7 @@ export class Hud {
     this.count.classList.toggle('warn', left <= 3);
     this.composure.textContent = round.walkedOut ? 'Subject: walked out' : `Subject: ${round.composure}`;
     this.composure.classList.toggle('warn', round.walkedOut || round.composure === 'on edge');
+    this.brief.textContent = `${c.name} · ${round.count}/${round.budget}${round.walkedOut ? ' · walked out' : round.composure === 'settled' ? '' : ` · ${round.composure}`}`;
     if (fresh) {
       this.transcript.replaceChildren();
       this.answerLine = undefined;
@@ -406,6 +464,10 @@ export class Hud {
     this.soundSelect.value = on ? 'on' : 'off';
   }
 
+  setMusic(level: MusicLevel): void {
+    this.musicSelect.value = level;
+  }
+
   setEye(quality: EyeQuality): void {
     this.eyeSelect.value = quality;
   }
@@ -422,11 +484,14 @@ export class Hud {
       const box = this.root.querySelector(id)?.getBoundingClientRect();
       return box && box.width > 0 && box.height > 0 ? box : undefined;
     };
+    // a panel folded down to its title bar is out of the way: the dossier's bar sits
+    // in the corner, and the lower panels take only as much height as they are showing
+    const tops = ['#cards', '#talk'].map((id) => shown(id)?.top ?? window.innerHeight);
     return {
-      left: shown('#dossier')?.right ?? 0,
+      left: this.minimised.has('dossier') ? 0 : (shown('#dossier')?.right ?? 0),
       top: 0,
       right: window.innerWidth,
-      bottom: shown('#console')?.top ?? window.innerHeight,
+      bottom: Math.min(...tops),
     };
   }
 

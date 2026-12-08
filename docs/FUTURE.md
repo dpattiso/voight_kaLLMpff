@@ -45,9 +45,9 @@ Nothing here is scheduled.
 - Traffic, further (craft now fly spline paths in three dimensions outside
   the window: near lanes, the middle air, far lanes, a rare slow hauler with
   searchlights, and a rarer advertising barge with a lit screen, a jingle
-  and an announcer who names each advert as it comes up): more adverts, and
-  moving ones; the announcer in the browser voice when the neural one is not
-  in use; craft that bank into their turns.
+  and an announcer, recorded ahead and heard as if through a wall, who names
+  each advert as it comes up, one of them in Mandarin): more adverts, and
+  moving ones; more languages; craft that bank into their turns.
 
 - Hand-modelled machine (Blender, GLB) to replace the code-built geometry.
 - Make the sensor arm and lens a visible feature rather than tucked behind
@@ -99,6 +99,12 @@ Nothing here is scheduled.
 - Precompute fixed responses too, if any are ever added (the examiner's
   prepared questions already are: `npm run voices`).
 - A volume control, and separate levels for voice and room sound.
+- Music, further (there is now an optional suite of four movements for
+  synthesiser, written out bar by bar as it plays): have it step back under
+  speech and come forward in the silences; let the interview colour it
+  (darker as a subject comes to the edge, the warm movement after a correct
+  verdict); a fifth movement for the verdict screen; a proper volume control
+  in place of off, soft and on.
 
 - Voice treatment: a little room reverb on the subject, intercom filtering
   on the examiner.
@@ -129,3 +135,7 @@ Nothing here is scheduled.
 - The debrief, further: judge the spoken answers too (was the memory thin,
   did the retelling match), not only what the machine read.
 - Career reset button.
+- Interface, further (panels now fold down to their title bars, and the
+  developer console is on a key): one key to fold everything away at once;
+  panels that can be dragged; a folded interview panel that still shows the
+  line being spoken.

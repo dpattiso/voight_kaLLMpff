@@ -75,6 +75,13 @@ export const MANUAL: ManualSection[] = [
     ],
   },
   {
+    title: 'Your desk',
+    points: [
+      'Each panel has a button in its title bar that folds it down to that bar, out of the way of the room, and brings it back. Folded, the file still shows who is in the chair and how they are bearing up, and you can still ask from the interview panel.',
+      'F2 the scope, F3 the monitor close up, F4 replay, Esc back to the room.',
+    ],
+  },
+  {
     title: 'Difficulty',
     points: [
       'Low: crude replicants, and the machine reads out latency and response deltas for you.',

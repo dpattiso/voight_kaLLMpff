@@ -43,6 +43,7 @@ import { Hud, type View } from './game/ui';
 import { applyResult, loadCareer, saveCareer } from './game/scoring';
 import { Voice } from './voice/Voice';
 import { Ambience } from './audio/Ambience';
+import { Music } from './audio/Music';
 import { Telemetry } from './telemetry';
 import { ThermalGuard } from './thermal';
 import { Tape } from './game/Tape';
@@ -212,11 +213,22 @@ window.addEventListener('resize', resize);
 resize();
 
 // ---------- debug controls ----------
-// The debug panel shows the hidden model, so it only appears with ?debug in the address.
+// The developer console shows the hidden model, so it is kept out of sight: the
+// backquote key (top left of the keyboard) brings it up and puts it away again.
+// With ?debug in the address it is there from the start.
 const DEBUG = new URLSearchParams(window.location.search).has('debug');
 const gui = new GUI({ title: 'VK debug' });
 gui.close();
+let consoleShown = DEBUG;
 if (!DEBUG) gui.hide();
+function toggleConsole(): void {
+  consoleShown = !consoleShown;
+  if (consoleShown) gui.show().open();
+  else gui.hide();
+}
+/** Someone is typing or working a control: keys are theirs, not shortcuts. */
+const typing = (e: KeyboardEvent) =>
+  e.target instanceof HTMLElement && !!e.target.closest('input, button, select, textarea');
 const EYE_ONLY = DEBUG && new URLSearchParams(window.location.search).has('eye');
 const ui = {
   iris: 'hazel',
@@ -362,11 +374,12 @@ fAtmo
 fAtmo.close();
 
 window.addEventListener('keydown', (e) => {
-  if (
-    DEBUG &&
-    e.code === 'Space' &&
-    !(e.target instanceof HTMLElement && e.target.closest('input, button, select, textarea'))
-  ) {
+  // (the console key works from anywhere except a box someone is writing in)
+  const writing = e.target instanceof HTMLElement && !!e.target.closest('input, textarea');
+  if (e.code === 'Backquote' && !writing && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    e.preventDefault();
+    toggleConsole();
+  } else if (consoleShown && e.code === 'Space' && !typing(e)) {
     e.preventDefault();
     stimulate(ui.intensity);
   }
@@ -378,6 +391,8 @@ seatSubject(rollProfile());
 let career = loadCareer();
 const voice = new Voice();
 const ambience = new Ambience();
+// (the score: optional, and off until asked for)
+const music = new Music();
 const hud = new Hud({
   askPreset: (id) => void interview.askPreset(id),
   askFree: (text, spoken) => void interview.ask(text, undefined, spoken),
@@ -385,8 +400,13 @@ const hud = new Hud({
   activateAudio: () => {
     voice.activate();
     ambience.start();
+    music.start();
   },
   setSound: (on) => ambience.setEnabled(on),
+  setMusic: (level) => {
+    music.setLevel(level);
+    telemetry.event('music', { level });
+  },
   setEyeQuality: (quality) => {
     eye.setQuality(quality);
     saveEyeQuality(quality);
@@ -396,6 +416,8 @@ const hud = new Hud({
   replay: () => toggleReplay(),
   newSubject: (difficulty) => startRound(difficulty),
   verdict: (call) => void interview.callVerdict(call),
+  // a close-up is fitted to the part of the window the panels leave clear
+  layoutChanged: () => resize(),
 });
 const interview = new Interview(
   {
@@ -438,13 +460,10 @@ const interview = new Interview(
   },
   voice,
 );
-voice.onStatus = (status) => {
-  hud.setVoice(voice.mode, status, voice.fallback);
-  // once the neural voice can speak, have it record what the advertising barge announces
-  if (voice.mode === 'neural' && !voice.fallback) void ambience.loadAdverts();
-};
+voice.onStatus = (status) => hud.setVoice(voice.mode, status, voice.fallback);
 hud.setVoice(voice.mode, '');
 hud.setSound(ambience.enabled);
+hud.setMusic(music.level);
 hud.setEye(eye.quality);
 hud.setView(view);
 clearArea = () => hud.clearArea;
@@ -772,5 +791,6 @@ Object.assign(window, {
     ambience,
     ashtray,
     dust,
+    music,
   },
 });

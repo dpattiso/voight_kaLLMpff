@@ -33,6 +33,12 @@ best on mains power) into `voice-cache/`. After that the examiner's prepared
 questions play instantly and cost nothing during play. Without it, each is
 saved the first time it is asked.
 
+What the advertising barge announces is not spoken during play at all: the
+three lines were recorded once and ship in `public/adverts` (one of them is in
+Mandarin). The game plays each through its own "wall", muffled to the edge of
+being made out. `npm run adverts` records them again, and
+`src/audio/adverts.ts` holds what each wall does.
+
 ### Credentials
 
 The subject is played through the Claude API. Either sign in once with the
@@ -100,8 +106,21 @@ iris strand by strand, and lights the lids and skin as surfaces with pores
 and folds; _classic_ is the original painted eye. What the subject does, and what the instruments read, is
 identical in both.
 
-Add `?debug` to the address for the developer panel, which exposes the hidden
-model and the scene controls.
+Each panel (the subject's file, the questions, the interview) has a **–**
+button in its title bar that folds it down out of the way of the scene; **+**
+brings it back, and the game remembers how you left them. The line for asking
+a question stays when the transcript is folded.
+
+**Music** is optional and off unless you turn it on (_soft_ or _on_, in the
+subject's file). It is a suite of four slow movements for synthesiser,
+written for the game and worked out afresh each time it is played: held
+chords on a detuned brass pad, a lead that bends into its notes, bells with
+long echoes, a pedal bass and a very large hall.
+
+The developer console is always there but kept out of sight: press the
+backquote key (`` ` ``, top left of the keyboard) to show or hide it. It
+exposes the hidden model and the scene controls. Adding `?debug` to the
+address starts with it showing.
 
 ## How it works
 

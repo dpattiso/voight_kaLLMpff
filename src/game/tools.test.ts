@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { advertTimes } from '../audio/Ambience';
-import { ADVERT_LINES } from '../audio/adverts';
+import { existsSync, readFileSync } from 'node:fs';
+import { ADVERTS } from '../audio/adverts';
 import type { EyeFrame } from '../eye/EyeRenderer';
 import type { StimulusRecord } from '../sim/SubjectSim';
 import { seededRng } from '../sim/rng';
@@ -8,6 +9,7 @@ import { TEMPERAMENTS, questionBudget } from '../sim/model';
 import { normalizeCue, cueLabel, CUES, takeSegments } from './cues';
 import { reviewInterview, type AskedQuestion } from './debrief';
 import { MANNERS, pickManner } from './manner';
+import { PANELS, loadMinimised, saveMinimised, toggleMinimised } from './panels';
 import { Patience } from './patience';
 import { scoreVerdict, WALKOUT_PENALTY } from './scoring';
 import { REPLAY, Tape, blend } from './Tape';
@@ -315,7 +317,7 @@ describe("the advertising barge's announcer", () => {
     expect(times.map(([, advert]) => advert)).toEqual([2, 0, 1, 2]);
     expect(times[0][0]).toBeCloseTo(2.3);
     expect(times[1][0] - times[0][0]).toBeCloseTo(4.5);
-    expect(times[times.length - 1][0]).toBeLessThanOrEqual(20 - 3.9);
+    expect(times[times.length - 1][0]).toBeLessThanOrEqual(20 - 3.6);
   });
 
   it('names the one already showing only if there is time to say it', () => {
@@ -324,9 +326,70 @@ describe("the advertising barge's announcer", () => {
     expect(advertTimes(2, 0, 4.2, 4.5, 3)).toEqual([]);
   });
 
-  it('has a line for every advert, short enough to say while it is on the screen', () => {
-    expect(ADVERT_LINES).toHaveLength(3);
-    for (const line of ADVERT_LINES) expect(line.split(/\s+/).length).toBeLessThanOrEqual(10);
-    expect(ADVERT_LINES.join(' ')).toMatch(/Somna.*Vera Lux.*Kestrel/);
+  it('has a recording for every advert, short enough to say while it is on the screen', () => {
+    expect(ADVERTS).toHaveLength(3);
+    for (const advert of ADVERTS) {
+      const file = `public/adverts/${advert.file}`;
+      expect(existsSync(file), file).toBe(true);
+      const wav = readFileSync(file);
+      expect(wav.toString('ascii', 0, 4)).toBe('RIFF');
+      const seconds = (wav.length - 44) / 2 / wav.readUInt32LE(24);
+      // (slowed down as it is played, it still has to fit the 4.5 s the advert is on the screen)
+      expect(seconds / advert.muffle.rate).toBeGreaterThan(1.5);
+      expect(seconds / advert.muffle.rate).toBeLessThan(3.6);
+    }
+    expect(ADVERTS.map((a) => a.says).join(' ')).toMatch(/Somna.*维拉光学.*Kestrel/);
+  });
+
+  it('muffles each one in its own way, well below where speech is clear', () => {
+    const walls = ADVERTS.map((a) => a.muffle);
+    // consonants live above 2 kHz: nothing up there gets through
+    for (const m of walls) expect(m.lowpass).toBeLessThanOrEqual(1500);
+    expect(new Set(walls.map((m) => m.lowpass)).size).toBe(3);
+    expect(new Set(walls.map((m) => m.echo[0])).size).toBe(3);
+    expect(walls.filter((m) => m.boom).length).toBe(1);
+    expect(walls.filter((m) => m.band).length).toBe(1);
+  });
+});
+
+describe('panels that fold away', () => {
+  const store = () => {
+    const kept = new Map<string, string>();
+    return {
+      getItem: (k: string) => kept.get(k) ?? null,
+      setItem: (k: string, v: string) => void kept.set(k, v),
+    };
+  };
+
+  it('start open, and stay as they were left', () => {
+    const storage = store();
+    const panels = loadMinimised(storage);
+    expect(panels.size).toBe(0);
+    expect(toggleMinimised(panels, 'cards')).toBe(true);
+    expect(toggleMinimised(panels, 'dossier')).toBe(true);
+    expect(toggleMinimised(panels, 'cards')).toBe(false);
+    saveMinimised(panels, storage);
+    expect([...loadMinimised(storage)]).toEqual(['dossier']);
+  });
+
+  it('ignore anything saved that makes no sense', () => {
+    for (const junk of ['not json', '{"dossier":true}', '["nonsense", 3, "talk"]', 'null']) {
+      const storage = store();
+      storage.setItem('vk-panels', junk);
+      const panels = loadMinimised(storage);
+      for (const id of panels) expect(PANELS).toContain(id);
+      expect(panels.size).toBeLessThanOrEqual(1);
+    }
+    // and manage without anywhere to save
+    const broken = {
+      getItem: () => {
+        throw new Error('no storage');
+      },
+      setItem: () => {
+        throw new Error('no storage');
+      },
+    };
+    expect(loadMinimised(broken).size).toBe(0);
+    expect(() => saveMinimised(new Set(['talk']), broken)).not.toThrow();
   });
 });
