@@ -15,7 +15,7 @@ export const HUMAN_NORM = { latency: 0.42, flush: 0.22 };
  * What a human of this temperament should read. The temperament is on the
  * dossier, so allowing for it is fair play: a sedated human is slow and flat.
  */
-function normFor(temperament: Temperament): { latency: number; flush: number } {
+export function normFor(temperament: Temperament): { latency: number; flush: number } {
   switch (temperament) {
     case 'sedated':
       return { latency: HUMAN_NORM.latency + 0.24, flush: HUMAN_NORM.flush * 0.5 };

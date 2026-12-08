@@ -433,3 +433,111 @@
   margin-top: 4px;
   padding-top: 6px;
 }
+
+/* ---------- notes pinned from the subject's answers ---------- */
+#talk {
+  grid-template-rows: 1fr auto auto;
+}
+#transcript button.pin {
+  padding: 1px 6px;
+  font-size: 9px;
+  opacity: 0.55;
+  vertical-align: 1px;
+}
+#transcript button.pin:hover,
+#transcript button.pin:focus-visible {
+  opacity: 1;
+}
+#notes {
+  max-height: 92px;
+  overflow-y: auto;
+  border-top: 1px solid var(--line);
+  padding-top: 6px;
+  display: grid;
+  gap: 4px;
+}
+#notes[hidden] {
+  display: none;
+}
+#notes .note {
+  display: grid;
+  grid-template-columns: 1fr auto auto auto;
+  gap: 6px;
+  align-items: center;
+  font-size: 12px;
+  color: var(--amber);
+}
+#notes .note button {
+  padding: 3px 7px;
+  font-size: 9px;
+}
+
+/* ---------- the replay banner ---------- */
+#replay {
+  position: absolute;
+  top: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 14px;
+  align-items: baseline;
+  padding: 8px 16px;
+  background: rgba(4, 12, 14, 0.82);
+  border: 1px solid var(--amber);
+  color: var(--amber);
+}
+#replay[hidden] {
+  display: none;
+}
+#replay strong {
+  font-size: 22px;
+  font-variant-numeric: tabular-nums;
+  color: #e9fffd;
+  min-width: 5.2em;
+  text-align: center;
+}
+#replay .tag {
+  font-size: 10px;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+}
+
+/* ---------- the interview reviewed, in the result ---------- */
+#modal table.review {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 6px 0 6px;
+  font-size: 12px;
+}
+#modal table.review th {
+  text-align: left;
+  font-size: 10px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--dim);
+  font-weight: 400;
+}
+#modal table.review th,
+#modal table.review td {
+  padding: 4px 8px 4px 0;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+}
+#modal table.review tr.baseline td {
+  opacity: 0.5;
+}
+#modal .h {
+  color: #7fe8d8;
+}
+#modal .r {
+  color: #ff8a78;
+}
+#modal ul.hindsight {
+  margin: 4px 0 14px;
+  padding-left: 18px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+#modal p.key {
+  margin: 0 0 12px;
+}

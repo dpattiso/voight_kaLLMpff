@@ -4,6 +4,7 @@ import { scoreVerdict, type ScoreResult } from './scoring';
 import { dealQuestions, type PresetQuestion } from './questions';
 import type { Debrief, Exchange, PublicCharacter } from './types';
 import { cueLabel, takeSegments, type Cue } from './cues';
+import { UNAWARE_CHANCE, pickManner, type Manner } from './manner';
 import { takeSentences } from '../voice/sentences';
 import { EXAMINER_VOICE, wait, type Clip, type VoiceEngine } from '../voice/types';
 
@@ -34,6 +35,9 @@ export interface Verdict {
   asked: number;
   budget: number;
   difficulty: number;
+  /** How they took being questioned, and (for a replicant) whether they knew what they were. */
+  manner: Manner;
+  unaware: boolean;
 }
 
 export interface RoundState {
@@ -61,6 +65,9 @@ export class Interview {
   private busy = false;
   private abort: AbortController | undefined;
   private lastCharacterId = '';
+  // Hidden from the examiner until the case is closed.
+  private manner: Manner = 'cooperative';
+  private unaware = false;
   private offlineNoticed = false;
 
   constructor(
@@ -93,6 +100,9 @@ export class Interview {
     this.profile = { ...generateSubject(difficulty, Math.random), temperament: character.temperament };
     this.history = [];
     this.offlineNoticed = false;
+    // how they take being questioned comes from temperament and chance, never from what they are
+    this.manner = pickManner(character.temperament, Math.random);
+    this.unaware = this.profile.nature === 'replicant' && Math.random() < UNAWARE_CHANCE;
     const smoker = Math.random() < character.smokeChance;
     this.round = {
       character,
@@ -153,6 +163,8 @@ export class Interview {
           history: this.history,
           question,
           smoker: round.smoker,
+          manner: this.manner,
+          unaware: this.unaware,
         };
         for await (const event of askSubject(request, abort.signal)) {
           if (event.type === 'delta') answer += event.text;
@@ -277,6 +289,8 @@ export class Interview {
       asked: round.count,
       budget: round.budget,
       difficulty: round.difficulty,
+      manner: this.manner,
+      unaware: this.unaware,
     });
   }
 

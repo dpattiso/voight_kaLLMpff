@@ -109,4 +109,14 @@ Nothing here is scheduled.
 - Roll the subject's nature on the server so it cannot be read from the
   browser's developer tools.
 - A case log: past subjects, verdicts and transcripts.
+- Replay, further: step frame by frame; replay any earlier question from the
+  case file, not only the last; mark the flicker on a strip beside the
+  counter.
+- Notes, further: have the machine compare a retelling with the pinned
+  original and show what changed; pin a claim from the dossier.
+- Pushing back, further: a subject who actually leaves if pressed too far
+  (ending the interview unresolved); a lawyer who arrives; manner that shifts
+  during the interview as the questions get harder.
+- The debrief, further: judge the spoken answers too (was the memory thin,
+  did the retelling match), not only what the machine read.
 - Career reset button.

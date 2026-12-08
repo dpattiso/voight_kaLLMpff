@@ -198,6 +198,11 @@ export class SubjectSim {
     this.motion.stare(seconds);
   }
 
+  /** Come toward the lens (or away), lifting by rise, and hold for a while. */
+  lean(toward: number, rise: number, seconds?: number): void {
+    this.motion.lean(toward, rise, seconds);
+  }
+
   update(dt: number): void {
     const m = this.model;
     const b = this.bio;

@@ -14,6 +14,7 @@ import {
 import { CHARACTERS, findCharacter, toPublic, type Character } from './characters';
 import { log, logClientEvents, startLogging } from './log';
 import { clockSpeed } from './clock';
+import { MANNERS, type Manner } from '../src/game/manner';
 import { buildSubjectPrompt, RATER_PROMPT } from './prompts';
 import { heuristicRating } from './rate';
 import { isVoice, loadVoice, precomputePrepared, synthesize, voiceStatus } from './tts';
@@ -137,7 +138,14 @@ async function streamAnswer(
         system: [
           {
             type: 'text',
-            text: buildSubjectPrompt(c, body.nature, body.sophistication, body.smoker === true),
+            text: buildSubjectPrompt(
+              c,
+              body.nature,
+              body.sophistication,
+              body.smoker === true,
+              body.manner,
+              body.unaware,
+            ),
             cache_control: { type: 'ephemeral' },
           },
         ],
@@ -235,7 +243,16 @@ function parseAsk(raw: unknown): { body: AskRequest; character: Character } | st
     history.push({ question: h.question.slice(0, MAX_QUESTION_LENGTH), answer: h.answer.slice(0, 2000) });
   }
   return {
-    body: { characterId: character.id, nature: r.nature, sophistication, history, question, smoker: r.smoker === true },
+    body: {
+      characterId: character.id,
+      nature: r.nature,
+      sophistication,
+      history,
+      question,
+      smoker: r.smoker === true,
+      manner: MANNERS.includes(r.manner as Manner) ? (r.manner as Manner) : 'cooperative',
+      unaware: r.nature === 'replicant' && r.unaware === true,
+    },
     character,
   };
 }

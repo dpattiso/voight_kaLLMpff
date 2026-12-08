@@ -38,7 +38,9 @@ export const MANUAL: ManualSection[] = [
     points: [
       'Replicant memories are implants: accurate, but thin. Ask for a ceiling, an exact phrase, a smell. Then ask again and listen for the same words.',
       'Empathy answers that land on the wrong detail (the cost, the mess, the schedule) are worth a second question.',
-      'Hostility, flirting and evasion prove nothing. Humans do all three.',
+      'Keep notes. Pin an answer (or select part of it first) and it stays under the transcript. Ask again has the subject retell it; Quote puts their words into your next question. A person retells a memory with the gist the same and the words different, and adds something. An implant comes back nearly word for word, with nothing new.',
+      'Hostility, flirting and evasion prove nothing. Humans do all three. So does asking for a lawyer, turning the question on you, going quiet, or starting to get up: how a subject takes being questioned is their manner, not their nature.',
+      'Not every replicant knows what it is. One that believes its own memories has nothing to hide and will not act guilty. Its eye and its thin memories still give it away.',
       'Watch the blinking. Everyone has their own rhythm, but a person blinks more, and less evenly, when pressed. Lids that keep perfect time through a hard question belong to something imitating a blink.',
     ],
   },
@@ -49,6 +51,7 @@ export const MANUAL: ManualSection[] = [
       'The flicker. A fraction of a second after a hard question lands, a person flinches: the lower lid jumps, or the brow flashes, and it is gone in a fifth of a second. They cannot stop it and do not know they did it.',
       'A flicker that arrives a second late and lingers was produced, not felt. No flicker at all, question after question, is worse.',
       'Strain. Keep a person under pressure and the outer part of the lower lid begins to tremble in short bursts, and the skin takes on a sheen of sweat. A crude replicant stays dry and still.',
+      'Replay (F4, or the Replay button) runs the last response back in the scope at a quarter speed, from just before the question landed. The counter shows the time since it landed: a felt flicker comes in the first half second. Esc or F4 ends it. The machine keeps only the response to the last question.',
       'You cannot watch the scope and the strip charts at once. Decide which you need before you ask.',
     ],
   },
@@ -66,6 +69,7 @@ export const MANUAL: ManualSection[] = [
     points: [
       'Call it when you are sure, or when the question budget runs out. Fewer questions score higher.',
       'A wrong call costs more than a right one earns. Retiring a human costs the most.',
+      'Read the case file afterwards. It goes through the interview question by question: what the pupil, the flush and the flicker did each time, which way each reading pointed, and where the clearest moment was.',
     ],
   },
   {

@@ -57,11 +57,20 @@ The in-game **Manual** button explains how to read the machine. In short:
 2. Provoke with prepared or free-text questions (typed or spoken).
 3. Read the response: how quickly the pupil dilates after the question lands,
    how strongly the subject flushes, whether the response fits the question.
-4. Listen to the answers. Implanted memories are accurate but thin.
+4. Listen to the answers. Implanted memories are accurate but thin. **Pin**
+   an answer to keep it under the transcript, then have the subject retell
+   it (_Ask again_) or put their own words back to them (_Quote_).
 5. Use the scope for what the screen is too coarse to show: the flicker of
-   expression a person cannot hold back, a trembling lid, sweat.
+   expression a person cannot hold back, a trembling lid, sweat. **Replay**
+   (or F4) runs the last response back there at a quarter speed.
 6. Call it: Human or Replicant. Fewer questions score higher; a wrong call
-   costs more than a right one earns.
+   costs more than a right one earns. The case file then goes through the
+   interview question by question and says what could have been caught.
+
+Subjects do not all sit still for it. Some turn the question on you, some
+ask for a lawyer, some go quiet or start to get up. That is their manner,
+drawn from temperament and chance, and it says nothing about what they are.
+Some replicants do not know they are replicants.
 
 Difficulty (1 to 10) sets how advanced the replicants are. The more advanced
 the model, the closer its responses sit to a human's. Higher levels also take

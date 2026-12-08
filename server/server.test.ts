@@ -103,6 +103,31 @@ describe('subject prompt', () => {
     expect(tiers[0]).toContain('crude');
     expect(tiers[2]).toContain('nearly perfect');
   });
+  it('gives each manner its own way of pushing back, whatever the subject is', () => {
+    const prompts = (['cooperative', 'combative', 'evasive', 'legalistic', 'frightened'] as const).map((manner) =>
+      buildSubjectPrompt(c, 'human', 0, false, manner),
+    );
+    expect(new Set(prompts).size).toBe(5);
+    expect(prompts[1]).toContain('turn the question on the examiner');
+    expect(prompts[2]).toContain('[silence]');
+    expect(prompts[3]).toContain('[stand]');
+    expect(prompts[4]).toContain('[lean back]');
+    // the same manner reads the same for a replicant: it is not a clue
+    const line = (p: string) => p.split('\n').find((l) => l.startsWith('How you take being questioned'));
+    expect(line(buildSubjectPrompt(c, 'replicant', 0.5, false, 'combative'))).toBe(line(prompts[1]));
+  });
+
+  it('lets a replicant not know what it is, with nothing to hide but the same gaps', () => {
+    const knows = buildSubjectPrompt(c, 'replicant', 0.2, false, 'cooperative', false);
+    const unaware = buildSubjectPrompt(c, 'replicant', 0.2, false, 'cooperative', true);
+    expect(knows).toContain('and you know it');
+    expect(unaware).toContain('you do not know it');
+    expect(unaware).not.toContain('What you are hiding');
+    expect(unaware).not.toContain(c.replicant.secret);
+    expect(unaware).toContain('Asked to repeat a memory, you repeat it almost word for word');
+    // a person is told how people retell things
+    expect(buildSubjectPrompt(c, 'human', 0)).toContain('the gist the same, the words different');
+  });
 });
 
 describe('debrief', () => {

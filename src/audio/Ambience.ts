@@ -393,6 +393,30 @@ export class Ambience {
     }
   }
 
+  /** The subject's chair, as they shift their weight in it or start to get up. */
+  creak(): void {
+    if (!this.ctx || !this.master || !this.enabled) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    // a short groan of wood under load: a low tone that slides, through a narrow filter
+    const tone = ctx.createOscillator();
+    tone.type = 'sawtooth';
+    tone.frequency.setValueAtTime(92, t);
+    tone.frequency.linearRampToValueAtTime(128, t + 0.16);
+    tone.frequency.linearRampToValueAtTime(84, t + 0.42);
+    const body = ctx.createBiquadFilter();
+    body.type = 'bandpass';
+    body.frequency.value = 420;
+    body.Q.value = 5;
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.0001, t);
+    env.gain.exponentialRampToValueAtTime(0.05, t + 0.05);
+    env.gain.exponentialRampToValueAtTime(0.0001, t + 0.45);
+    tone.connect(body).connect(env).connect(this.master);
+    tone.start(t);
+    tone.stop(t + 0.5);
+  }
+
   /** The relay click as a question lands. */
   questionCue(): void {
     this.blip(1800, 0.05, 0.05, 'square');

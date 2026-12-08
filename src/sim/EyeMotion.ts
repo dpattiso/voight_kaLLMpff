@@ -132,6 +132,10 @@ export class EyeMotion {
   private flurryIn = 0;
   private heavy = 0;
 
+  private leanZ = 0;
+  private leanY = 0;
+  private leanUntil = 0;
+
   constructor(private readonly rng: Rng = Math.random) {}
 
   blinkNow(): void {
@@ -147,6 +151,17 @@ export class EyeMotion {
     this.away = true;
     this.nextSaccade = this.t + hold;
     this.nextMicro = this.t + 0.4;
+  }
+
+  /**
+   * Come toward the lens or pull away from it, and hold there for a while
+   * before settling back. toward: how much closer (negative is further); rise:
+   * how far the head lifts.
+   */
+  lean(toward: number, rise: number, seconds = 3): void {
+    this.leanZ = toward;
+    this.leanY = rise;
+    this.leanUntil = this.t + seconds;
   }
 
   /** Fix on the examiner and hold it, unblinking. */
@@ -192,10 +207,12 @@ export class EyeMotion {
     }
     // breathing lifts the head on the inhale and brings it a touch closer
     const lift = 0.014 * (breath - 0.5);
+    // a deliberate lean, for as long as it is held
+    const leaning = this.t < this.leanUntil ? 1 : 0;
     const pose = this.pose;
     pose.headX = this.headX.step(dt, sx + this.postureX, 4.2, 0.78);
-    pose.headY = this.headY.step(dt, sy + this.postureY + lift, 4.6, 0.8);
-    pose.headScale = 1 + this.headZ.step(dt, sz + 0.005 * (breath - 0.5), 3.5, 0.85);
+    pose.headY = this.headY.step(dt, sy + this.postureY + lift + leaning * this.leanY, 4.6, 0.8);
+    pose.headScale = 1 + this.headZ.step(dt, sz + 0.005 * (breath - 0.5) + leaning * this.leanZ, 3.5, 0.85);
     pose.headRoll = this.headRoll.step(dt, sr + this.postureRoll, 3.6, 0.85);
     // remember where the head has been lately, for the eye's counter-rotation
     const k = 1 - Math.exp(-dt / 0.45);

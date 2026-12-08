@@ -43,6 +43,8 @@ import { Voice } from './voice/Voice';
 import { Ambience } from './audio/Ambience';
 import { Telemetry } from './telemetry';
 import { ThermalGuard } from './thermal';
+import { Tape } from './game/Tape';
+import { reviewInterview, type AskedQuestion } from './game/debrief';
 import type { PublicCharacter } from './game/types';
 
 const canvas = document.getElementById('scene') as HTMLCanvasElement;
@@ -249,6 +251,8 @@ function rollProfile(): SubjectProfile {
 
 /** Put a new subject in the chair: new response model, new eye, cleared instruments. */
 function seatSubject(profile: SubjectProfile, character?: PublicCharacter, smoker = false): void {
+  tape.clear();
+  asked = [];
   eye.setLook(character?.look ?? DEFAULT_LOOK);
   cigarette.light(smoker);
   sim.setModel(buildModel(profile, Math.random, character?.blink));
@@ -268,10 +272,18 @@ function seatSubject(profile: SubjectProfile, character?: PublicCharacter, smoke
   gui.controllersRecursive().forEach((c) => c.updateDisplay());
 }
 
+// What the lens saw over the last few seconds, for running a response back slowly,
+// and what was asked this interview with what the machine measured for each.
+const tape = new Tape();
+let asked: AskedQuestion[] = [];
+let lastQuestion = '';
+
 function stimulate(intensity: number): void {
   ambience.questionCue();
-  sim.stimulate(intensity);
+  const record = sim.stimulate(intensity);
   readouts.markStimulus();
+  tape.markQuestion(sim.time);
+  asked.push({ text: lastQuestion, intensity, record });
 }
 
 const script = new ScriptRunner(STANDARD_SCRIPT, (step) => stimulate(step.intensity));
@@ -367,6 +379,7 @@ const hud = new Hud({
     telemetry.event('eye-quality', { quality });
   },
   setView: (to) => setView(to),
+  replay: () => toggleReplay(),
   newSubject: (difficulty) => startRound(difficulty),
   verdict: (call) => void interview.callVerdict(call),
 });
@@ -377,7 +390,10 @@ const interview = new Interview(
     onAnswerStart: () => ambience.breath('in'),
     stimulate,
     onRound: (round) => hud.setRound(round),
-    onQuestion: (text) => hud.showQuestion(text),
+    onQuestion: (text) => {
+      lastQuestion = text;
+      hud.showQuestion(text);
+    },
     onAnswer: (text, done) => hud.showAnswer(text, done),
     onBusy: (busy) => hud.setBusy(busy),
     onNotice: (message) => hud.showNotice(message),
@@ -386,7 +402,8 @@ const interview = new Interview(
       saveCareer(career);
       hud.setCareer(career);
       ambience.verdictCue(verdict.score.correct);
-      hud.showResult(verdict, summarize(sim.records), career);
+      const review = reviewInterview(asked, sim.expression.log, verdict.truth.nature, verdict.truth.temperament);
+      hud.showResult(verdict, summarize(sim.records), career, review);
       telemetry.event('verdict', { correct: verdict.score.correct, asked: verdict.asked });
     },
   },
@@ -407,8 +424,32 @@ function setView(to: View): void {
   resize(); // the eye is drawn sharper for a close-up
   telemetry.event('view', { view: to });
 }
+// Run the last response back in the scope, slowly. The view goes back to where it was afterwards.
+let viewBeforeReplay: View | undefined;
+function toggleReplay(): void {
+  if (tape.playing) return endReplay();
+  if (!tape.replay()) {
+    hud.showNotice('Nothing to replay yet: ask a question and let the subject react.');
+    return;
+  }
+  viewBeforeReplay = view;
+  if (view !== 'scope') setView('scope');
+  scopeZoom = 1.2; // close, but with the lids in frame: that is where a flicker shows
+  telemetry.event('replay', {});
+}
+function endReplay(): void {
+  tape.stop();
+  hud.setReplay(undefined);
+  if (viewBeforeReplay && viewBeforeReplay !== view) setView(viewBeforeReplay);
+  viewBeforeReplay = undefined;
+}
 window.addEventListener('keydown', (e) => {
-  if (e.key === 'F2' || e.key === 'F3') {
+  if (e.key === 'F4') {
+    e.preventDefault();
+    toggleReplay();
+  } else if (e.key === 'Escape' && tape.playing) {
+    endReplay();
+  } else if (e.key === 'F2' || e.key === 'F3') {
     e.preventDefault();
     const wanted: View = e.key === 'F2' ? 'scope' : 'monitor';
     setView(view === wanted ? 'room' : wanted);
@@ -459,6 +500,23 @@ async function perform(cue: Cue, signal: AbortSignal): Promise<void> {
     case 'stare':
       sim.stare(3.5);
       return wait(300, signal);
+    case 'silence':
+      // says nothing, and lets it sit
+      sim.stare(3.2);
+      return wait(2600, signal);
+    case 'lean in':
+      sim.lean(0.07, -0.01, 3.5);
+      return wait(500, signal);
+    case 'lean back':
+      sim.lean(-0.06, 0.015, 3.5);
+      ambience.creak();
+      return wait(500, signal);
+    case 'stand':
+      // half out of the chair, and then, with nowhere to go, back into it
+      sim.lean(-0.1, 0.12, 2.4);
+      sim.glance('away', 1.6);
+      ambience.creak();
+      return wait(2200, signal);
     case 'drag':
       // the pull, a held moment, then the words come out with the smoke
       cigarette.drag();
@@ -567,7 +625,13 @@ function frame(): void {
 
   cigarette.update(dt);
   puff.update(dt);
-  eye.update({ time: t, bio, lights: lights.state, ember: cigarette.ember, smoke: cigarette.smoke });
+  // The eye shows the present moment, unless a response is being run back.
+  const live = { time: t, bio, lights: lights.state, ember: cigarette.ember, smoke: cigarette.smoke };
+  tape.record(sim.time, live);
+  const replayed = tape.playing ? tape.step(dt) : undefined;
+  if (replayed) hud.setReplay(tape.sinceQuestion);
+  else if (viewBeforeReplay !== undefined || hud.replaying) endReplay();
+  eye.update(replayed ?? live);
 
   // The eye camera: exposure catches up with a change in light over about a second,
   // so a flyer's beam flares the picture and its passing leaves it briefly dark;

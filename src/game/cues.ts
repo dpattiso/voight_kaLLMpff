@@ -1,15 +1,54 @@
 import { takeSentences } from '../voice/sentences';
 
 /** Things the subject does between phrases. Performed by the game, never spoken. */
-export type Cue = 'pause' | 'breath' | 'sigh' | 'swallow' | 'look away' | 'look down' | 'stare' | 'drag';
+export type Cue =
+  | 'pause'
+  | 'breath'
+  | 'sigh'
+  | 'swallow'
+  | 'look away'
+  | 'look down'
+  | 'stare'
+  | 'drag'
+  // pushing back: saying nothing at all, coming forward to make a point, pulling away, starting to get up
+  | 'silence'
+  | 'lean in'
+  | 'lean back'
+  | 'stand';
 
-export const CUES: Cue[] = ['pause', 'breath', 'sigh', 'swallow', 'look away', 'look down', 'stare', 'drag'];
+export const CUES: Cue[] = [
+  'pause',
+  'breath',
+  'sigh',
+  'swallow',
+  'look away',
+  'look down',
+  'stare',
+  'drag',
+  'silence',
+  'lean in',
+  'lean back',
+  'stand',
+];
 
 /** Other ways the model tends to write the same thing. */
 const ALIASES: Record<string, Cue> = {
   pauses: 'pause',
   beat: 'pause',
-  silence: 'pause',
+  'says nothing': 'silence',
+  'stays silent': 'silence',
+  'no answer': 'silence',
+  'leans in': 'lean in',
+  'leans forward': 'lean in',
+  'lean forward': 'lean in',
+  'leans back': 'lean back',
+  'sits back': 'lean back',
+  'sit back': 'lean back',
+  stands: 'stand',
+  'stands up': 'stand',
+  rises: 'stand',
+  'gets up': 'stand',
+  'starts to rise': 'stand',
   hesitates: 'pause',
   breathes: 'breath',
   inhales: 'breath',
@@ -50,6 +89,10 @@ const LABELS: Record<Cue, string> = {
   'look down': '(looks down)',
   stare: '(holds your gaze)',
   drag: '(takes a drag)',
+  silence: '(says nothing)',
+  'lean in': '(leans in)',
+  'lean back': '(sits back)',
+  stand: '(starts to get up)',
 };
 
 /** How a cue reads in the transcript. */

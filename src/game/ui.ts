@@ -3,7 +3,10 @@ import { MAX_DIFFICULTY, MIN_DIFFICULTY, type Nature } from '../sim/model';
 import { HUMAN_NORM } from '../sim/examiner';
 import type { ResponseSummary } from '../sim/scripted';
 import type { RoundState, Verdict } from './Interview';
+import { cueLabel, CUES } from './cues';
+import { shorten, type InterviewReview, type Sign } from './debrief';
 import { MANUAL, MANUAL_INTRO } from './manual';
+import { REPLAY } from './Tape';
 import { rankFor, type Career, type Outcome } from './scoring';
 import { MAX_QUESTION_LENGTH } from './types';
 import { Dictation } from '../voice/Dictation';
@@ -18,6 +21,8 @@ export interface HudActions {
   setSound(on: boolean): void;
   setEyeQuality(quality: EyeQuality): void;
   setView(view: View): void;
+  /** Run the last response back in the scope, slowly (or stop doing so). */
+  replay(): void;
   /** A user gesture happened: audio may now be started. */
   activateAudio(): void;
   newSubject(difficulty: number): void;
@@ -101,6 +106,15 @@ export class Hud {
     el('option', { value: 'monitor' }, 'View: monitor'),
     el('option', { value: 'scope' }, 'View: scope'),
   );
+  private readonly replayButton = el(
+    'button',
+    { type: 'button', title: 'Run the last response back in the scope at a quarter speed (F4).' },
+    'Replay',
+  );
+  private readonly replayBanner = el('div', { id: 'replay', hidden: true });
+  // What the examiner has pinned from the subject's answers, to put back to them later.
+  private readonly notesBox = el('div', { id: 'notes', hidden: true });
+  private notes: string[] = [];
   private readonly dictation = new Dictation();
   private readonly nextButton = el('button', { type: 'button', hidden: true }, 'Next subject');
   private readonly modal = el('div', { id: 'modal', hidden: true });
@@ -132,9 +146,14 @@ export class Hud {
       el('div', { className: 'row spaced' }, this.careerLine, this.nextButton),
       el('div', { className: 'row spaced' }, this.voiceSelect, this.soundSelect),
       el('div', { className: 'row spaced' }, this.eyeSelect, this.viewSelect),
+      el('div', { className: 'row spaced' }, el('span', { className: 'count' }, 'Last response'), this.replayButton),
       el('div', { className: 'row spaced' }, this.voiceStatus),
     );
     this.eyeSelect.addEventListener('change', () => this.actions.setEyeQuality(this.eyeSelect.value as EyeQuality));
+    this.replayButton.addEventListener('click', () => {
+      this.actions.replay();
+      this.replayButton.blur();
+    });
     this.viewSelect.addEventListener('change', () => {
       this.actions.setView(this.viewSelect.value as View);
       this.viewSelect.blur(); // so the keys go back to the game
@@ -158,8 +177,15 @@ export class Hud {
       this.input.value = '';
       this.actions.askFree(text);
     });
-    const talk = el('section', { id: 'talk', className: 'panel' }, this.transcript, form);
-    this.root = el('div', { id: 'hud' }, dossier, el('div', { id: 'console' }, this.cards, talk), this.modal);
+    const talk = el('section', { id: 'talk', className: 'panel' }, this.transcript, this.notesBox, form);
+    this.root = el(
+      'div',
+      { id: 'hud' },
+      dossier,
+      el('div', { id: 'console' }, this.cards, talk),
+      this.replayBanner,
+      this.modal,
+    );
     document.body.append(this.root);
     window.addEventListener('keydown', (e) => {
       if (e.key === 'Escape' && this.modal.dataset.dismissable === 'true') this.closeModal();
@@ -180,6 +206,8 @@ export class Hud {
     if (fresh) {
       this.transcript.replaceChildren();
       this.answerLine = undefined;
+      this.notes = [];
+      this.renderNotes();
       this.disarm();
     }
     this.refreshControls();
@@ -247,8 +275,91 @@ export class Hud {
   showAnswer(text: string, done: boolean): void {
     this.answerLine ??= this.addLine((this.round?.character.name ?? 'SUBJECT').toUpperCase(), 'a caret', '');
     this.answerLine.textContent = text;
-    if (done) this.answerLine.classList.remove('caret');
+    if (done) {
+      this.answerLine.classList.remove('caret');
+      this.offerPin(this.answerLine);
+    }
     this.transcript.scrollTop = this.transcript.scrollHeight;
+  }
+
+  // ---------- notes: what the subject said, kept to put back to them ----------
+  /** Give a finished answer a button that pins it (or the part of it that is selected) to the notes. */
+  private offerPin(answer: HTMLElement): void {
+    const pin = el(
+      'button',
+      { type: 'button', className: 'pin', title: 'Keep this. Select part of the answer first to keep only that.' },
+      'Pin',
+    );
+    pin.addEventListener('click', () => {
+      const selection = window.getSelection();
+      const picked =
+        selection && !selection.isCollapsed && answer.contains(selection.anchorNode) ? selection.toString() : '';
+      this.pin(picked || answer.textContent || '');
+      selection?.removeAllRanges();
+    });
+    answer.parentElement?.append(' ', pin);
+  }
+
+  private pin(raw: string): void {
+    // what they said, without the stage directions
+    let text = raw;
+    for (const cue of CUES) text = text.split(cueLabel(cue)).join(' ');
+    text = shorten(text.replace(/\s+/g, ' ').trim(), 150);
+    if (!text || this.notes.includes(text)) return;
+    this.notes.push(text);
+    this.renderNotes();
+  }
+
+  private renderNotes(): void {
+    this.notesBox.hidden = this.notes.length === 0;
+    const locked = this.busy || (this.round?.over ?? true) || (!!this.round && this.round.count >= this.round.budget);
+    this.notesBox.replaceChildren(
+      el('div', { className: 'label' }, 'Pinned'),
+      ...this.notes.map((note) => {
+        const again = el(
+          'button',
+          { type: 'button', disabled: locked, title: 'Ask for it again, as a question' },
+          'Ask again',
+        );
+        again.addEventListener('click', () =>
+          this.actions.askFree(`Earlier you told me: "${note}" Tell me that again.`),
+        );
+        const quote = el(
+          'button',
+          { type: 'button', disabled: locked, title: 'Put their words in your next question' },
+          'Quote',
+        );
+        quote.addEventListener('click', () => {
+          this.input.value = `You told me: "${note}" `;
+          this.input.focus();
+        });
+        const drop = el('button', { type: 'button', ariaLabel: 'Remove this note', title: 'Remove' }, '×');
+        drop.addEventListener('click', () => {
+          this.notes = this.notes.filter((n) => n !== note);
+          this.renderNotes();
+        });
+        return el('div', { className: 'note' }, el('span', {}, `“${note}”`), again, quote, drop);
+      }),
+    );
+  }
+
+  // ---------- replay ----------
+  /** Show how far into the response the replay has got, in seconds from the question landing. Nothing to hide it. */
+  setReplay(sinceQuestion: number | undefined): void {
+    this.replayBanner.hidden = sinceQuestion === undefined;
+    this.replayButton.classList.toggle('on', sinceQuestion !== undefined);
+    this.replayButton.textContent = sinceQuestion === undefined ? 'Replay' : 'Stop';
+    if (sinceQuestion === undefined) return;
+    const sign = sinceQuestion < 0 ? '−' : '+';
+    this.replayBanner.replaceChildren(
+      el('span', { className: 'tag' }, `Replay · ${REPLAY.rate === 0.25 ? 'quarter' : REPLAY.rate} speed`),
+      el('strong', {}, `${sign}${Math.abs(sinceQuestion).toFixed(2)} s`),
+      el('span', { className: 'tag' }, sinceQuestion < 0 ? 'before the question lands' : 'after the question landed'),
+    );
+  }
+
+  get replaying(): boolean {
+    return !this.replayBanner.hidden;
   }
 
   showNotice(message: string): void {
@@ -257,6 +368,7 @@ export class Hud {
 
   setBusy(busy: boolean): void {
     this.busy = busy;
+    this.renderNotes();
     this.refreshControls();
     this.renderCards();
     if (!busy && this.modal.hidden && !this.input.disabled) this.input.focus({ preventScroll: true });
@@ -453,7 +565,7 @@ export class Hud {
     );
   }
 
-  showResult(v: Verdict, readings: ResponseSummary, career: Career): void {
+  showResult(v: Verdict, readings: ResponseSummary, career: Career, interview?: InterviewReview): void {
     const next = el('button', { type: 'button', className: 'primary' }, 'Next subject');
     next.dataset.primary = '';
     next.addEventListener('click', () => {
@@ -496,10 +608,63 @@ export class Hud {
       ...v.score.breakdown.map((b) => el('li', {}, el('span', {}, b.label), el('strong', {}, signed(b.points)))),
       el('li', { className: 'total' }, el('span', {}, 'Career'), el('strong', {}, `${career.score} pts`)),
     );
-    const truth =
-      v.truth.nature === 'replicant'
-        ? `Sophistication ${Math.round(v.truth.sophistication * 100)}% · ${v.truth.temperament} · difficulty ${v.difficulty}`
-        : `${v.truth.temperament} · difficulty ${v.difficulty}`;
+    // the interview again, question by question, with what each response meant
+    const cell = (sign: Sign) =>
+      el(
+        'td',
+        { className: sign.points === 'human' ? 'h' : sign.points === 'replicant' ? 'r' : '' },
+        sign.label || '·',
+      );
+    const reviewTable =
+      interview && interview.rows.length
+        ? el(
+            'table',
+            { className: 'review' },
+            el(
+              'tr',
+              {},
+              el('th', {}, ''),
+              el('th', {}, 'Question'),
+              el('th', {}, 'Pupil'),
+              el('th', {}, 'Flush'),
+              el('th', {}, 'Flicker'),
+            ),
+            ...interview.rows.map((row, i) =>
+              el(
+                'tr',
+                { className: row.provoking ? '' : 'baseline' },
+                el('td', {}, String(i + 1)),
+                el('td', { title: row.question }, shorten(row.question, 54)),
+                cell(row.pupil),
+                cell(row.flush),
+                cell(row.flicker),
+              ),
+            ),
+          )
+        : undefined;
+    const hindsight = interview?.hindsight.length
+      ? el('ul', { className: 'hindsight' }, ...interview.hindsight.map((line) => el('li', {}, line)))
+      : undefined;
+    const key = el(
+      'p',
+      { className: 'hint key' },
+      el('span', { className: 'h' }, 'what a person gives'),
+      ' · ',
+      el('span', { className: 'r' }, 'what a replicant gives'),
+      ' · dimmed rows are baseline questions',
+    );
+
+    const truth = [
+      ...(v.truth.nature === 'replicant'
+        ? [
+            `Sophistication ${Math.round(v.truth.sophistication * 100)}%`,
+            v.unaware ? 'did not know what it was' : 'knew what it was',
+          ]
+        : []),
+      v.truth.temperament,
+      v.manner,
+      `difficulty ${v.difficulty}`,
+    ].join(' · ');
 
     this.openModal(
       false,
@@ -512,6 +677,10 @@ export class Hud {
       readings.missRate === 0 && Number.isNaN(readings.meanBlush)
         ? el('p', { className: 'hint' }, 'No provoking questions were asked.')
         : table,
+      ...(reviewTable
+        ? [el('div', { className: 'label' }, 'The interview, question by question'), reviewTable, key]
+        : []),
+      ...(hindsight ? [el('div', { className: 'label' }, 'In hindsight'), hindsight] : []),
       points,
       el(
         'p',

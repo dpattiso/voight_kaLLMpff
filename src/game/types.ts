@@ -1,3 +1,4 @@
+import type { Manner } from './manner';
 import type { BlinkStyle, Nature, Temperament } from '../sim/model';
 import type { EyeLook } from '../eye/EyeRenderer';
 import type { VoiceSpec } from '../voice/types';
@@ -40,6 +41,10 @@ export interface AskRequest {
   question: string;
   /** The subject has a cigarette going. */
   smoker?: boolean;
+  /** How they take being questioned. */
+  manner?: Manner;
+  /** A replicant that does not know it is one. */
+  unaware?: boolean;
 }
 
 export type QuestionCategory = 'calibration' | 'animal' | 'object' | 'social' | 'memory' | 'moral';
