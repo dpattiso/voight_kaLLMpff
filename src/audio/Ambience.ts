@@ -1,6 +1,27 @@
 import type { Biometrics } from '../sim/SubjectSim';
+import { ADVERT_LINES, ADVERT_VOICE } from './adverts';
 
 const STORAGE_KEY = 'vk-sound';
+
+/**
+ * When the barge's announcer speaks, and which advert each time: [seconds from
+ * now, advert]. The one on the screen now is named if there is time left to
+ * say it, then each as it takes the screen, stopping before the barge is gone.
+ */
+export function advertTimes(
+  seconds: number,
+  showing: number,
+  untilNext: number,
+  each: number,
+  adverts: number,
+): Array<[number, number]> {
+  const times: Array<[number, number]> = [];
+  const lead = 0.3; // the picture changes, then the voice
+  const room = 3.9; // a line takes a little under this long to say
+  if (untilNext >= room + lead && seconds >= room + lead) times.push([lead, showing % adverts]);
+  for (let at = untilNext + lead, i = showing + 1; at <= seconds - room; at += each, i++) times.push([at, i % adverts]);
+  return times;
+}
 
 /**
  * The sound of the room, synthesised in the browser so there are no audio
@@ -16,6 +37,9 @@ export class Ambience {
   private lastHeartPhase = 0;
   /** Seconds until the machine next makes a noise of its own. */
   private nextWhirr = 4 + 6 * Math.random();
+  /** What the advertising barge announces, one recording for each advert on its screen. Empty until made. */
+  private adverts: AudioBuffer[] = [];
+  private advertsAsked = false;
 
   constructor() {
     const saved = (() => {
@@ -340,12 +364,43 @@ export class Ambience {
   }
 
   /**
-   * The advertising barge going by: the drone of its lift, and over it the
-   * jingle it plays to the street, thin and echoing as if from a tannoy a long
-   * way off. The tune is this game's own.
-   * from: -1 it comes from the left, 1 from the right.
+   * Have the neural voice record the barge's announcements. They are the one
+   * sound here that is not synthesised in the browser, so until the voice
+   * model is ready (or if it never is) the barge plays its jingle alone.
    */
-  barge(seconds: number, from: number): void {
+  async loadAdverts(): Promise<void> {
+    if (this.advertsAsked || this.adverts.length || !this.ctx) return;
+    this.advertsAsked = true;
+    const ctx = this.ctx;
+    try {
+      this.adverts = await Promise.all(
+        ADVERT_LINES.map(async (text) => {
+          const res = await fetch('/api/speak', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ text, voice: ADVERT_VOICE.kokoro, speed: ADVERT_VOICE.rate }),
+          });
+          if (!res.ok) throw new Error(`speech request failed (${res.status})`);
+          return ctx.decodeAudioData(await res.arrayBuffer());
+        }),
+      );
+    } catch {
+      // the voice is not ready, or not there at all: ask again another time
+      this.adverts = [];
+    }
+    this.advertsAsked = false;
+  }
+
+  /**
+   * The advertising barge going by: the drone of its lift, and over it the
+   * jingle it plays to the street and a voice naming what is on its screen,
+   * thin and echoing as if from a tannoy a long way off. Tune, voice and
+   * brands are this game's own.
+   * from: -1 it comes from the left, 1 from the right.
+   * showing, untilNext, each: which advert is on the screen now, how many
+   * seconds until the next, and how long each is held.
+   */
+  barge(seconds: number, from: number, showing = 0, untilNext = 0, each = 4.5): void {
     if (!this.ctx || !this.master || !this.enabled) return;
     this.flyby(seconds * 0.8, from);
     const ctx = this.ctx;
@@ -369,7 +424,24 @@ export class Ambience {
     echoLevel.gain.value = 0.35;
     horn.connect(loudness).connect(pan).connect(this.master);
     horn.connect(echo).connect(echoLevel).connect(loudness);
-    // a rising five-note phrase and its answer, over and over
+    // the announcer: each advert is named as it comes up on the screen
+    const spoken = this.adverts.length === ADVERT_LINES.length;
+    if (spoken) {
+      const mouth = ctx.createBiquadFilter();
+      mouth.type = 'highpass';
+      mouth.frequency.value = 500;
+      const level = ctx.createGain();
+      level.gain.value = 2.2;
+      mouth.connect(level).connect(horn);
+      for (const [at, advert] of advertTimes(seconds, showing, untilNext, each, this.adverts.length)) {
+        const line = ctx.createBufferSource();
+        line.buffer = this.adverts[advert];
+        line.connect(mouth);
+        line.start(t + at);
+      }
+    }
+    // a rising five-note phrase and its answer, over and over (kept under the voice when there is one)
+    const tune = spoken ? 0.45 : 1;
     const phrase = [392, 494, 587, 740, 659, 0, 587, 494, 440, 392, 0, 0];
     const beat = 0.34;
     for (let at = 0.6, i = 0; at < seconds - 0.5; at += beat, i++) {
@@ -384,7 +456,7 @@ export class Ambience {
         note.frequency.value = freq * ratio;
         const env = ctx.createGain();
         env.gain.setValueAtTime(0.0001, t + at);
-        env.gain.exponentialRampToValueAtTime(level, t + at + 0.015);
+        env.gain.exponentialRampToValueAtTime(level * tune, t + at + 0.015);
         env.gain.exponentialRampToValueAtTime(0.0001, t + at + 0.5);
         note.connect(env).connect(horn);
         note.start(t + at);
@@ -415,6 +487,23 @@ export class Ambience {
     tone.connect(body).connect(env).connect(this.master);
     tone.start(t);
     tone.stop(t + 0.5);
+  }
+
+  /** The subject gets up and goes: the chair, their steps across the floor, the door. */
+  leave(): void {
+    if (!this.ctx || !this.master || !this.enabled) return;
+    this.creak();
+    const steps = 6;
+    for (let i = 0; i < steps; i++) {
+      const at = 0.75 + i * 0.5 + (i % 2) * 0.05;
+      const near = 1 - i * 0.13; // each one further off
+      this.blip(68, 0.1, 0.1 * near, 'sine', at);
+      this.blip(900, 0.02, 0.012 * near, 'square', at); // the heel
+    }
+    const door = 0.75 + steps * 0.5 + 0.3;
+    this.blip(1400, 0.03, 0.018, 'square', door); // the latch
+    this.blip(52, 0.4, 0.14, 'sine', door + 0.5); // and it shuts
+    this.blip(150, 0.1, 0.05, 'triangle', door + 0.5);
   }
 
   /** The relay click as a question lands. */

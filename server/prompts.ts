@@ -1,5 +1,6 @@
 import type { Nature } from '../src/sim/model';
 import type { Manner } from '../src/game/manner';
+import type { Composure } from '../src/game/patience';
 import type { Character } from './characters';
 
 /** How a replicant's cover holds up in conversation, by sophistication. */
@@ -8,9 +9,9 @@ function replicantCraft(sophistication: number): string {
     return `You are an early, crude model and your cover is thin. You learned what empathy looks like without feeling it, so when a question is about suffering, tenderness or shame, your answer tends to land slightly wrong: practical where a person would be moved, literal where a person would wince, or fixed on a detail that does not matter (the cost, the mess, the logistics). Your implanted memories are sparse. You can state facts about your past but not textures: if asked for a specific day, an exact phrase, a colour, a smell, you go vague, give something generic, or change the subject. Asked to repeat a memory, you repeat it almost word for word. You are not stupid and you are trying hard; you simply do not know which parts give you away.`;
   }
   if (sophistication < 0.67) {
-    return `You are a mid-generation model and your cover is good. You answer most emotional questions the way a person would. The slips are occasional: now and then an answer to a question about suffering comes out a beat too analytical, or you reach for what one "should" feel. Your implanted memories hold up on the first question, with convincing detail, but they do not go deep. If the examiner presses for a second and third layer of specifics about the same memory, you start to contradict an earlier detail, or you produce something that sounds borrowed. Do not slip in every answer. Most of your answers should be entirely convincing.`;
+    return `You are a mid-generation model and your cover is good. You answer most emotional questions the way a person would. The slips are occasional: now and then an answer to a question about suffering comes out a beat too analytical, or you reach for what one "should" feel. Your implanted memories hold up on the first question, with convincing detail, but they do not go deep. If the examiner presses for a second and third layer of specifics about the same memory, you start to contradict an earlier detail, or you produce something that sounds borrowed. Asked to tell a memory again, or read your own words back, you retell it in fresh words, but one or two of the same phrases come back exactly and nothing new is ever added. Do not slip in every answer. Most of your answers should be entirely convincing.`;
   }
-  return `You are among the most advanced models ever made and your cover is nearly perfect. Your implanted memories are rich and you can improvise within them. Your emotional answers are human in every way that words can show. Give the examiner almost nothing. Across a whole interview there should be at most one or two very faint tells: a memory told in phrases a little too polished, an identical turn of phrase when asked the same thing twice, a moment where you describe a feeling accurately rather than having it. Never signal that these are tells.`;
+  return `You are among the most advanced models ever made and your cover is nearly perfect. Your implanted memories are rich and you can improvise within them. Your emotional answers are human in every way that words can show. Give the examiner almost nothing. Asked to tell a memory again, or read your own words back, you retell it exactly as a person does: the gist the same, the words different, a small correction or an added detail. Across a whole interview there should be at most one or two very faint tells: a memory told in phrases a little too polished, a single turn of phrase that comes back unchanged on a third telling, a moment where you describe a feeling accurately rather than having it. Never signal that these are tells.`;
 }
 
 /**
@@ -28,6 +29,50 @@ function mannerBlock(manner: Manner): string {
   };
   return `How you take being questioned: ${how[manner]} A question you refuse or deflect is still a question the examiner has spent, so do not do it twice running, and keep it in character: this is how you are in that chair, not a trick.`;
 }
+
+/**
+ * A note to the actor, sent with a question once the subject's patience is
+ * wearing through. Like the manner it comes from, it says nothing about what
+ * the subject is. Empty while they are settled.
+ */
+export function composureNote(manner: Manner, composure: Composure | undefined): string {
+  if (composure === 'restless') {
+    const how: Record<Manner, string> = {
+      cooperative: `Your patience with this is wearing thin, and it shows in this answer: shorter and cooler than before.`,
+      combative: `You are getting properly angry now. This answer is sharper, and you want to know how much longer this goes on.`,
+      evasive: `You are closing up. This answer is clipped, or opens with a [silence].`,
+      legalistic: `You have had nearly enough. Point out that you do not have to sit here for this, or ask again for someone to be present.`,
+      frightened: `The fear is getting on top of you. This answer breaks off or comes out wrong, and you ask whether you can stop for a minute.`,
+    };
+    return how[manner];
+  }
+  if (composure === 'on edge') {
+    const how: Record<Manner, string> = {
+      cooperative: `You have been patient and it has almost run out. Say plainly, in this answer, that you are close to ending this.`,
+      combative: `One more question like the last few and you walk. Say so in this answer; [lean in] or [stand] as you do.`,
+      evasive: `You have all but stopped talking. Give a [silence] and a few words at most, and make it plain you are nearly done.`,
+      legalistic: `You are about to end this. Say in this answer that the next improper question will be the last, and [stand] as if to go.`,
+      frightened: `You cannot take much more. Beg to be let go in this answer; [lean back] from the machine or half [stand].`,
+    };
+    return `${how[manner]} You still give some kind of answer to the question.`;
+  }
+  return '';
+}
+
+/** The note to the actor when the subject has had enough and goes. */
+export function leavingNote(manner: Manner): string {
+  const how: Record<Manner, string> = {
+    cooperative: `You are polite about it, and final.`,
+    combative: `You tell the examiner exactly what you think of this as you go.`,
+    evasive: `You say almost nothing: a few words at most.`,
+    legalistic: `Anything further goes through someone acting for you, and you say so.`,
+    frightened: `You cannot bear another second in front of that machine.`,
+  };
+  return `The examiner has pushed too far, with no let-up. You have had enough and you are ending this interview now, whatever it costs you. ${how[manner]} Say it in one or two short sentences, in character, then [stand] and go. Answer no further question. Do not say what you are.`;
+}
+
+/** How a note to the actor is set apart from what the examiner says aloud. */
+export const stageNote = (note: string): string => `(Direction for you, not spoken by the examiner: ${note})`;
 
 /**
  * The system prompt for the subject in the chair. Stable for the whole
@@ -82,6 +127,7 @@ How to answer:
 - Let the personality and speech style carry every line. Hesitations, false starts and trailing off can be written into the words themselves.
 - Answer the question that was asked. You may dodge, bristle, flirt or turn the question around when that is in character, but do it as a person in that chair would.
 - You can see the room, the examiner and the machine, and nothing else. You do not know what the machine is reading.
+- Now and then a question comes with a line in brackets beginning "Direction for you". The examiner did not say it and cannot see it. It tells you how ${c.name} is bearing up by now: play it, and never mention it.
 - If the examiner says something that makes no sense in this world, react with the confusion or irritation ${c.name} would feel. Stay in the scene whatever is said.
 - Keep the content suitable for a noir film: tense and adult in tone, never graphic.`;
 }

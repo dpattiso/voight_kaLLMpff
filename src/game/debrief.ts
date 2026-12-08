@@ -1,5 +1,7 @@
 import { normFor } from '../sim/examiner';
 import type { Nature, Temperament } from '../sim/model';
+import type { Manner } from './manner';
+import { SETTLING, WEARING } from './patience';
 import type { StimulusRecord } from '../sim/SubjectSim';
 
 // After the verdict the examiner is shown the interview again, question by
@@ -61,6 +63,8 @@ export function reviewInterview(
   flickers: Flicker[],
   truth: Nature,
   temperament: Temperament,
+  /** Set if the subject got up and left: how they took being questioned. */
+  walkedOut?: Manner,
 ): InterviewReview {
   const norm = normFor(temperament);
   const rows: DebriefRow[] = asked.map((q, i) => {
@@ -102,6 +106,15 @@ export function reviewInterview(
   const forTruth = count(truth),
     against = count(truth === 'human' ? 'replicant' : 'human');
   const hindsight: string[] = [];
+  if (walkedOut) {
+    // how many hard questions came one after another before they went
+    let run = 0;
+    for (let i = asked.length - 1; i >= 0 && asked[i].intensity >= SETTLING; i--)
+      if (asked[i].intensity >= WEARING) run++;
+    hindsight.push(
+      `The subject walked out after ${run} hard question${run === 1 ? '' : 's'} with nothing easier between them. A plain question now and then lets a subject settle, and a ${walkedOut} one needs it sooner than most. Walking out says nothing about what they were.`,
+    );
+  }
   if (!hard.length) {
     hindsight.push(
       'No provoking question was asked, so the machine had nothing to measure. Baseline questions alone cannot tell a person from a replicant.',

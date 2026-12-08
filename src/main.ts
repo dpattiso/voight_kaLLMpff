@@ -16,7 +16,9 @@ import { DEFAULT_LOOK, EyeRenderer, IRIS_PRESETS, loadEyeQuality, saveEyeQuality
 import { Readouts } from './crt/Readouts';
 import { Machine } from './machine/Machine';
 import { LightRig } from './scene/LightRig';
-import { Traffic } from './scene/Traffic';
+import { Ashtray } from './scene/Ashtray';
+import { Dust } from './scene/Dust';
+import { ADVERT_SECONDS, Traffic } from './scene/Traffic';
 import { AdaptiveResolution } from './scene/AdaptiveResolution';
 import { buildRoom } from './scene/Room';
 import { Cigarette, DRAG_SECONDS } from './scene/Cigarette';
@@ -145,6 +147,14 @@ scene.add(...smokeLayers.map((l) => l.mesh));
 // (the thin veil in front of the lens is not something the table reflects)
 room.table.unreflected.push(smokeFront.mesh);
 
+// The examiner's side: an ashtray with one left burning, and dust in the light from the blind.
+const ashtray = new Ashtray(3.85, 0.7);
+scene.add(ashtray.group, ashtray.smoke);
+// (the shafts fan out from the back smoke bank's own light point: see smokeBack above)
+const dust = new Dust([-18 + 0.66 * 36, 3.5 - 8.5 + 0.5 * 17, -5, 17]);
+scene.add(dust.points);
+room.table.unreflected.push(ashtray.smoke, dust.points);
+
 // The subject's cigarette: its smoke rises from their side of the table, behind the machine.
 const cigarette = new Cigarette();
 const puff = new SmokePuff(smokeBack, [1.4, 3.3, -3.4]);
@@ -251,6 +261,8 @@ function rollProfile(): SubjectProfile {
 
 /** Put a new subject in the chair: new response model, new eye, cleared instruments. */
 function seatSubject(profile: SubjectProfile, character?: PublicCharacter, smoker = false): void {
+  subjectGone = false;
+  machine.setSignal(true);
   tape.clear();
   asked = [];
   eye.setLook(character?.look ?? DEFAULT_LOOK);
@@ -275,6 +287,8 @@ function seatSubject(profile: SubjectProfile, character?: PublicCharacter, smoke
 // What the lens saw over the last few seconds, for running a response back slowly,
 // and what was asked this interview with what the machine measured for each.
 const tape = new Tape();
+// The subject has walked out: the chair is empty and the lens sees nothing.
+let subjectGone = false;
 let asked: AskedQuestion[] = [];
 let lastQuestion = '';
 
@@ -397,19 +411,38 @@ const interview = new Interview(
     onAnswer: (text, done) => hud.showAnswer(text, done),
     onBusy: (busy) => hud.setBusy(busy),
     onNotice: (message) => hud.showNotice(message),
+    onWalkout: () => {
+      subjectGone = true;
+      Object.assign(stilled, sim.bio, { heartPhase: 0 });
+      machine.setSignal(false);
+      cigarette.light(false);
+      ambience.leave();
+      if (view === 'scope' && !tape.playing) setView('room');
+      telemetry.event('walkout', { asked: asked.length });
+    },
     onVerdict: (verdict) => {
       career = applyResult(career, verdict.score);
       saveCareer(career);
       hud.setCareer(career);
       ambience.verdictCue(verdict.score.correct);
-      const review = reviewInterview(asked, sim.expression.log, verdict.truth.nature, verdict.truth.temperament);
+      const review = reviewInterview(
+        asked,
+        sim.expression.log,
+        verdict.truth.nature,
+        verdict.truth.temperament,
+        verdict.walkedOut ? verdict.manner : undefined,
+      );
       hud.showResult(verdict, summarize(sim.records), career, review);
       telemetry.event('verdict', { correct: verdict.score.correct, asked: verdict.asked });
     },
   },
   voice,
 );
-voice.onStatus = (status) => hud.setVoice(voice.mode, status, voice.fallback);
+voice.onStatus = (status) => {
+  hud.setVoice(voice.mode, status, voice.fallback);
+  // once the neural voice can speak, have it record what the advertising barge announces
+  if (voice.mode === 'neural' && !voice.fallback) void ambience.loadAdverts();
+};
 hud.setVoice(voice.mode, '');
 hud.setSound(ambience.enabled);
 hud.setEye(eye.quality);
@@ -418,6 +451,12 @@ clearArea = () => hud.clearArea;
 resize();
 
 function setView(to: View): void {
+  // the scope looks at whoever is in the chair; the tape can still be run back
+  if (to === 'scope' && subjectGone && !tape.playing) {
+    hud.showNotice('Nobody is at the lens. The last response is still on the tape: Replay.');
+    hud.setView(view);
+    return;
+  }
   view = to;
   scopeZoom = 1;
   hud.setView(to);
@@ -477,7 +516,8 @@ lights.onFlyby = (duration, from) => ambience.flyby(duration, from);
 traffic.onPass = (seconds, from) => ambience.speeder(seconds, from);
 // the hauler is heard as a flyer is, only for far longer
 traffic.onHauler = (seconds, from) => ambience.flyby(seconds * 0.8, from);
-traffic.onBarge = (seconds, from) => ambience.barge(seconds, from);
+traffic.onBarge = (seconds, from, showing, untilNext) =>
+  ambience.barge(seconds, from, showing, untilNext, ADVERT_SECONDS);
 /** Act out a stage cue from the subject's answer. Resolves when speech may go on. */
 async function perform(cue: Cue, signal: AbortSignal): Promise<void> {
   switch (cue) {
@@ -598,6 +638,8 @@ let focus = 1;
 const FOCUS_REACH = 6;
 let frameIndex = 0;
 const roomCamera = new THREE.Vector3();
+// what the instruments are left reading once the chair is empty
+const stilled = { ...sim.bio };
 const aim = new THREE.Vector3();
 function frame(): void {
   // easing off for an overheating machine: draw every other frame
@@ -614,7 +656,14 @@ function frame(): void {
   traffic.update(dt);
   lights.setTraffic(traffic.shadow, traffic.beam, traffic.glow);
   lights.update(dt);
-  room.light(lights.state);
+  room.light(lights.state, t);
+  ashtray.update(t, lights.state.key + lights.state.sweep);
+  dust.update(
+    t,
+    lights.state.key + 2 * lights.state.sweep,
+    Math.min(1, lights.state.sweep * 1.5),
+    renderer.getPixelRatio(),
+  );
   // the light is moving during a flyby, so shadows follow it more closely then
   if (frameIndex % (lights.state.sweep > 0.02 || lights.state.occlude > 0 ? 2 : 4) === 0)
     renderer.shadowMap.needsUpdate = true;
@@ -629,7 +678,8 @@ function frame(): void {
   const live = { time: t, bio, lights: lights.state, ember: cigarette.ember, smoke: cigarette.smoke };
   tape.record(sim.time, live);
   const replayed = tape.playing ? tape.step(dt) : undefined;
-  if (replayed) hud.setReplay(tape.sinceQuestion);
+  // with the aids off, the machine no longer times the replay: it is judged by eye
+  if (replayed) hud.setReplay(tape.sinceQuestion, readouts.aidLevel > 0);
   else if (viewBeforeReplay !== undefined || hud.replaying) endReplay();
   eye.update(replayed ?? live);
 
@@ -644,9 +694,10 @@ function frame(): void {
   );
   if (view !== 'scope') eye.render(renderer);
 
-  readouts.update(dt, bio, sim.records);
-  ambience.update(dt, bio);
-  machine.update(t, bio);
+  // with the chair empty the instruments hold their last trace and the bellows stop
+  if (!subjectGone) readouts.update(dt, bio, sim.records);
+  ambience.update(dt, subjectGone ? stilled : bio);
+  machine.update(t, subjectGone ? stilled : bio);
 
   smokeTime += dt * ui.smokeSpeed;
   smokeLayers.forEach((l, i) => {
@@ -719,5 +770,7 @@ Object.assign(window, {
     setView,
     voice,
     ambience,
+    ashtray,
+    dust,
   },
 });

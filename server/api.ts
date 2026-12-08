@@ -15,7 +15,8 @@ import { CHARACTERS, findCharacter, toPublic, type Character } from './character
 import { log, logClientEvents, startLogging } from './log';
 import { clockSpeed } from './clock';
 import { MANNERS, type Manner } from '../src/game/manner';
-import { buildSubjectPrompt, RATER_PROMPT } from './prompts';
+import { COMPOSURES, type Composure } from '../src/game/patience';
+import { buildSubjectPrompt, composureNote, leavingNote, RATER_PROMPT, stageNote } from './prompts';
 import { heuristicRating } from './rate';
 import { isVoice, loadVoice, precomputePrepared, synthesize, voiceStatus } from './tts';
 
@@ -99,15 +100,29 @@ export async function rateQuestion(question: string): Promise<Rating> {
   }
 }
 
-function toMessages(history: Exchange[], question: string): Anthropic.Beta.BetaMessageParam[] {
+/**
+ * The conversation so far and the question now being put. A note to the actor
+ * about how the subject is bearing up rides on the latest question only, so
+ * the character prompt stays the same all interview and stays cached.
+ */
+export function toMessages(body: AskRequest): Anthropic.Beta.BetaMessageParam[] {
   const messages: Anthropic.Beta.BetaMessageParam[] = [];
-  for (const h of history) {
+  for (const h of body.history) {
     messages.push({ role: 'user', content: h.question });
     messages.push({ role: 'assistant', content: h.answer });
   }
-  messages.push({ role: 'user', content: question });
+  const manner = body.manner ?? 'cooperative';
+  if (body.leaving) {
+    messages.push({ role: 'user', content: stageNote(leavingNote(manner)) });
+    return messages;
+  }
+  const note = composureNote(manner, body.composure);
+  messages.push({ role: 'user', content: note ? `${body.question}\n\n${stageNote(note)}` : body.question });
   return messages;
 }
+
+/** What the stand-in says as it goes. */
+const OFFLINE_EXIT = 'That is enough. I am not answering any more of this. [stand]';
 
 async function streamAnswer(
   body: AskRequest,
@@ -116,7 +131,7 @@ async function streamAnswer(
   signal: AbortSignal,
 ): Promise<void> {
   const offline = (reason: string) => {
-    send({ type: 'delta', text: offlineAnswer(c, body.history.length) });
+    send({ type: 'delta', text: body.leaving ? OFFLINE_EXIT : offlineAnswer(c, body.history.length) });
     send({ type: 'done', offline: true, reason });
   };
   if (forcedOffline()) return offline('VK_OFFLINE is set');
@@ -149,7 +164,7 @@ async function streamAnswer(
             cache_control: { type: 'ephemeral' },
           },
         ],
-        messages: toMessages(body.history, body.question),
+        messages: toMessages(body),
       },
       { signal },
     );
@@ -160,7 +175,7 @@ async function streamAnswer(
     const final = await stream.finalMessage();
     if (final.stop_reason === 'refusal' && !sent) {
       // Keep the scene intact: the subject simply does not answer.
-      send({ type: 'delta', text: 'I have nothing to say to that.' });
+      send({ type: 'delta', text: body.leaving ? OFFLINE_EXIT : 'I have nothing to say to that.' });
     }
     send({ type: 'done', offline: false });
   } catch (err) {
@@ -229,8 +244,10 @@ const cleanQuestion = (q: unknown): string | null => {
 
 function parseAsk(raw: unknown): { body: AskRequest; character: Character } | string {
   const r = raw as Partial<AskRequest>;
-  const question = cleanQuestion(r.question);
-  if (!question) return `question must be 1-${MAX_QUESTION_LENGTH} characters`;
+  // a subject who is leaving is not answering anything
+  const leaving = r.leaving === true;
+  const question = leaving ? '' : cleanQuestion(r.question);
+  if (question === null) return `question must be 1-${MAX_QUESTION_LENGTH} characters`;
   const character = typeof r.characterId === 'string' ? findCharacter(r.characterId) : undefined;
   if (!character) return 'unknown character';
   if (r.nature !== 'human' && r.nature !== 'replicant') return 'nature must be human or replicant';
@@ -252,6 +269,8 @@ function parseAsk(raw: unknown): { body: AskRequest; character: Character } | st
       smoker: r.smoker === true,
       manner: MANNERS.includes(r.manner as Manner) ? (r.manner as Manner) : 'cooperative',
       unaware: r.nature === 'replicant' && r.unaware === true,
+      composure: COMPOSURES.includes(r.composure as Composure) ? (r.composure as Composure) : 'settled',
+      leaving,
     },
     character,
   };

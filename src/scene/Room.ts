@@ -12,6 +12,37 @@ precision highp float;
 varying vec2 vUv;
 uniform float uSweep;
 uniform float uSweepX;
+uniform float uTime;
+float hash1(float n) { return fract(sin(n * 127.1) * 43758.5453); }
+// Rain on the glass. The pane is divided into narrow columns; down each one a
+// drop runs in fits and starts, leaving a trail that thins out behind it, and
+// between the runs small beads sit where they landed. Returns how much light
+// the water at this point throws toward the room.
+float rain(vec2 uv, float t) {
+  float lit = 0.0;
+  for (int layer = 0; layer < 2; layer++) {
+    float cols = layer == 0 ? 30.0 : 47.0;
+    float gx = uv.x * cols + float(layer) * 0.37;
+    float col = floor(gx);
+    float h = hash1(col + float(layer) * 91.0);
+    // it does not run true: the drop wanders a little as it goes
+    float x = fract(gx) - 0.5 - (h - 0.5) * 0.5 - 0.12 * sin(uv.y * 23.0 + h * 40.0);
+    // most of the time it creeps, then it lets go
+    float run = t * (0.05 + 0.09 * h) + 0.06 * sin(t * (0.5 + h) + h * 30.0) + h * 13.0;
+    float behind = fract(uv.y + run);                        // 0 at the drop, rising up its trail
+    float head = exp(-x * x * 40.0) * exp(-behind * behind * 2600.0);
+    float trail = exp(-x * x * 160.0) * exp(-behind * 6.0) * (0.5 + 0.5 * hash1(floor(uv.y * 90.0) + col));
+    // only some columns have a drop on them at any time
+    float live = step(0.45, hash1(col * 3.1 + floor(run) * 7.0 + float(layer)));
+    lit += (head * 1.6 + trail * 0.8) * live;
+  }
+  // beads that have not started to run
+  vec2 cell = floor(uv * vec2(70.0, 56.0));
+  float bh = hash1(cell.x * 1.7 + cell.y * 57.0);
+  vec2 bp = fract(uv * vec2(70.0, 56.0)) - 0.5 - (vec2(hash1(bh * 11.0), hash1(bh * 23.0)) - 0.5) * 0.5;
+  lit += step(0.8, bh) * exp(-dot(bp, bp) * 22.0) * 0.8;
+  return lit;
+}
 void main() {
   float slat = smoothstep(0.30, 0.42, abs(fract(vUv.y * ${WINDOW_SLATS.toFixed(1)}) - 0.5));
   vec2 c = vUv * 2.0 - 1.0;
@@ -22,6 +53,11 @@ void main() {
   // a flyer's lights, or a searchlight, flooding the haze outside
   float beam = exp(-pow((c.x - uSweepX) / 0.45, 2.0));
   col += vec3(0.75, 0.86, 1.0) * uSweep * beam * (0.4 * edge + 9.0 * open);
+  // Rain on the glass. Against the glow of the street water shows dark: each
+  // drop bends the light away. Only when a searchlight crosses does it blaze.
+  float wet = min(1.0, rain(vUv, uTime));
+  open *= 1.0 - 0.7 * wet;
+  col += wet * (1.0 - slat) * edge * vec3(0.75, 0.86, 1.0) * uSweep * beam * 2.5;
   // (the colour is added to whatever is behind, which shows through by 'open')
   gl_FragColor = vec4(col, 1.0 - open);
 }
@@ -50,7 +86,8 @@ const COOL = new THREE.Color(0xdfeaff);
 /** The room, once built: its table, and the means to apply the current lighting. */
 export interface Room {
   table: Table;
-  light: (light: LightState) => void;
+  /** Apply this moment's lighting. time: seconds, for the rain running down the window. */
+  light: (light: LightState, time?: number) => void;
 }
 
 /** Table, back wall, window and lighting for the interview room. */
@@ -95,7 +132,7 @@ export function buildRoom(scene: THREE.Scene, renderer: THREE.WebGLRenderer): Ro
     new THREE.ShaderMaterial({
       vertexShader: basicVertex,
       fragmentShader: windowFragment,
-      uniforms: { uSweep: { value: 0 }, uSweepX: { value: 0 } },
+      uniforms: { uSweep: { value: 0 }, uSweepX: { value: 0 }, uTime: { value: 0 } },
       transparent: true,
       premultipliedAlpha: true,
       depthWrite: false,
@@ -143,7 +180,7 @@ export function buildRoom(scene: THREE.Scene, renderer: THREE.WebGLRenderer): Ro
   fill.position.set(-5, 5, 9);
   scene.add(fill);
 
-  const applyLight = (light: LightState) => {
+  const applyLight = (light: LightState, time = 0) => {
     // A passing flyer rides on the window light rather than adding a light of its
     // own: brighter, cooler, and coming from wherever the flyer is.
     const near = Math.min(1, light.sweep * 1.5);
@@ -152,6 +189,7 @@ export function buildRoom(scene: THREE.Scene, renderer: THREE.WebGLRenderer): Ro
     key.position.set(7 + 5 * light.sweepX * near, 6.5, -9);
     hemi.color.setRGB(light.ambient[0] * 1.6, light.ambient[1] * 1.6, light.ambient[2] * 1.6);
     const wu = (win.material as THREE.ShaderMaterial).uniforms;
+    wu.uTime.value = time;
     wu.uSweep.value = light.sweep;
     wu.uSweepX.value = light.sweepX;
     (flare.material as THREE.ShaderMaterial).uniforms.uLevel.value = (0.22 + 1.5 * light.sweep) * light.key;

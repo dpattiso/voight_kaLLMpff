@@ -1,0 +1,154 @@
+import * as THREE from 'three';
+
+// The examiner's side of the table: a heavy glass ashtray with a cigarette
+// left burning on its rim, and the thread of smoke that climbs from it. It is
+// part of the room, so the window lights it, it throws a shadow, and the
+// polished table shows it upside down.
+
+const ribbonVertex = /* glsl */ `
+varying vec2 vUv;
+void main() {
+  vUv = uv;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}
+`;
+
+// Smoke off a resting cigarette: a thread as thin as a pencil line that
+// climbs straight for a hand's width, begins to waver, and then folds over on
+// itself and thins away.
+const ribbonFragment = /* glsl */ `
+precision highp float;
+varying vec2 vUv;
+uniform float uTime;
+uniform float uLight;
+float hash(float n) { return fract(sin(n) * 43758.5453); }
+float noise(float x) {
+  float i = floor(x), f = fract(x);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(hash(i), hash(i + 1.0), f);
+}
+void main() {
+  float y = vUv.y;                          // 0 at the cigarette, 1 where it has gone
+  float t = uTime;
+  // the higher it has risen, the further the room's air has pushed it about
+  float sway = (noise(y * 2.6 - t * 0.22) - 0.5) * 0.75 * y * smoothstep(0.1, 0.6, y)
+             + (noise(y * 7.5 - t * 0.5 + 3.7) - 0.5) * 0.26 * smoothstep(0.18, 0.5, y);
+  float x = vUv.x - 0.5 - sway;
+  float width = mix(0.007, 0.075, y * y);
+  float thread = exp(-x * x / (width * width));
+  // where it folds, it separates into two or three strands
+  float strands = 0.55 + 0.45 * sin(x / width * 2.4 + noise(y * 9.0 - t * 0.7) * 6.0);
+  thread *= mix(1.0, strands, smoothstep(0.3, 0.75, y));
+  float alpha = thread * smoothstep(0.0, 0.015, y) * (1.0 - smoothstep(0.55, 1.0, y)) * mix(0.6, 0.28, y);
+  gl_FragColor = vec4(vec3(0.86, 0.86, 0.84) * (0.3 + 1.0 * uLight), alpha);
+}
+`;
+
+const RADIUS = 0.36;
+const RIM = 0.135;
+const GAUGE = 0.023; // half the thickness of a cigarette
+
+export class Ashtray {
+  readonly group = new THREE.Group();
+  /** The thread of smoke. Not something a table top reflects sharply enough to be worth drawing twice. */
+  readonly smoke: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
+  private readonly ember: THREE.MeshStandardMaterial;
+
+  constructor(x: number, z: number) {
+    const g = this.group;
+    g.position.set(x, 0, z);
+
+    // the dish: thick dark glass, turned
+    const profile = [
+      [0, 0],
+      [RADIUS - 0.06, 0],
+      [RADIUS - 0.01, 0.025],
+      [RADIUS, RIM - 0.02],
+      [RADIUS - 0.012, RIM],
+      [RADIUS - 0.045, RIM],
+      [RADIUS - 0.075, 0.06],
+      [RADIUS - 0.1, 0.045],
+      [0, 0.04],
+    ].map(([r, y]) => new THREE.Vector2(r, y));
+    const glass = new THREE.MeshPhysicalMaterial({
+      color: 0x3a2412,
+      roughness: 0.12,
+      metalness: 0,
+      clearcoat: 1,
+      clearcoatRoughness: 0.08,
+      envMapIntensity: 3,
+    });
+    const dish = new THREE.Mesh(new THREE.LatheGeometry(profile, 40), glass);
+    dish.castShadow = dish.receiveShadow = true;
+    g.add(dish);
+
+    // what is in it: a bed of ash and two stubs from earlier in the shift
+    const ashMaterial = new THREE.MeshStandardMaterial({ color: 0x6a6761, roughness: 1 });
+    const bed = new THREE.Mesh(new THREE.CircleGeometry(RADIUS - 0.09, 24), ashMaterial);
+    bed.rotation.x = -Math.PI / 2;
+    bed.position.y = 0.05;
+    bed.receiveShadow = true;
+    g.add(bed);
+    const paper = new THREE.MeshStandardMaterial({ color: 0xe6e0d2, roughness: 0.9 });
+    const filter = new THREE.MeshStandardMaterial({ color: 0xb8823e, roughness: 0.85 });
+    for (const [sx, sz, turn] of [
+      [-0.11, 0.07, 0.5],
+      [0.02, -0.13, 2.3],
+    ]) {
+      const stub = new THREE.Mesh(new THREE.CylinderGeometry(GAUGE, GAUGE * 1.15, 0.13, 10), filter);
+      stub.rotation.set(Math.PI / 2 - 0.25, 0, turn, 'ZXY');
+      stub.position.set(sx, 0.075, sz);
+      stub.castShadow = true;
+      g.add(stub);
+    }
+
+    // the one still burning, left across the rim: filter out over the table, the lit end in over the dish
+    const smoking = new THREE.Group();
+    const part = (length: number, at: number, material: THREE.Material, radius = GAUGE) => {
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, length, 12), material);
+      m.rotation.z = Math.PI / 2; // along the group's x
+      m.position.x = at + length / 2;
+      m.castShadow = true;
+      smoking.add(m);
+      return m;
+    };
+    this.ember = new THREE.MeshStandardMaterial({ color: 0x1a0d08, emissive: 0xff5a1c, emissiveIntensity: 2 });
+    // lengths along the cigarette, from the filter end at -0.17 to the tip of the ash at +0.33
+    part(0.13, -0.17, filter);
+    part(0.3, -0.04, paper);
+    part(0.014, 0.26, this.ember, GAUGE * 0.98);
+    part(0.056, 0.274, ashMaterial, GAUGE * 0.92);
+    const tilt = 0.17; // the lit end hangs lower
+    const swing = 0.5; // and it lies at an angle to the examiner, not square on
+    smoking.rotation.set(0, Math.PI - swing, 0);
+    smoking.rotateZ(-tilt);
+    // it rests where it crosses the rim
+    const rest = new THREE.Vector3(Math.cos(swing) * (RADIUS - 0.03), RIM + GAUGE, -Math.sin(swing) * (RADIUS - 0.03));
+    smoking.position.copy(rest);
+    g.add(smoking);
+
+    // the smoke rises from the lit end
+    const height = 2.5;
+    this.smoke = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.6, height),
+      new THREE.ShaderMaterial({
+        vertexShader: ribbonVertex,
+        fragmentShader: ribbonFragment,
+        uniforms: { uTime: { value: 0 }, uLight: { value: 1 } },
+        transparent: true,
+        depthWrite: false,
+      }),
+    );
+    g.updateMatrixWorld(true);
+    const tip = smoking.localToWorld(new THREE.Vector3(0.27, GAUGE, 0));
+    this.smoke.position.set(tip.x, tip.y + height / 2, tip.z);
+  }
+
+  /** light: how bright the window light is at this moment (1 is usual). */
+  update(time: number, light: number): void {
+    this.smoke.material.uniforms.uTime.value = time;
+    this.smoke.material.uniforms.uLight.value = light;
+    // the ember breathes, as a cigarette nobody is drawing on does
+    this.ember.emissiveIntensity = 1.6 + 0.7 * Math.sin(time * 1.7) * Math.sin(time * 0.6) + 0.3 * Math.sin(time * 9.0);
+  }
+}

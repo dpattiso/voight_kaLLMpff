@@ -3,8 +3,8 @@ import { QUESTION_BANK, dealQuestions } from '../src/game/questions';
 import { TEMPERAMENTS } from '../src/sim/model';
 import { seededRng } from '../src/sim/rng';
 import { CHARACTERS, toPublic } from './characters';
-import { debrief } from './api';
-import { buildSubjectPrompt } from './prompts';
+import { debrief, toMessages } from './api';
+import { buildSubjectPrompt, composureNote, leavingNote } from './prompts';
 import { heuristicRating } from './rate';
 
 // House rule from the project owner: no harm to children, nothing we would
@@ -115,6 +115,45 @@ describe('subject prompt', () => {
     // the same manner reads the same for a replicant: it is not a clue
     const line = (p: string) => p.split('\n').find((l) => l.startsWith('How you take being questioned'));
     expect(line(buildSubjectPrompt(c, 'replicant', 0.5, false, 'combative'))).toBe(line(prompts[1]));
+  });
+
+  it('tells the actor when patience is wearing through, and never says what the subject is', () => {
+    const manners = ['cooperative', 'combative', 'evasive', 'legalistic', 'frightened'] as const;
+    for (const manner of manners) {
+      expect(composureNote(manner, 'settled')).toBe('');
+      expect(composureNote(manner, undefined)).toBe('');
+      const restless = composureNote(manner, 'restless');
+      const edge = composureNote(manner, 'on edge');
+      expect(restless.length).toBeGreaterThan(20);
+      expect(edge).not.toBe(restless);
+      expect(edge).toContain('still give some kind of answer');
+      expect(leavingNote(manner)).toContain('[stand]');
+      for (const note of [restless, edge, leavingNote(manner)]) expect(note).not.toMatch(/replicant|human|implant/i);
+    }
+    expect(new Set(manners.map(leavingNote)).size).toBe(5);
+  });
+
+  it('puts the note on the latest question only, so the character prompt stays cached', () => {
+    const base = {
+      characterId: c.id,
+      nature: 'human' as const,
+      sophistication: 0,
+      history: [{ question: 'Name?', answer: 'Mara.' }],
+      question: 'And the dog?',
+      manner: 'legalistic' as const,
+    };
+    const plain = toMessages(base);
+    expect(plain.map((m) => m.role)).toEqual(['user', 'assistant', 'user']);
+    expect(plain[2].content).toBe('And the dog?');
+    const edge = toMessages({ ...base, composure: 'on edge' });
+    expect(edge[0].content).toBe('Name?');
+    expect(edge[2].content).toContain('And the dog?');
+    expect(edge[2].content).toContain('Direction for you, not spoken by the examiner');
+    // leaving: there is no question, only the direction
+    const leaving = toMessages({ ...base, question: '', leaving: true });
+    expect(leaving[2].content).toContain('ending this interview now');
+    expect(leaving[2].content).not.toContain('And the dog?');
+    expect(buildSubjectPrompt(c, 'human', 0)).toContain('Direction for you');
   });
 
   it('lets a replicant not know what it is, with nothing to hide but the same gaps', () => {

@@ -59,6 +59,11 @@ export class Hud {
   private readonly meta = el('div', { className: 'meta' });
   private readonly blurb = el('p');
   private readonly count = el('span', { className: 'count' });
+  // how the subject is bearing up: what anyone across the table could see
+  private readonly composure = el('span', {
+    className: 'count',
+    title: 'Hard questions one after another wear a subject down. A plain question lets them settle.',
+  });
   private readonly careerLine = el('span', { className: 'count' });
   private readonly cards = el('div', { id: 'cards', className: 'panel' });
   private readonly transcript = el('div', { id: 'transcript' });
@@ -143,6 +148,7 @@ export class Hud {
       el('div', { className: 'label' }, 'Verdict'),
       el('div', { className: 'row verdicts' }, this.humanButton, this.replicantButton),
       el('div', { className: 'row spaced' }, this.count, manual),
+      el('div', { className: 'row spaced' }, this.composure),
       el('div', { className: 'row spaced' }, this.careerLine, this.nextButton),
       el('div', { className: 'row spaced' }, this.voiceSelect, this.soundSelect),
       el('div', { className: 'row spaced' }, this.eyeSelect, this.viewSelect),
@@ -203,6 +209,8 @@ export class Hud {
     const left = round.budget - round.count;
     this.count.textContent = `Questions ${String(round.count).padStart(2, '0')} / ${round.budget}`;
     this.count.classList.toggle('warn', left <= 3);
+    this.composure.textContent = round.walkedOut ? 'Subject: walked out' : `Subject: ${round.composure}`;
+    this.composure.classList.toggle('warn', round.walkedOut || round.composure === 'on edge');
     if (fresh) {
       this.transcript.replaceChildren();
       this.answerLine = undefined;
@@ -220,20 +228,26 @@ export class Hud {
 
   private refreshControls(): void {
     const over = this.round?.over ?? true;
-    const spent = !!this.round && this.round.count >= this.round.budget;
+    const gone = !!this.round?.walkedOut;
+    const spent = gone || (!!this.round && this.round.count >= this.round.budget);
     this.input.disabled = this.busy || over || spent;
     this.askButton.disabled = this.busy || over || spent;
     this.micButton.disabled = this.busy || over || spent;
     this.humanButton.disabled = over;
     this.replicantButton.disabled = over;
     this.nextButton.hidden = !this.round?.over;
-    this.input.placeholder = spent && !over ? 'No questions left. Give your verdict.' : 'Ask anything…';
+    this.input.placeholder =
+      gone && !over
+        ? 'The chair is empty. Give your verdict.'
+        : spent && !over
+          ? 'No questions left. Give your verdict.'
+          : 'Ask anything…';
   }
 
   private renderCards(): void {
     const round = this.round;
     if (!round) return;
-    const locked = this.busy || round.over || round.count >= round.budget;
+    const locked = this.busy || round.over || round.walkedOut || round.count >= round.budget;
     // the cards follow the order of an interview: settle the subject and take a baseline, then press
     const nodes: Node[] = [];
     let section = '';
@@ -278,6 +292,8 @@ export class Hud {
     if (done) {
       this.answerLine.classList.remove('caret');
       this.offerPin(this.answerLine);
+      // anything they say after this is a new line
+      this.answerLine = undefined;
     }
     this.transcript.scrollTop = this.transcript.scrollHeight;
   }
@@ -312,7 +328,10 @@ export class Hud {
 
   private renderNotes(): void {
     this.notesBox.hidden = this.notes.length === 0;
-    const locked = this.busy || (this.round?.over ?? true) || (!!this.round && this.round.count >= this.round.budget);
+    const locked =
+      this.busy ||
+      (this.round?.over ?? true) ||
+      (!!this.round && (this.round.walkedOut || this.round.count >= this.round.budget));
     this.notesBox.replaceChildren(
       el('div', { className: 'label' }, 'Pinned'),
       ...this.notes.map((note) => {
@@ -345,7 +364,8 @@ export class Hud {
 
   // ---------- replay ----------
   /** Show how far into the response the replay has got, in seconds from the question landing. Nothing to hide it. */
-  setReplay(sinceQuestion: number | undefined): void {
+  /** timed: whether the machine counts the time since the question (it stops doing so at the hardest levels). */
+  setReplay(sinceQuestion: number | undefined, timed = true): void {
     this.replayBanner.hidden = sinceQuestion === undefined;
     this.replayButton.classList.toggle('on', sinceQuestion !== undefined);
     this.replayButton.textContent = sinceQuestion === undefined ? 'Replay' : 'Stop';
@@ -353,7 +373,7 @@ export class Hud {
     const sign = sinceQuestion < 0 ? '−' : '+';
     this.replayBanner.replaceChildren(
       el('span', { className: 'tag' }, `Replay · ${REPLAY.rate === 0.25 ? 'quarter' : REPLAY.rate} speed`),
-      el('strong', {}, `${sign}${Math.abs(sinceQuestion).toFixed(2)} s`),
+      ...(timed ? [el('strong', {}, `${sign}${Math.abs(sinceQuestion).toFixed(2)} s`)] : []),
       el('span', { className: 'tag' }, sinceQuestion < 0 ? 'before the question lands' : 'after the question landed'),
     );
   }
@@ -662,7 +682,7 @@ export class Hud {
           ]
         : []),
       v.truth.temperament,
-      v.manner,
+      v.walkedOut ? `${v.manner}, walked out` : v.manner,
       `difficulty ${v.difficulty}`,
     ].join(' · ');
 

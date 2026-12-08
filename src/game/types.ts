@@ -1,4 +1,5 @@
 import type { Manner } from './manner';
+import type { Composure } from './patience';
 import type { BlinkStyle, Nature, Temperament } from '../sim/model';
 import type { EyeLook } from '../eye/EyeRenderer';
 import type { VoiceSpec } from '../voice/types';
@@ -45,6 +46,10 @@ export interface AskRequest {
   manner?: Manner;
   /** A replicant that does not know it is one. */
   unaware?: boolean;
+  /** How they are bearing up as this question is put. */
+  composure?: Composure;
+  /** They have had enough: no question, they end the interview and go. */
+  leaving?: boolean;
 }
 
 export type QuestionCategory = 'calibration' | 'animal' | 'object' | 'social' | 'memory' | 'moral';

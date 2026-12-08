@@ -582,6 +582,13 @@ export class Machine {
     return ledMat;
   }
 
+  private signal = 1;
+  private signalTarget = 1;
+  /** Whether there is an eye in front of the lens. Without one the main screen shows snow. */
+  setSignal(on: boolean): void {
+    this.signalTarget = on ? 1 : 0;
+  }
+
   /** The eye feed is a camera: its exposure lags changes in light, and its focus hunts. */
   setEyeCamera(gain: number, softness: number): void {
     const u = this.crts[0].uniforms;
@@ -592,6 +599,9 @@ export class Machine {
   // ---------- animation ----------
   update(time: number, bio: Biometrics): void {
     for (const m of this.crts) m.uniforms.uTime.value = time;
+    // the picture drops out in a few frames and comes back as quickly
+    this.signal += (this.signalTarget - this.signal) * 0.25;
+    this.crts[0].uniforms.uSignal.value = this.signal;
     // bellows breathe with the subject
     const spread = 0.045 + 0.075 * bio.breath;
     this.fins.forEach((f, i) => {

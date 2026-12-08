@@ -1,11 +1,15 @@
 import { describe, expect, it } from 'vitest';
+import { advertTimes } from '../audio/Ambience';
+import { ADVERT_LINES } from '../audio/adverts';
 import type { EyeFrame } from '../eye/EyeRenderer';
 import type { StimulusRecord } from '../sim/SubjectSim';
 import { seededRng } from '../sim/rng';
-import { TEMPERAMENTS } from '../sim/model';
+import { TEMPERAMENTS, questionBudget } from '../sim/model';
 import { normalizeCue, cueLabel, CUES, takeSegments } from './cues';
 import { reviewInterview, type AskedQuestion } from './debrief';
 import { MANNERS, pickManner } from './manner';
+import { Patience } from './patience';
+import { scoreVerdict, WALKOUT_PENALTY } from './scoring';
 import { REPLAY, Tape, blend } from './Tape';
 
 const frame = (time: number, pupil: number): EyeFrame =>
@@ -212,5 +216,117 @@ describe('cues for pushing back', () => {
       { kind: 'speech', text: 'I want someone here with me. ' },
       { kind: 'cue', cue: 'stand' },
     ]);
+  });
+});
+
+describe('patience', () => {
+  const lasts = (p: Patience, intensities: (i: number) => number, limit = 60): number => {
+    for (let i = 0; i < limit; i++) if (p.take(intensities(i)) === 'gone') return i + 1;
+    return Infinity;
+  };
+  const fixed = () => 0.5; // a subject of exactly average patience
+
+  it('runs out under hard questions with no let-up, soonest for the frightened and the legalistic', () => {
+    const hammered = (manner: (typeof MANNERS)[number]) => lasts(new Patience(manner, 'calm', 5, fixed), () => 0.8);
+    expect(hammered('frightened')).toBeGreaterThanOrEqual(5);
+    expect(hammered('frightened')).toBeLessThanOrEqual(9);
+    expect(hammered('legalistic')).toBeLessThanOrEqual(10);
+    expect(hammered('combative')).toBeGreaterThan(hammered('frightened'));
+    expect(hammered('cooperative')).toBeGreaterThan(14);
+  });
+
+  it('lasts the interview if the subject is given room to breathe', () => {
+    // two hard questions, then a plain one, over and over
+    // (the least patient subject there is, at every difficulty, for the whole question budget and a quarter as much again)
+    for (const d of [1, 5, 10]) {
+      const paced = lasts(new Patience('frightened', 'nervous', d, fixed), (i) => (i % 3 === 2 ? 0.05 : 0.8));
+      expect(paced).toBeGreaterThan(questionBudget(d) * 1.25);
+    }
+    // baseline questions alone never wear anyone down
+    expect(lasts(new Patience('frightened', 'nervous', 10, fixed), () => 0.1)).toBe(Infinity);
+  });
+
+  it('shows on the way down: settled, restless, on edge, gone', () => {
+    const p = new Patience('legalistic', 'guarded', 5, fixed);
+    const seen: string[] = [p.composure];
+    for (let i = 0; i < 20 && seen[seen.length - 1] !== 'gone'; i++) {
+      const now = p.take(0.75);
+      if (now !== seen[seen.length - 1]) seen.push(now);
+    }
+    expect(seen).toEqual(['settled', 'restless', 'on edge', 'gone']);
+  });
+
+  it('counts the cost of each hard question straight after another, and forgets it after a plain one', () => {
+    const p = new Patience('combative', 'calm', 5, fixed);
+    p.take(0.8);
+    p.take(0.8);
+    expect(p.unbroken).toBe(2);
+    p.take(0.25); // neither wears nor settles
+    expect(p.unbroken).toBe(2);
+    p.take(0.1);
+    expect(p.unbroken).toBe(0);
+  });
+
+  it('is shorter for harder cases and for the nervous, longer for the sedated', () => {
+    const hammered = (t: 'calm' | 'nervous' | 'sedated', d: number) =>
+      lasts(new Patience('combative', t, d, fixed), () => 0.8);
+    expect(hammered('calm', 10)).toBeLessThan(hammered('calm', 1));
+    expect(hammered('nervous', 5)).toBeLessThanOrEqual(hammered('calm', 5));
+    expect(hammered('sedated', 5)).toBeGreaterThan(hammered('calm', 5));
+  });
+
+  it('costs the examiner whatever the verdict', () => {
+    const base = { truth: 'human' as const, difficulty: 5, asked: 8, budget: 20 };
+    const kept = scoreVerdict({ ...base, call: 'human' });
+    const lost = scoreVerdict({ ...base, call: 'human', walkedOut: true });
+    expect(lost.points).toBe(kept.points - WALKOUT_PENALTY * 2);
+    expect(lost.breakdown[lost.breakdown.length - 1].label).toBe('Subject walked out');
+    expect(lost.correct).toBe(true);
+    const wrong = scoreVerdict({ ...base, call: 'replicant', walkedOut: true });
+    expect(wrong.points).toBe(scoreVerdict({ ...base, call: 'replicant' }).points - WALKOUT_PENALTY * 2);
+  });
+
+  it('is explained afterwards', () => {
+    const r = (time: number): StimulusRecord => ({
+      time,
+      intensity: 0.8,
+      latency: 0.4,
+      peakDilation: 0.1,
+      blushDelta: 0.2,
+      bpmDelta: 8,
+      done: true,
+    });
+    const asked: AskedQuestion[] = [0.05, 0.8, 0.1, 0.8, 0.7, 0.9].map((intensity, i) => ({
+      text: `q${i}`,
+      intensity,
+      record: { ...r(i * 10), intensity },
+    }));
+    const review = reviewInterview(asked, [], 'human', 'nervous', 'frightened');
+    expect(review.hindsight[0]).toContain('walked out after 3 hard questions');
+    expect(review.hindsight[0]).toContain('frightened');
+    expect(reviewInterview(asked, [], 'human', 'nervous').hindsight.join(' ')).not.toContain('walked out');
+  });
+});
+
+describe("the advertising barge's announcer", () => {
+  it('names each advert as it takes the screen, and stops before the barge has gone', () => {
+    // 20 s of barge; advert 1 is showing with 2 s left; each is held 4.5 s
+    const times = advertTimes(20, 1, 2, 4.5, 3);
+    expect(times.map(([, advert]) => advert)).toEqual([2, 0, 1, 2]);
+    expect(times[0][0]).toBeCloseTo(2.3);
+    expect(times[1][0] - times[0][0]).toBeCloseTo(4.5);
+    expect(times[times.length - 1][0]).toBeLessThanOrEqual(20 - 3.9);
+  });
+
+  it('names the one already showing only if there is time to say it', () => {
+    expect(advertTimes(20, 0, 4.2, 4.5, 3)[0]).toEqual([0.3, 0]);
+    expect(advertTimes(20, 0, 3, 4.5, 3)[0][1]).toBe(1);
+    expect(advertTimes(2, 0, 4.2, 4.5, 3)).toEqual([]);
+  });
+
+  it('has a line for every advert, short enough to say while it is on the screen', () => {
+    expect(ADVERT_LINES).toHaveLength(3);
+    for (const line of ADVERT_LINES) expect(line.split(/\s+/).length).toBeLessThanOrEqual(10);
+    expect(ADVERT_LINES.join(' ')).toMatch(/Somna.*Vera Lux.*Kestrel/);
   });
 });

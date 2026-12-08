@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Worker } from 'node:worker_threads';
+import { ADVERT_LINES, ADVERT_VOICE } from '../src/audio/adverts';
 import { QUESTION_BANK } from '../src/game/questions';
 import { EXAMINER_VOICE } from '../src/voice/types';
 import { CHARACTERS } from './characters';
@@ -88,8 +89,13 @@ const cacheFile = (text: string, voice: string, speed: number) =>
       .digest('hex')}.wav`,
   );
 
-/** A saved line is worth keeping only if it will be asked for again: prepared questions in the examiner's voice. */
-const isKept = (text: string, voice: string) => prepared.has(text) && voice === EXAMINER_VOICE.kokoro;
+/**
+ * A saved line is worth keeping only if it will be asked for again: prepared
+ * questions in the examiner's voice, and what the advertising barge announces.
+ */
+const isKept = (text: string, voice: string) =>
+  (prepared.has(text) && voice === EXAMINER_VOICE.kokoro) ||
+  (ADVERT_LINES.includes(text) && voice === ADVERT_VOICE.kokoro);
 
 /** Length of a 16-bit mono WAV, from its header. */
 const wavSeconds = (wav: Buffer) => (wav.length - 44) / 2 / wav.readUInt32LE(24);
@@ -201,7 +207,12 @@ export function synthesize(text: string, voice: string, speed: number, urgent = 
 }
 
 // ---------- making the prepared questions ahead of time ----------
-const precompute = { running: false, total: PREPARED_LINES.length, done: 0, made: 0 };
+/** Every line made ahead: the questions in the examiner's voice, then the barge's announcements. */
+const AHEAD: Array<{ text: string; voice: string; speed: number }> = [
+  ...PREPARED_LINES.map((text) => ({ text, voice: EXAMINER_VOICE.kokoro, speed: EXAMINER_VOICE.rate })),
+  ...ADVERT_LINES.map((text) => ({ text, voice: ADVERT_VOICE.kokoro, speed: ADVERT_VOICE.rate })),
+];
+const precompute = { running: false, total: AHEAD.length, done: 0, made: 0 };
 
 /** Speak and save every prepared question not saved already. Yields to speech someone is waiting for. */
 export function precomputePrepared(): void {
@@ -211,14 +222,14 @@ export function precomputePrepared(): void {
   precompute.done = 0;
   precompute.made = 0;
   const startedAt = performance.now();
-  log('server', 'precompute-start', { lines: PREPARED_LINES.length });
+  log('server', 'precompute-start', { lines: AHEAD.length });
   (async () => {
     // wait for the model
     while (state === 'loading') await new Promise((r) => setTimeout(r, 300));
-    for (const text of PREPARED_LINES) {
+    for (const line of AHEAD) {
       if (state !== 'ready') break;
       try {
-        const speech = await synthesize(text, EXAMINER_VOICE.kokoro, EXAMINER_VOICE.rate, false);
+        const speech = await synthesize(line.text, line.voice, line.speed, false);
         if (!speech.cached) precompute.made++;
       } catch (err) {
         console.warn('[vk] could not prepare a question:', err);

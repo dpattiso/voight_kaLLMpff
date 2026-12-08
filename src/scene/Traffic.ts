@@ -241,7 +241,8 @@ const ADVERTS: Array<[number, number, number]> = [
   [0.18, 0.9, 0.86],
   [1.0, 0.66, 0.16],
 ];
-const ADVERT_SECONDS = 4.5;
+/** How long the barge's screen holds each advert. */
+export const ADVERT_SECONDS = 4.5;
 
 /**
  * The barge's adverts, drawn one above another on a single sheet. They are
@@ -400,8 +401,11 @@ export class Traffic {
   onPass: (seconds: number, from: number) => void = () => {};
   /** The hauler has come into hearing. */
   onHauler: (seconds: number, from: number) => void = () => {};
-  /** The advertising barge has come into hearing. */
-  onBarge: (seconds: number, from: number) => void = () => {};
+  /**
+   * The advertising barge has come into hearing. showing: which advert is on
+   * its screen; untilNext: seconds before the screen moves on to the next.
+   */
+  onBarge: (seconds: number, from: number, showing: number, untilNext: number) => void = () => {};
   /** The colour the barge's screen is throwing into the room this frame (black when there is no barge). */
   readonly glow = new THREE.Color(0, 0, 0);
 
@@ -758,8 +762,15 @@ export class Traffic {
         if (!c.heard && Math.abs(u) < (c.hauler ? 3.2 : 3.4)) {
           c.heard = true;
           const from = u < 0 ? -1 : 1;
-          if (c.screen) this.onBarge(c.duration * (1 - c.t), from);
-          else if (c.hauler) this.onHauler(c.duration * (1 - c.t), from);
+          if (c.screen) {
+            const turn = this.time / ADVERT_SECONDS;
+            this.onBarge(
+              c.duration * (1 - c.t),
+              from,
+              Math.floor(turn) % ADVERTS.length,
+              (1 - (turn - Math.floor(turn))) * ADVERT_SECONDS,
+            );
+          } else if (c.hauler) this.onHauler(c.duration * (1 - c.t), from);
           else this.onPass(c.cross, from);
         }
       }

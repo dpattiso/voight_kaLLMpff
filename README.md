@@ -72,6 +72,17 @@ ask for a lawyer, some go quiet or start to get up. That is their manner,
 drawn from temperament and chance, and it says nothing about what they are.
 Some replicants do not know they are replicants.
 
+Nobody sits through it for ever. Hard questions one after another wear a
+subject down (the dossier shows them _settled_, _restless_, _on edge_), and a
+plain question lets them settle. Press an on-edge subject once more and they
+walk out: the chair is empty, you call it on what you have, and it costs you.
+
+Difficulty was retuned for the scope and the replay. People now differ in
+their own flicker of expression as they do in everything else, so an advanced
+replicant's sits inside the human range: an examiner who times every replay
+is right about three times in four at level 10, against two in three from
+the machine alone, and at the hardest levels the replay loses its counter.
+
 Difficulty (1 to 10) sets how advanced the replicants are. The more advanced
 the model, the closer its responses sit to a human's. Higher levels also take
 away the machine's readouts and shorten the question budget.

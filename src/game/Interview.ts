@@ -2,9 +2,10 @@ import { generateSubject, questionBudget, type Nature, type SubjectProfile } fro
 import { askSubject, fetchCharacters, fetchDebrief, rateQuestion } from './api';
 import { scoreVerdict, type ScoreResult } from './scoring';
 import { dealQuestions, type PresetQuestion } from './questions';
-import type { Debrief, Exchange, PublicCharacter } from './types';
+import type { AskRequest, Debrief, Exchange, PublicCharacter } from './types';
 import { cueLabel, takeSegments, type Cue } from './cues';
 import { UNAWARE_CHANCE, pickManner, type Manner } from './manner';
+import { Patience, type Composure } from './patience';
 import { takeSentences } from '../voice/sentences';
 import { EXAMINER_VOICE, wait, type Clip, type VoiceEngine } from '../voice/types';
 
@@ -23,6 +24,8 @@ export interface InterviewHooks {
   onAnswer(textSoFar: string, done: boolean): void;
   onBusy(busy: boolean): void;
   onNotice(message: string): void;
+  /** The subject has got up and gone. The chair is empty. */
+  onWalkout(): void;
   onVerdict(verdict: Verdict): void;
 }
 
@@ -38,6 +41,8 @@ export interface Verdict {
   /** How they took being questioned, and (for a replicant) whether they knew what they were. */
   manner: Manner;
   unaware: boolean;
+  /** They got up and left before the examiner was done. */
+  walkedOut: boolean;
 }
 
 export interface RoundState {
@@ -51,6 +56,17 @@ export interface RoundState {
   over: boolean;
   /** The subject has a cigarette going this round. */
   smoker: boolean;
+  /** How the subject is bearing up: anyone across the table could see it. */
+  composure: Composure;
+  /** They have got up and gone: no more questions. */
+  walkedOut: boolean;
+}
+
+/** An answer as it arrives from the model. */
+interface Reply {
+  answer: string;
+  finished: boolean;
+  failed?: string;
 }
 
 /**
@@ -68,6 +84,7 @@ export class Interview {
   // Hidden from the examiner until the case is closed.
   private manner: Manner = 'cooperative';
   private unaware = false;
+  private patience = new Patience('cooperative', 'calm', 1);
   private offlineNoticed = false;
 
   constructor(
@@ -103,6 +120,7 @@ export class Interview {
     // how they take being questioned comes from temperament and chance, never from what they are
     this.manner = pickManner(character.temperament, Math.random);
     this.unaware = this.profile.nature === 'replicant' && Math.random() < UNAWARE_CHANCE;
+    this.patience = new Patience(this.manner, character.temperament, difficulty, Math.random);
     const smoker = Math.random() < character.smokeChance;
     this.round = {
       character,
@@ -113,6 +131,8 @@ export class Interview {
       difficulty,
       over: false,
       smoker,
+      composure: this.patience.composure,
+      walkedOut: false,
     };
     this.hooks.seat(this.profile, character, smoker);
     this.hooks.onRound(this.round);
@@ -133,6 +153,10 @@ export class Interview {
     const round = this.round;
     const question = text.trim();
     if (!round || round.over || this.busy || !question) return;
+    if (round.walkedOut) {
+      this.hooks.onNotice('The chair is empty. Call it on what you have.');
+      return;
+    }
     if (round.count >= round.budget) {
       this.hooks.onNotice('Question budget spent. Call it.');
       return;
@@ -151,34 +175,10 @@ export class Interview {
             .catch(() => 0.4);
 
     // Start the subject thinking now; hold the words until the question has been read.
-    let answer = '';
-    let finished = false;
-    let failed: string | undefined;
-    const stream = (async () => {
-      try {
-        const request = {
-          characterId: round.character.id,
-          nature: this.profile.nature,
-          sophistication: this.profile.sophistication,
-          history: this.history,
-          question,
-          smoker: round.smoker,
-          manner: this.manner,
-          unaware: this.unaware,
-        };
-        for await (const event of askSubject(request, abort.signal)) {
-          if (event.type === 'delta') answer += event.text;
-          else if (event.type === 'error') failed = event.message;
-          else if (event.offline && !this.offlineNoticed) {
-            this.offlineNoticed = true;
-            this.hooks.onNotice(`Offline stand-in subject: ${event.reason ?? 'no model'}. Answers are canned.`);
-          }
-        }
-      } catch (err) {
-        if (!abort.signal.aborted) failed = err instanceof Error ? err.message : 'The subject could not answer.';
-      }
-      finished = true;
-    })();
+    const { reply, done } = this.hear(
+      { ...this.request(round), question, composure: this.patience.composure },
+      abort.signal,
+    );
 
     // The stimulus lands when the question has been heard in full.
     // A prepared question is sent whole: the server keeps those as audio, so it comes
@@ -197,9 +197,66 @@ export class Interview {
     this.hooks.onAnswerStart();
     await wait(550, abort.signal);
 
-    // Perform the answer as it arrives: speech is spoken sentence by sentence
-    // with the transcript revealed in step, and stage cues are acted out in
-    // between. Later sentences are prepared while earlier ones play.
+    const shown = await this.act(round, reply, abort.signal);
+    await done;
+    if (abort.signal.aborted) return;
+
+    if (reply.failed !== undefined && !reply.answer) {
+      this.hooks.onNotice(reply.failed);
+      round.count--;
+      this.hooks.onRound(round);
+    } else {
+      this.hooks.onAnswer(shown.trim(), true);
+      this.history.push({ question, answer: reply.answer });
+      // every hard question wears at them; a plain one lets them settle
+      round.composure = this.patience.take(intensity);
+      this.hooks.onRound(round);
+      if (round.composure === 'gone') await this.walkOut(round, abort.signal);
+      if (abort.signal.aborted) return;
+    }
+    this.setBusy(false);
+  }
+
+  /** What every request about this subject carries. */
+  private request(round: RoundState): Omit<AskRequest, 'question'> {
+    return {
+      characterId: round.character.id,
+      nature: this.profile.nature,
+      sophistication: this.profile.sophistication,
+      history: this.history,
+      smoker: round.smoker,
+      manner: this.manner,
+      unaware: this.unaware,
+    };
+  }
+
+  /** Put a request to the model. The reply fills in as it arrives. */
+  private hear(request: AskRequest, signal: AbortSignal): { reply: Reply; done: Promise<void> } {
+    const reply: Reply = { answer: '', finished: false };
+    const done = (async () => {
+      try {
+        for await (const event of askSubject(request, signal)) {
+          if (event.type === 'delta') reply.answer += event.text;
+          else if (event.type === 'error') reply.failed = event.message;
+          else if (event.offline && !this.offlineNoticed) {
+            this.offlineNoticed = true;
+            this.hooks.onNotice(`Offline stand-in subject: ${event.reason ?? 'no model'}. Answers are canned.`);
+          }
+        }
+      } catch (err) {
+        if (!signal.aborted) reply.failed = err instanceof Error ? err.message : 'The subject could not answer.';
+      }
+      reply.finished = true;
+    })();
+    return { reply, done };
+  }
+
+  /**
+   * Perform a reply as it arrives: speech is spoken sentence by sentence with
+   * the transcript revealed in step, and stage cues are acted out in between.
+   * Later sentences are prepared while earlier ones play. Returns what was shown.
+   */
+  private async act(round: RoundState, reply: Reply, signal: AbortSignal): Promise<string> {
     const spec = round.character.voice;
     type Item = { kind: 'speech'; text: string; clip: Clip } | { kind: 'cue'; cue: Cue };
     const items: Item[] = [];
@@ -207,8 +264,8 @@ export class Interview {
     const feed = () => {
       // until the first words are out, take an opening clause rather than wait for a full sentence
       const { segments, consumed: used } = takeSegments(
-        answer.slice(consumed),
-        finished,
+        reply.answer.slice(consumed),
+        reply.finished,
         !items.some((i) => i.kind === 'speech'),
       );
       for (const seg of segments) {
@@ -221,7 +278,7 @@ export class Interview {
     };
     const feeder = setInterval(feed, 60);
     let shown = '';
-    for (let next = 0; !abort.signal.aborted;) {
+    for (let next = 0; !signal.aborted;) {
       feed();
       if (next < items.length) {
         const item = items[next++];
@@ -230,33 +287,43 @@ export class Interview {
           const { text, clip } = item;
           await clip.play(
             (f) => this.hooks.onAnswer(before + text.slice(0, Math.ceil(f * text.length)), false),
-            abort.signal,
+            signal,
           );
           shown += text;
         } else {
           shown += `${shown && !shown.endsWith(' ') ? ' ' : ''}${cueLabel(item.cue)} `;
           this.hooks.onAnswer(shown, false);
-          await this.hooks.perform(item.cue, abort.signal);
+          await this.hooks.perform(item.cue, signal);
         }
-      } else if (finished && consumed >= answer.length) {
+      } else if (reply.finished && consumed >= reply.answer.length) {
         break;
       } else {
-        await wait(40, abort.signal);
+        await wait(40, signal);
       }
     }
     clearInterval(feeder);
-    await stream;
-    if (abort.signal.aborted) return;
+    return shown;
+  }
 
-    if (failed !== undefined && !answer) {
-      this.hooks.onNotice(failed);
-      round.count--;
-      this.hooks.onRound(round);
-    } else {
-      this.hooks.onAnswer(shown.trim(), true);
-      this.history.push({ question, answer });
-    }
-    this.setBusy(false);
+  /**
+   * The subject has had enough. They say so, get up and go; the interview is
+   * over, and the examiner has to call it on what there is.
+   */
+  private async walkOut(round: RoundState, signal: AbortSignal): Promise<void> {
+    await wait(700, signal);
+    if (signal.aborted) return;
+    const { reply, done } = this.hear({ ...this.request(round), question: '', leaving: true }, signal);
+    const shown = await this.act(round, reply, signal);
+    await done;
+    if (signal.aborted) return;
+    // whatever was or was not said, they go
+    if (!/\(starts to get up\)\s*$/.test(shown)) await this.hooks.perform('stand', signal);
+    if (signal.aborted) return;
+    if (shown.trim()) this.hooks.onAnswer(shown.trim(), true);
+    round.walkedOut = true;
+    this.hooks.onWalkout();
+    this.hooks.onRound(round);
+    this.hooks.onNotice('The subject has walked out. Call it on what you have.');
   }
 
   /** Close the case. The call is final; the truth comes back with the score. */
@@ -275,6 +342,7 @@ export class Interview {
       difficulty: round.difficulty,
       asked: round.count,
       budget: round.budget,
+      walkedOut: round.walkedOut,
     });
     const debrief = await fetchDebrief(round.character.id, truth.nature).catch((): Debrief => ({
       headline: `${round.character.name} was ${truth.nature === 'human' ? 'human' : 'a replicant'}.`,
@@ -291,6 +359,7 @@ export class Interview {
       difficulty: round.difficulty,
       manner: this.manner,
       unaware: this.unaware,
+      walkedOut: round.walkedOut,
     });
   }
 

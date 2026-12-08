@@ -66,12 +66,28 @@ export class ScriptRunner {
   }
 }
 
+/** Everything an examiner could have seen in an interview: the machine's readings and the face. */
+export interface InterviewRun {
+  records: StimulusRecord[];
+  /** Every flicker of expression: when it began and how long it was held. */
+  flickers: Array<{ start: number; hold: number }>;
+}
+
 /** Run a whole interview without rendering. Deterministic for a given seed. */
 export function runHeadless(
   subject: SubjectProfile | ResponseModel,
   seed: number,
   script: ScriptStep[] = STANDARD_SCRIPT,
 ): StimulusRecord[] {
+  return runInterview(subject, seed, script).records;
+}
+
+/** As runHeadless, and also what the scope would have shown. */
+export function runInterview(
+  subject: SubjectProfile | ResponseModel,
+  seed: number,
+  script: ScriptStep[] = STANDARD_SCRIPT,
+): InterviewRun {
   const rng = seededRng(seed);
   const model = 'profile' in subject ? subject : buildModel(subject, rng);
   const sim = new SubjectSim(model, rng);
@@ -85,7 +101,7 @@ export function runHeadless(
     sim.stimulate(step.intensity);
   }
   advance(9);
-  return sim.records.map((r) => ({ ...r }));
+  return { records: sim.records.map((r) => ({ ...r })), flickers: sim.expression.log.map((f) => ({ ...f })) };
 }
 
 export interface ResponseSummary {

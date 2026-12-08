@@ -44,17 +44,20 @@ Nothing here is scheduled.
 
 - Traffic, further (craft now fly spline paths in three dimensions outside
   the window: near lanes, the middle air, far lanes, a rare slow hauler with
-  searchlights, and a rarer advertising barge with a lit screen and a
-  jingle): more adverts, and moving ones; a spoken advert (it would need
-  its own script and voice); craft that bank into their turns; rain
-  streaking the glass in front of them.
+  searchlights, and a rarer advertising barge with a lit screen, a jingle
+  and an announcer who names each advert as it comes up): more adverts, and
+  moving ones; the announcer in the browser voice when the neural one is not
+  in use; craft that bank into their turns.
 
 - Hand-modelled machine (Blender, GLB) to replace the code-built geometry.
 - Make the sensor arm and lens a visible feature rather than tucked behind
   the housing.
 - A visible table surface with reflections of the screens.
-- Dust motes in the light shafts; rain visible on the window.
-- An ashtray and a visible cigarette; the examiner's own.
+- Atmosphere, further (there is now rain on the window glass, dust that
+  glints in the light shafts, and the examiner's ashtray with a cigarette
+  burning on its rim): rain in the window as the eye reflects it; drops that
+  bend the view rather than only darken it; the ember lighting the inside of
+  the dish; ash that grows and falls; the examiner able to take a drag.
 - A speeder's shadow sweeping through the smoke shafts as a moving wedge
   (they currently dim as a whole), and the flyer's searchlight as a beam.
 - A screen-space lens streak on every bright highlight, not just the window.
@@ -114,9 +117,15 @@ Nothing here is scheduled.
   counter.
 - Notes, further: have the machine compare a retelling with the pinned
   original and show what changed; pin a claim from the dossier.
-- Pushing back, further: a subject who actually leaves if pressed too far
-  (ending the interview unresolved); a lawyer who arrives; manner that shifts
-  during the interview as the questions get harder.
+- Pushing back, further (a subject pressed too far now gets up and leaves,
+  and shows it coming): a third verdict, "released without finding", for
+  when they have gone; a lawyer who arrives; something the examiner can do
+  to settle a subject besides spending a question (offer a cigarette, a
+  glass of water, a pause).
+- Difficulty, further: the reference examiners judge the machine and the
+  scope only. One that also judged the spoken answers (thin memories,
+  word-for-word retelling) would let the three be balanced against each
+  other.
 - The debrief, further: judge the spoken answers too (was the memory thin,
   did the retelling match), not only what the machine read.
 - Career reset button.

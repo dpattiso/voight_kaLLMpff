@@ -28,6 +28,7 @@ uniform float uSoft;
 uniform float uContrast;
 uniform float uBleach;   // 0 clean .. 1 a washed-out, overdriven picture
 uniform float uStatic;   // 0 clean .. 1 snow, rolling interference and line dropouts
+uniform float uSignal;   // 1 a picture .. 0 nothing coming down the cable: snow only
 uniform float uRoll;     // 0 a steady picture .. 1 the scan seen crawling down it, as a tube looks to a camera
 uniform vec3 uTint;
 
@@ -91,6 +92,8 @@ void main() {
   // static: coarse snow at the tube's own resolution over a finer grain, heavier in the dark
   vec2 cell = floor(uv * vec2(uLines * 1.3, uLines));
   float snow = hash(cell + floor(uTime * 30.0) * 17.0);
+  // with nothing coming down the cable the picture goes and the tube shows only its own noise
+  col = col * uSignal + (1.0 - uSignal) * (0.035 + 0.30 * snow * snow * snow);
   float grain = hash(uv * vec2(733.0, 517.0) + fract(uTime) * 91.0);
   col += ((snow - 0.5) * 0.65 * uStatic + (grain - 0.5)) * uNoise * (1.0 + uStatic) * (1.25 - 0.5 * min(luma, 1.0));
   col += step(0.9988, snow) * 0.45 * uStatic;                                            // the odd white speck
@@ -143,6 +146,7 @@ export function createCrtMaterial(map: THREE.Texture, opts: CrtOptions = {}): TH
       uContrast: { value: opts.contrast ?? 1 },
       uBleach: { value: opts.bleach ?? 0 },
       uStatic: { value: opts.static ?? 0 },
+      uSignal: { value: 1 },
       uRoll: { value: opts.roll ?? 0 },
       uTint: { value: new THREE.Color(opts.tint ?? 0xffffff) },
     },

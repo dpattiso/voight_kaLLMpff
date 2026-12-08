@@ -125,6 +125,14 @@ export const BASIC_REPLICANT_TRAITS: ResponseTraits = {
  */
 export const MAX_CONVERGENCE = 0.94;
 
+/**
+ * How much one person's flicker of expression differs from the next person's
+ * (standard deviation, as a fraction). With the response run back at quarter
+ * speed the examiner can time a flicker closely, so it is this spread, not the
+ * difficulty of seeing it, that an advanced replicant hides in.
+ */
+export const MICRO_SPREAD = { delay: 0.16, hold: 0.28, chance: 0.1 };
+
 const TRAIT_KEYS = Object.keys(HUMAN_TRAITS) as Array<keyof ResponseTraits>;
 
 /** The difficulty curve: as sophistication rises, every tell converges on the human value. */
@@ -164,6 +172,11 @@ export function buildModel(
     blinkFlutter: blink.flutter,
     blinkHeavy: blink.heavy,
   };
+  // Faces differ as much as pulses do. Drawn after everything else so the
+  // readings above come out the same as they always did for a given seed.
+  m.microDelay *= vary(MICRO_SPREAD.delay);
+  m.microHold *= vary(MICRO_SPREAD.hold);
+  m.microChance = clamp(m.microChance * vary(MICRO_SPREAD.chance), 0, 1);
   switch (profile.temperament) {
     case 'nervous':
       m.baseline.bpm += 18;

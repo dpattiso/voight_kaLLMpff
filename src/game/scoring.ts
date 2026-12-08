@@ -8,6 +8,8 @@ export interface ScoreInput {
   difficulty: number;
   asked: number;
   budget: number;
+  /** The subject got up and left before the examiner was done. */
+  walkedOut?: boolean;
 }
 
 export interface ScoreResult {
@@ -22,12 +24,15 @@ export interface ScoreResult {
 export const difficultyMultiplier = (difficulty: number) =>
   1 + (Math.min(MAX_DIFFICULTY, Math.max(MIN_DIFFICULTY, difficulty)) - 1) * 0.25;
 
+/** What it costs, before the difficulty multiplier, to press a subject until they leave. */
+export const WALKOUT_PENALTY = 40;
+
 /**
  * Score a verdict. A correct call earns more the fewer questions it took; a
  * wrong call costs more than a right one earns, so guessing loses on average.
  * Retiring a human is the worst outcome.
  */
-export function scoreVerdict({ truth, call, difficulty, asked, budget }: ScoreInput): ScoreResult {
+export function scoreVerdict({ truth, call, difficulty, asked, budget, walkedOut }: ScoreInput): ScoreResult {
   const mult = difficultyMultiplier(difficulty);
   const correct = truth === call;
   const outcome: Outcome =
@@ -49,6 +54,8 @@ export function scoreVerdict({ truth, call, difficulty, asked, budget }: ScoreIn
   } else {
     breakdown.push({ label: 'Replicant walked free', points: -Math.round(160 * mult) });
   }
+  // losing the subject is the examiner's failure, whatever the call
+  if (walkedOut) breakdown.push({ label: 'Subject walked out', points: -Math.round(WALKOUT_PENALTY * mult) });
   return { outcome, correct, points: breakdown.reduce((sum, b) => sum + b.points, 0), breakdown };
 }
 
