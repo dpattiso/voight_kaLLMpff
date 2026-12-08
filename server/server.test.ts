@@ -17,6 +17,20 @@ describe('characters', () => {
     expect(new Set(CHARACTERS.map((c) => c.look.skin.join())).size).toBeGreaterThan(4);
   });
 
+  it('have eyes of different shapes, and heavier lashes where there is eye shadow', () => {
+    expect(new Set(CHARACTERS.map((c) => `${c.look.tilt}/${c.look.openness}/${c.look.roundness}/${c.look.hooded}`)).size).toBeGreaterThan(12);
+    const made = CHARACTERS.filter((c) => c.look.shadow >= 0.5);
+    const bare = CHARACTERS.filter((c) => c.look.shadow === 0);
+    expect(made.length).toBeGreaterThanOrEqual(3);
+    const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
+    expect(mean(made.map((c) => c.look.lashes))).toBeGreaterThan(mean(bare.map((c) => c.look.lashes)) + 0.4);
+    for (const c of CHARACTERS) {
+      expect(c.look.shadowColor).toHaveLength(3);
+      expect(c.look.openness).toBeGreaterThan(0.75);
+      expect(c.look.openness).toBeLessThan(1.2);
+    }
+  });
+
   it('have unique ids and valid temperaments', () => {
     expect(new Set(CHARACTERS.map((c) => c.id)).size).toBe(CHARACTERS.length);
     for (const c of CHARACTERS) expect(TEMPERAMENTS).toContain(c.temperament);

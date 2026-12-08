@@ -7,7 +7,7 @@ import { SCLERA_SPAN } from './eyeBake';
 // that does not change from frame to frame is baked into textures (eyeBake.ts).
 
 /** Iris radius as a fraction of half the picture height. Smaller shows more of the lids. */
-export const IRIS_RADIUS = 0.9;
+export const IRIS_RADIUS = 0.78;
 
 export const eyeVertex = /* glsl */ `
 varying vec2 vUv;
@@ -53,6 +53,13 @@ uniform float uLiner;     // eyeliner and mascara
 uniform float uBloodshot;
 uniform float uTears;     // 0 dry .. 1 welling up
 uniform float uSmoke;     // cigarette smoke drifting past the lens
+uniform float uTilt;      // how much higher the outer corner sits than the inner
+uniform float uOpen;      // how wide the lids part, around 1
+uniform float uRound;     // -1 narrow and pointed .. 1 round
+uniform float uHood;      // 0 open crease .. 1 heavily hooded lid
+uniform float uShadow;    // eye shadow strength
+uniform vec3  uShadowCol;
+uniform float uLash;      // 0 natural .. 1 heavy, mascaraed lashes
 
 // baked detail
 uniform sampler2D tIris;   // unwrapped iris: rgb colour, a fibre relief
@@ -60,9 +67,14 @@ uniform sampler2D tSclera; // vein pattern in the white of the eye
 uniform sampler2D tNoise;  // tiling noise: r smooth, g and b layered, a fine
 
 const float IRIS_R = ${IRIS_RADIUS.toFixed(3)};
-const float GLOBE_R = 2.0;                              // eyeball radius in the same units
+const float GLOBE_R = 1.75;                              // eyeball radius in the same units
 const float CORNEA_K = 0.78;                            // how steeply the cornea bulges
 const vec3 VIEW = vec3(0.0, 0.0, 1.0);
+// The eye sits a little right of centre so the lids can be seen closing toward the inner corner.
+const float EYE_X = 0.16;
+// Corners of the eye, measured from the centre of the iris: inner (by the nose) and outer.
+const float X_IN = -1.80;
+const float X_OUT = 1.98;
 const vec3 EMBER_DIR = vec3(0.243, -0.777, 0.580);
 
 float hash2(vec2 p) {
@@ -140,7 +152,7 @@ float lashRow(float x, float d, float density, float lenBase, float lenVar, floa
 
 // Skin of an eyelid, lit as a surface draped over the eyeball. hgt is a small
 // height map (wrinkles) whose slope bends the surface normal.
-vec3 lidSkin(vec2 s, float hgt, float redness, float occlusion, vec2 shade) {
+vec3 lidSkin(vec2 s, float hgt, float redness, float occlusion, vec2 shade, vec4 tint) {
   float pores = texture2D(tNoise, (s * 105.0 + 5.0) / 64.0).a;
   vec2 q = s - vec2(0.0, -0.05);
   vec3 n = normalize(vec3(q, sqrt(max(GLOBE_R * GLOBE_R - dot(q, q), 0.08))));
@@ -149,12 +161,13 @@ vec3 lidSkin(vec2 s, float hgt, float redness, float occlusion, vec2 shade) {
   vec3 flushed = uSkin * vec3(0.96, 0.66, 0.68) + vec3(0.03, 0.0, 0.0);
   vec3 base = mix(uSkin, flushed, clamp(redness, 0.0, 1.0));
   base += vec3(0.14, 0.02, 0.015) * uBlush;
+  base = mix(base, tint.rgb, tint.a * 0.88);                     // make-up sits on top of the skin
   base *= (0.88 + 0.2 * hgt) * (0.94 + 0.12 * pores);            // creases and pores hold less light
   vec3 light = lightDiffuse(n, 0.34, shade);
   // blood under the skin warms the light where it thins toward shadow
   float lum = dot(light, vec3(0.3, 0.5, 0.2));
   vec3 lit = base * light * mix(vec3(1.0, 0.76, 0.68), vec3(1.0), smoothstep(0.1, 0.7, lum));
-  lit += lightSpecular(n, 26.0, shade) * 0.08;                   // faint sheen
+  lit += lightSpecular(n, 26.0, shade) * (0.08 + 0.10 * tint.a);  // faint sheen, more over powder
   return lit * occlusion;
 }
 
@@ -162,21 +175,32 @@ void main() {
   // The head moves in front of a fixed camera, so everything is drawn in head space.
   vec2 screen = (vUv * 2.0 - 1.0) * vec2(uAspect, 1.0);
   float cr = cos(uHeadRoll), sr = sin(uHeadRoll);
-  vec2 s = mat2(cr, -sr, sr, cr) * (screen - uHead) / uHeadScale;
+  vec2 s = mat2(cr, -sr, sr, cr) * (screen - uHead) / uHeadScale - vec2(EYE_X, 0.0);
   vec2 p = (s - uGaze) / IRIS_R;                     // iris space, radius 1
   float rr = length(p);
   float a = atan(p.y, p.x);
   vec2 dir = rr > 1e-4 ? p / rr : vec2(1.0, 0.0);
   vec2 shade = lightShade(s);
 
-  // Eyelid edges first, so covered pixels can skip the expensive eyeball. The
-  // lids follow the gaze up and down, and the upper lid closes onto the lower.
+  // Eyelid edges first, so covered pixels can skip the expensive eyeball.
+  //
+  // The opening between the lids is an almond, not an oval. It runs from the
+  // inner corner by the nose (left: lower and rounder) to the outer corner
+  // (right: a little higher and sharper). The upper lid peaks on the nose side
+  // of centre; the lower lid dips on the outer side. The lids follow the gaze
+  // up and down, and the upper lid closes onto the lower.
   float b = uBlink * uBlink * (3.0 - 2.0 * uBlink);
   float follow = uGaze.y * 0.55;
   float x2 = s.x * s.x;
-  float yLo = mix(-0.845 - 0.3 * uLidLift + 0.35 * follow, -0.72, b) + 0.105 * x2 - 0.02 * s.x;
-  float upOpen = 0.775 - 0.07 * uAge + uLidLift + follow - 0.155 * x2 + 0.035 * s.x - 0.012 * x2 * s.x;
-  float yUp = mix(upOpen, -0.724 + 0.105 * x2 - 0.02 * s.x, b);
+  float u = clamp((s.x - X_IN) / (X_OUT - X_IN), 0.0, 1.0);        // 0 at the inner corner, 1 at the outer
+  float base = mix(-0.10 - 0.5 * uTilt, 0.05 + 0.5 * uTilt, u);    // the line joining the corners
+  float sharp = 0.78 - 0.24 * uRound;                              // lower fills out the corners, higher pinches them
+  float arcUp = pow(sin(3.14159265 * pow(u, 0.80)), sharp);
+  float arcLo = pow(sin(3.14159265 * pow(u, 1.20)), sharp + 0.12);
+  float upH = (0.69 - 0.06 * uAge) * uOpen + uLidLift + follow;
+  float loH = 0.70 * uOpen + 0.3 * uLidLift - 0.35 * follow;
+  float yLo = base - loH * mix(1.0, 0.84, b) * arcLo;              // the lower lid rises a little on a blink
+  float yUp = mix(base + upH * arcUp, yLo - 0.004, b);
   float dUp = yUp - s.y;       // >0 below the upper lid
   float dLo = s.y - yLo;       // >0 above the lower lid
   bool onEye = dUp > -0.03 && dLo > -0.03;
@@ -262,6 +286,14 @@ void main() {
     col += uAmbient * 1.5 * pow(1.0 - nSurf.z, 2.6);
   }
 
+  // ---------- inner corner: the small pink fold beside the nose ----------
+  float corner = smoothstep(X_IN + 0.52, X_IN + 0.16, s.x);
+  if (onEye && corner > 0.0) {
+    vec3 flesh = vec3(0.80, 0.37, 0.35) * (0.8 + 0.3 * tn(s * 26.0)) * lightDiffuse(nGlobe, 0.6, shade);
+    flesh += lightSpecular(normalize(nGlobe + vec3(0.12 * (tn(s * 30.0) - 0.5), 0.0, 0.0)), 30.0, shade) * 0.3;
+    col = mix(col, flesh, corner);
+  }
+
   // ---------- shadow and moisture where the lids meet the eye ----------
   col *= 1.0 - 0.66 * smoothstep(0.46, 0.0, dUp);            // soft shadow under the upper lid
   col *= 1.0 - 0.42 * exp(-max(dUp, 0.0) / 0.03);            // tight contact shadow at the lash line
@@ -276,24 +308,27 @@ void main() {
   if (dUp < 0.012) {
     float e = max(-dUp, 0.0);                                 // distance above the lid margin
     // The crease sits just above the lid when open and unrolls as the lid closes.
-    float creaseAt = mix(0.30, 0.98, b) + 0.05 * x2;
+    float creaseAt = mix(0.30 * (1.0 - 0.72 * uHood), 0.98, b) + 0.05 * x2;   // a hooded lid folds close to the lashes
     float v = e / creaseAt;                                   // 0 at the margin, 1 at the crease
     float foldDepth = 1.0 - 0.72 * b;
     // fine wrinkles run along the lid and stretch out with it
     float warp = tn(vec2(s.x * 2.4, v * 2.0 + uSeed));
     float lines = 1.0 - abs(2.0 * tf(vec2(s.x * 1.5 + 1.4 * warp, v * 4.2 + 0.8 * warp + uSeed)) - 1.0);
     lines = smoothstep(0.35, 1.0, lines);
-    float hgt = (0.2 + 0.4 * uAge) * lines * (1.0 - 0.5 * b) * smoothstep(1.6, 0.9, v) + 0.26 * tn(s * 17.0 + 2.0);
+    // (on a hooded lid the visible strip is too narrow for them: they would read as streaks)
+    float hgt = (0.2 + 0.4 * uAge) * (1.0 - 0.75 * uHood * (1.0 - b)) * lines * (1.0 - 0.5 * b) * smoothstep(1.6, 0.9, v) + 0.26 * tn(s * 17.0 + 2.0);
     float below = max(1.0 - v, 0.0) * creaseAt;               // distance below the crease
     float above = max(v - 1.0, 0.0) * creaseAt;
     float foldShadow = exp(-pow(below / 0.05, 2.0)) * step(v, 1.0) * foldDepth;
     float foldBulge = exp(-pow((above - 0.075) / 0.06, 2.0)) * step(1.0, v) * foldDepth;
-    float occ = (1.0 - 0.58 * foldShadow) * (1.0 + 0.16 * foldBulge);
+    float occ = (1.0 - (0.58 + 0.2 * uHood) * foldShadow) * (1.0 + (0.16 + 0.2 * uHood) * foldBulge);
     occ *= 1.0 - 0.5 * exp(-e / 0.022);                       // dark lash line along the margin
     occ *= 1.0 - 0.8 * uLiner * exp(-e / 0.045);              // eyeliner
     occ *= 1.0 - 0.18 * smoothstep(0.9, 1.9, abs(s.x));       // falls away toward the corners
     float red = 0.08 + 0.42 * exp(-e / 0.07) + 0.25 * foldShadow + 0.3 * uTears * exp(-e / 0.12);
-    vec3 lid = lidSkin(s, hgt, red, occ, shade);
+    // eye shadow: from the lashes up over the crease, heavier toward the outer corner, a little uneven
+    float powder = uShadow * smoothstep(1.7, 0.55, v) * (0.5 + 0.5 * exp(-e / 0.3)) * (0.72 + 0.28 * tn(s * 8.0 + 3.0)) * (0.75 + 0.45 * u);
+    vec3 lid = lidSkin(s, hgt, red, occ, shade, vec4(uShadowCol, clamp(powder, 0.0, 1.0)));
     col = mix(col, lid, smoothstep(0.004, -0.008, dUp));
   }
 
@@ -306,7 +341,8 @@ void main() {
     float hgt = (0.18 + 0.36 * uAge) * lines * smoothstep(0.03, 0.14, e) + 0.26 * tn(s * 17.0 + 9.0);
     float bag = exp(-pow((e - 0.36 - 0.04 * x2) / 0.06, 2.0));   // the soft fold under the eye
     float occ = (1.0 - (0.16 + 0.22 * uAge) * bag) * (1.0 - 0.15 * smoothstep(0.9, 1.9, abs(s.x)));
-    vec3 lid = lidSkin(s, hgt, 0.08 + 0.38 * exp(-e / 0.08) + 0.18 * bag + 0.35 * uTears * exp(-e / 0.15), occ, shade);
+    float smudge = uShadow * 0.5 * exp(-max(e - 0.05, 0.0) / 0.08) * (0.6 + 0.6 * u);   // shadow smudged under the lashes
+    vec3 lid = lidSkin(s, hgt, 0.08 + 0.38 * exp(-e / 0.08) + 0.18 * bag + 0.35 * uTears * exp(-e / 0.15), occ, shade, vec4(uShadowCol, clamp(smudge, 0.0, 1.0)));
     // the waterline: the wet inner rim of the lid, facing up toward the camera
     float rim = smoothstep(0.050, 0.034, e);
     vec3 water = vec3(0.86, 0.50, 0.47) * (0.72 + 0.28 * tn(vec2(s.x * 30.0, e * 60.0))) * lightDiffuse(vec3(0.0, 0.5, 0.87), 0.5, shade);
@@ -315,19 +351,22 @@ void main() {
     lid *= 1.0 - (0.25 + 0.5 * uLiner) * exp(-pow((e - 0.055) / 0.012, 2.0));   // lash line just below the rim
     col = mix(col, lid, smoothstep(0.004, -0.008, dLo));
     // sparse lower lashes
-    float lower = lashRow(s.x + 0.11, e - 0.05, 13.0, 0.06, 0.06 + 0.03 * uLiner, 0.0065, 31.0);
-    col = mix(col, vec3(0.03, 0.02, 0.018), lower * (0.6 + 0.3 * uLiner));
+    float lower = lashRow(s.x + 0.11, e - 0.05, 13.0 + 6.0 * uLash, 0.06, 0.06 + 0.05 * uLash, 0.0065 * (1.0 + 0.6 * uLash), 31.0);
+    lower *= smoothstep(0.03, 0.18, u) * smoothstep(1.0, 0.9, u);
+    col = mix(col, vec3(0.03, 0.02, 0.018), lower * (0.6 + 0.35 * uLash));
   }
 
   // ---------- upper lashes ----------
   // Rooted along the lid margin, fanning outward toward the corners. They ride
   // with the lid, so they stay in view when the eye is half closed.
   float ld = dUp + 0.012;
-  if (ld > -0.004 && ld < 0.42) {
+  if (ld > -0.004 && ld < 0.52) {
     float lxr = s.x / (1.0 + 0.5 * max(ld, 0.0));             // fan: lashes lean away from the centre
-    float mascara = 1.0 + 0.4 * uLiner;
-    float lash = max(lashRow(lxr, ld, 23.0, 0.17 * mascara, 0.13 * mascara, 0.0115 * mascara, 3.0),
-                     lashRow(lxr + 0.021, ld, 15.0, 0.11 * mascara, 0.10 * mascara, 0.0095 * mascara, 11.0));
+    float thick = 1.0 + 0.9 * uLash;                          // mascara thickens and lengthens them
+    float longer = (1.0 + 0.45 * uLash) * (0.78 + 0.5 * u);   // and they run longer toward the outer corner
+    float lash = max(lashRow(lxr, ld, 23.0 + 9.0 * uLash, 0.17 * longer, 0.13 * longer, 0.0115 * thick, 3.0),
+                     lashRow(lxr + 0.021, ld, 15.0 + 8.0 * uLash, 0.11 * longer, 0.10 * longer, 0.0095 * thick, 11.0));
+    lash *= smoothstep(0.02, 0.16, u) * smoothstep(1.0, 0.92, u);   // none in the corners themselves
     col = mix(col, vec3(0.014, 0.010, 0.009), lash * 0.94);
   }
 

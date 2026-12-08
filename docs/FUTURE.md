@@ -9,12 +9,13 @@ Nothing here is scheduled.
   corners, deeper subsurface scattering.
 - Lashes that curl in depth and cast a soft shadow on the eye.
 - A tear that actually forms and runs, rather than only a brighter tear line.
-- Inner corner (caruncle) and a view wide enough to show it on a glance.
+- A view wide enough to show the whole inner corner on a glance, and the
+  outer corner at all.
+- Eyebrows, for the wider shots, and brow movement as expression.
 - Pupil shape that goes slightly irregular at small sizes.
 - Reflections in the cornea taken from the actual scene (the examiner, the
   machine's screens) rather than a drawn window.
 - Iris seen through the cornea with true refraction as the eye turns.
-- The `?debug&eye` view can render zoomed in after the window is resized.
 - Motion, further: head turns rather than only shifts; more cues (a laugh, a
   shrug felt as a head movement, a flinch).
 

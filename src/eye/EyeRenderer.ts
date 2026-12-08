@@ -27,9 +27,26 @@ export interface EyeLook {
   liner: number;
   /** 0 clear .. 1 tired and red. */
   bloodshot: number;
+  /** How much higher the outer corner sits than the inner: about -0.03 (downturned) to 0.12 (upswept). */
+  tilt: number;
+  /** How wide the lids part: about 0.82 (narrow, heavy) to 1.12 (wide). */
+  openness: number;
+  /** -1 narrow and pointed at the corners .. 1 round. */
+  roundness: number;
+  /** 0 open crease .. 1 hooded: the fold sits right down on the lashes. */
+  hooded: number;
+  /** 0 none .. 1 heavy eye shadow. */
+  shadow: number;
+  /** Eye shadow colour, linear RGB. */
+  shadowColor: [number, number, number];
+  /** 0 natural .. 1 thick, long, mascaraed lashes. */
+  lashes: number;
 }
 
-export const DEFAULT_LOOK: EyeLook = { skin: [0.62, 0.45, 0.37], age: 0.35, liner: 0, bloodshot: 0.1 };
+export const DEFAULT_LOOK: EyeLook = {
+  skin: [0.62, 0.45, 0.37], age: 0.35, liner: 0, bloodshot: 0.1,
+  tilt: 0.04, openness: 1, roundness: 0, hooded: 0.2, shadow: 0, shadowColor: [0.1, 0.09, 0.1], lashes: 0.15,
+};
 
 /** Renders the procedural eye into a texture that the CRT screen samples. */
 export class EyeRenderer {
@@ -99,6 +116,13 @@ export class EyeRenderer {
         uBloodshot: { value: 0 },
         uTears: { value: 0 },
         uSmoke: { value: 0 },
+        uTilt: { value: 0.04 },
+        uOpen: { value: 1 },
+        uRound: { value: 0 },
+        uHood: { value: 0.2 },
+        uShadow: { value: 0 },
+        uShadowCol: { value: new THREE.Vector3() },
+        uLash: { value: 0.15 },
         tIris: { value: this.irisBake.texture },
         tSclera: { value: this.scleraBake.texture },
         tNoise: { value: makeNoiseTexture() },
@@ -162,6 +186,13 @@ export class EyeRenderer {
     u.uAge.value = look.age;
     u.uLiner.value = look.liner;
     u.uBloodshot.value = look.bloodshot;
+    u.uTilt.value = look.tilt;
+    u.uOpen.value = look.openness;
+    u.uRound.value = look.roundness;
+    u.uHood.value = look.hooded;
+    u.uShadow.value = look.shadow;
+    (u.uShadowCol.value as THREE.Vector3).fromArray(look.shadowColor);
+    u.uLash.value = look.lashes;
   }
 
   /** Light the eye from the room's current lighting. ember: 0..1 glow of a cigarette. */

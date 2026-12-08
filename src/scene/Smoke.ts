@@ -1,27 +1,18 @@
 import * as THREE from 'three';
 
-const vertex = /* glsl */ `
+const sheetVertex = /* glsl */ `
 varying vec2 vUv;
 void main() {
   vUv = uv;
   gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
 }
 `;
-
-const fragment = /* glsl */ `
-precision highp float;
+const quadVertex = /* glsl */ `
 varying vec2 vUv;
-uniform float uTime;
-uniform float uDensity;
-uniform float uSpeed;
-uniform float uScale;
-uniform float uShafts;
-uniform float uAspect;
-uniform float uOffset;
-uniform vec2 uLightPos;
-uniform vec3 uColLit;
-uniform vec3 uColShade;
+void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }
+`;
 
+const NOISE = /* glsl */ `
 float hash(vec2 p) {
   p = fract(p * vec2(123.34, 456.21));
   p += dot(p, p + 45.32);
@@ -33,6 +24,20 @@ float noise(vec2 x) {
   return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x),
              mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
 }
+`;
+
+// The costly part: how thick the smoke is at each point. Computed small and
+// only every few frames. It holds nothing but the smoke itself, so it can be
+// slid along between computations without anything else moving with it.
+const densityFragment = /* glsl */ `
+precision highp float;
+varying vec2 vUv;
+uniform float uTime;
+uniform float uSpeed;
+uniform float uScale;
+uniform float uAspect;
+uniform float uOffset;
+${NOISE}
 // Layered noise. Fewer octaves where the result only steers other noise:
 // fine detail there is invisible and costs the same as anywhere else.
 float fbm(vec2 p, int octaves) {
@@ -46,7 +51,6 @@ float fbm(vec2 p, int octaves) {
   }
   return s;
 }
-
 void main() {
   float t = uTime * uSpeed;
   vec2 q = vUv * vec2(uAspect, 1.0) * uScale + uOffset;
@@ -58,13 +62,35 @@ void main() {
   float d = fbm(q + 2.2 * w2, 5);
   float wisps = fbm(q * 2.6 + 3.0 * w + vec2(t * 0.22, 0.0), 4);
   d = smoothstep(0.30, 0.86, d * 0.72 + wisps * 0.36);
+  gl_FragColor = vec4(d, d, d, 1.0);
+}
+`;
 
+// The cheap part, done for every pixel of the sheet every frame: light the
+// smoke. The window glow and the shafts through the blinds are fixed in the
+// room, so they are worked out here, at the sheet's own coordinates, and stay
+// put while the smoke drifts through them.
+const sheetFragment = /* glsl */ `
+precision highp float;
+varying vec2 vUv;
+uniform sampler2D tMap;
+uniform vec2 uShift;
+uniform float uNow;
+uniform float uDensity;
+uniform float uShafts;
+uniform float uAspect;
+uniform vec2 uLightPos;
+uniform vec3 uColLit;
+uniform vec3 uColShade;
+${NOISE}
+void main() {
+  float d = texture2D(tMap, vUv + uShift).r;
   vec2 lp = (vUv - uLightPos) * vec2(uAspect, 1.0);
   float ld = length(lp);
   float lit = exp(-ld * 1.5);
   float ang = atan(lp.y, lp.x);
   float rays = 0.5 + 0.5 * sin(ang * 44.0 + 2.0 * sin(ang * 7.0));
-  rays = rays * rays * (0.6 + 0.4 * noise(vec2(ang * 9.0, t * 0.4)));
+  rays = rays * rays * (0.6 + 0.4 * noise(vec2(ang * 9.0, uNow * 0.4)));
   float shafts = rays * exp(-ld * 0.9) * uShafts;
 
   vec3 col = mix(uColShade, uColLit, clamp(lit * 1.3 + shafts, 0.0, 1.0));
@@ -75,18 +101,6 @@ void main() {
          * smoothstep(0.0, 0.12, vUv.y) * smoothstep(1.0, 0.88, vUv.y);
   gl_FragColor = vec4(col, clamp(alpha, 0.0, 1.0));
 }
-`;
-
-const blitFragment = /* glsl */ `
-precision highp float;
-varying vec2 vUv;
-uniform sampler2D tMap;
-uniform vec2 uShift;
-void main() { gl_FragColor = texture2D(tMap, vUv + uShift); }
-`;
-const quadVertex = /* glsl */ `
-varying vec2 vUv;
-void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }
 `;
 
 export interface SmokeOptions {
@@ -102,57 +116,59 @@ export interface SmokeOptions {
   resolution?: number;
 }
 
-/**
- * One drifting sheet of smoke. The expensive noise runs in a small off-screen
- * texture; the sheet in the scene only samples it, which keeps full-resolution
- * frames cheap.
- */
+/** One drifting sheet of smoke, lit by the window. */
 export class SmokeLayer {
-  readonly mesh: THREE.Mesh;
+  readonly mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
+  /** uDensity, uShafts and uSpeed may be changed at any time. */
   readonly uniforms: Record<string, THREE.IUniform>;
+  /** How thick the smoke is, in the red channel. */
+  readonly density: THREE.Texture;
   private readonly target: THREE.WebGLRenderTarget;
   private readonly simScene = new THREE.Scene();
   private readonly simCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
-  private readonly shift: THREE.Vector2;
+  private readonly shift = new THREE.Vector2();
   private simulatedAt = 0;
 
   constructor(o: SmokeOptions) {
     const aspect = o.width / o.height;
-    const resY = o.resolution ?? 288;
+    const resY = o.resolution ?? 256;
     this.target = new THREE.WebGLRenderTarget(Math.round(resY * aspect), resY, {
-      type: THREE.HalfFloatType, depthBuffer: false,
-      minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter,
+      depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter,
     });
-    const sim = new THREE.ShaderMaterial({
+    this.density = this.target.texture;
+    // one set of values shared by the simulation and the sheet that shows it
+    const u = this.uniforms = {
+      uTime: { value: 0 },
+      uNow: { value: 0 },
+      uSpeed: { value: 1 },
+      uScale: { value: o.scale },
+      uAspect: { value: aspect },
+      uOffset: { value: o.offset },
+      uDensity: { value: o.density },
+      uShafts: { value: o.shafts },
+      uLightPos: { value: new THREE.Vector2(...o.lightPos) },
+      uColLit: { value: new THREE.Color(1.0, 0.9, 0.74) },
+      uColShade: { value: new THREE.Color(0.07, 0.12, 0.14) },
+      tMap: { value: this.density },
+      uShift: { value: this.shift },
+    };
+    this.simScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
       vertexShader: quadVertex,
-      fragmentShader: fragment,
+      fragmentShader: densityFragment,
       depthTest: false,
       depthWrite: false,
-      uniforms: {
-        uTime: { value: 0 },
-        uDensity: { value: o.density },
-        uSpeed: { value: 1 },
-        uScale: { value: o.scale },
-        uShafts: { value: o.shafts },
-        uAspect: { value: aspect },
-        uOffset: { value: o.offset },
-        uLightPos: { value: new THREE.Vector2(...o.lightPos) },
-        uColLit: { value: new THREE.Color(1.0, 0.9, 0.74) },
-        uColShade: { value: new THREE.Color(0.07, 0.12, 0.14) },
-      },
-    });
-    this.uniforms = sim.uniforms;
-    this.simScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), sim));
-
-    const mat = new THREE.ShaderMaterial({
-      vertexShader: vertex,
-      fragmentShader: blitFragment,
+      uniforms: { uTime: u.uTime, uSpeed: u.uSpeed, uScale: u.uScale, uAspect: u.uAspect, uOffset: u.uOffset },
+    })));
+    this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(o.width, o.height), new THREE.ShaderMaterial({
+      vertexShader: sheetVertex,
+      fragmentShader: sheetFragment,
       transparent: true,
       depthWrite: false,
-      uniforms: { tMap: { value: this.target.texture }, uShift: { value: new THREE.Vector2() } },
-    });
-    this.shift = mat.uniforms.uShift.value as THREE.Vector2;
-    this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(o.width, o.height), mat);
+      uniforms: {
+        tMap: u.tMap, uShift: u.uShift, uNow: u.uNow, uDensity: u.uDensity, uShafts: u.uShafts,
+        uAspect: u.uAspect, uLightPos: u.uLightPos, uColLit: u.uColLit, uColShade: u.uColShade,
+      },
+    }));
     this.mesh.position.set(...o.position);
   }
 
@@ -167,15 +183,17 @@ export class SmokeLayer {
   }
 
   /**
-   * Call every frame. Between simulations the sheet keeps drifting at the
-   * smoke's own speed, so the motion stays smooth while the costly swirling
-   * is only recomputed every few frames.
+   * Call every frame. Between simulations the smoke keeps drifting at its own
+   * speed, so the motion stays smooth while the costly swirling is recomputed
+   * only every few frames. Only the smoke slides; its lighting does not.
    */
   present(time: number): void {
-    const since = (time - this.simulatedAt) * (this.uniforms.uSpeed.value as number);
+    const speed = this.uniforms.uSpeed.value as number;
+    const since = (time - this.simulatedAt) * speed;
     const aspect = this.uniforms.uAspect.value as number;
     const scale = this.uniforms.uScale.value as number;
     this.shift.set((since * 0.3) / (aspect * scale), (-since * 0.05) / scale);
+    this.uniforms.uNow.value = time * speed;
   }
 }
 
@@ -188,10 +206,10 @@ uniform float uDrift;
 void main() {
   // borrow the swirling structure of an existing smoke sheet and shape it into a rising cloud
   vec2 c = vUv * 2.0 - 1.0;
-  vec4 t = texture2D(tMap, vUv * 0.45 + vec2(0.2 + uDrift * 0.05, 0.3 - uDrift * 0.12));
+  float d = texture2D(tMap, vUv * 0.45 + vec2(0.2 + uDrift * 0.05, 0.3 - uDrift * 0.12)).r;
   float body = exp(-dot(c * vec2(1.25, 1.0), c * vec2(1.25, 1.0)) * 2.0);
-  float alpha = clamp((t.a * 3.0 + 0.3) * body * uAmount, 0.0, 0.85);
-  gl_FragColor = vec4(t.rgb * 1.25 + 0.06, alpha);
+  float alpha = clamp((d * 1.5 + 0.25) * body * uAmount, 0.0, 0.85);
+  gl_FragColor = vec4(vec3(0.80, 0.76, 0.68) * (0.55 + 0.6 * d), alpha);
 }
 `;
 
@@ -201,13 +219,12 @@ export class SmokePuff {
   private age = 99;
 
   constructor(source: SmokeLayer, private readonly origin: [number, number, number]) {
-    const texture = (source.mesh.material as THREE.ShaderMaterial).uniforms.tMap.value as THREE.Texture;
     this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(4.5, 4.5), new THREE.ShaderMaterial({
-      vertexShader: vertex,
+      vertexShader: sheetVertex,
       fragmentShader: puffFragment,
       transparent: true,
       depthWrite: false,
-      uniforms: { tMap: { value: texture }, uAmount: { value: 0 }, uDrift: { value: 0 } },
+      uniforms: { tMap: { value: source.density }, uAmount: { value: 0 }, uDrift: { value: 0 } },
     }));
     this.mesh.position.set(...origin);
     this.mesh.visible = false;

@@ -62,7 +62,7 @@ scene.add(machine.group);
 
 // Smoke: one bank behind the machine catching the window light, one thin veil in front.
 const smokeBack = new SmokeLayer({
-  width: 36, height: 17, position: [0, 3.5, -5], lightPos: [0.66, 0.5], density: 0.7, scale: 2.2, shafts: 1.1, offset: 0, resolution: 256,
+  width: 36, height: 17, position: [0, 3.5, -5], lightPos: [0.66, 0.5], density: 0.7, scale: 2.2, shafts: 0.62, offset: 0, resolution: 256,
 });
 const smokeFront = new SmokeLayer({
   width: 16, height: 8, position: [0.3, 2, 4.5], lightPos: [0.62, 0.56], density: 0.07, scale: 1.3, shafts: 0.0, offset: 77.7, resolution: 224,
