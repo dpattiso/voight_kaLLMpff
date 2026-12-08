@@ -202,7 +202,9 @@ export class Machine {
     const x = 0.45, y = 1.38, w = 2.3, h = 1.725;
     this.box(w + 0.34, h + 0.34, 0.1, x, y, 1.76, this.matte, 0.05);
     this.frame(w + 0.06, h + 0.06, 0.15, 0.2, x, y, 1.79, this.casingDark);
-    const mat = createCrtMaterial(eye, { lines: 330, gain: 1.55, curve: 0.075, noise: 0.045, tint: 0xf4ffe8, contrast: 1.45 });
+    const mat = createCrtMaterial(eye, {
+      lines: 330, gain: 1.5, curve: 0.075, noise: 0.055, tint: 0xf2ffe4, contrast: 1.22, bleach: 0.7, static: 0.85,
+    });
     this.crts.push(mat);
     const screen = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
     screen.position.set(x, y, 1.815);
@@ -216,7 +218,7 @@ export class Machine {
     const w = 0.84, h = 0.66;
     this.box(w + 0.14, h + 0.14, 0.06, x, y + 0.02, front, this.matte, 0.03);
     this.frame(w + 0.03, h + 0.03, 0.075, 0.14, x, y + 0.02, front + 0.03, this.casingDark);
-    const mat = createCrtMaterial(map, { lines: 150, gain: 1.25, curve: 0.11, noise: 0.07, soft: 0.003, tint: 0xd8ffff });
+    const mat = createCrtMaterial(map, { lines: 150, gain: 1.25, curve: 0.11, noise: 0.07, soft: 0.003, tint: 0xd8ffff, static: 0.35 });
     this.crts.push(mat);
     const screen = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
     screen.position.set(x, y + 0.02, front + 0.034);

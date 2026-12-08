@@ -93,7 +93,7 @@ export class Interview {
     const smoker = Math.random() < character.smokeChance;
     this.round = {
       character,
-      questions: dealQuestions(Math.random),
+      questions: dealQuestions(Math.random, 10, character.interview),
       asked: new Set(),
       count: 0,
       budget: questionBudget(difficulty),

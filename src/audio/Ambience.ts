@@ -144,16 +144,71 @@ export class Ambience {
     if (kind === 'drag') for (let i = 0; i < 7; i++) this.blip(2400 + 2600 * Math.random(), 0.02, 0.012, 'square', 0.1 + Math.random() * 0.9);
   }
 
-  /** A flyer passing outside: engine drone falling in pitch, and the rush of air. */
-  flyby(duration: number): void {
+  /**
+   * A speeder crossing close outside: a turbine whine that drops in pitch as it
+   * passes, and the air it pushes, moving from one ear to the other.
+   * from: -1 starts on the left, 1 on the right.
+   */
+  speeder(duration: number, from: number): void {
     if (!this.ctx || !this.master || !this.enabled) return;
     const ctx = this.ctx;
     const t = ctx.currentTime;
+    const lead = 0.5;                       // heard coming before it is seen
+    const total = duration + 2 * lead;
+    const mid = t + total / 2;
+    const pan = ctx.createStereoPanner();
+    pan.pan.setValueAtTime(from * 0.95, t);
+    pan.pan.linearRampToValueAtTime(-from * 0.95, t + total);
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.0001, t);
+    env.gain.exponentialRampToValueAtTime(0.2, mid);
+    env.gain.exponentialRampToValueAtTime(0.0001, t + total);
+    env.connect(pan).connect(this.master);
+    const pitch = 0.85 + 0.4 * Math.random();     // no two sound quite alike
+    for (const [base, type, level] of [[168, 'sawtooth', 0.5], [251, 'square', 0.16], [84, 'sine', 0.6]] as const) {
+      const osc = ctx.createOscillator();
+      osc.type = type;
+      const f = base * pitch;
+      // Doppler: high on the approach, sliding down through the pass
+      osc.frequency.setValueAtTime(f * 1.16, t);
+      osc.frequency.setValueAtTime(f * 1.16, mid - total * 0.12);
+      osc.frequency.exponentialRampToValueAtTime(f * 0.86, mid + total * 0.12);
+      const band = ctx.createBiquadFilter();
+      band.type = 'lowpass';
+      band.frequency.value = 1400;
+      const g = ctx.createGain();
+      g.gain.value = level;
+      osc.connect(band).connect(g).connect(env);
+      osc.start(t);
+      osc.stop(t + total + 0.05);
+    }
+    const rush = this.noise(2, false);
+    const air = ctx.createBiquadFilter();
+    air.type = 'bandpass';
+    air.Q.value = 0.7;
+    air.frequency.setValueAtTime(500, t);
+    air.frequency.exponentialRampToValueAtTime(1900, mid);
+    air.frequency.exponentialRampToValueAtTime(380, t + total);
+    const airGain = ctx.createGain();
+    airGain.gain.value = 0.85;
+    rush.connect(air).connect(airGain).connect(env);
+    rush.stop(t + total + 0.05);
+  }
+
+  /** A flyer passing overhead with its lights on: a deeper engine drone falling in pitch, and the rush of air. */
+  flyby(duration: number, from = 0): void {
+    if (!this.ctx || !this.master || !this.enabled) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    const pan = ctx.createStereoPanner();
+    pan.pan.setValueAtTime(from * 0.7, t);
+    pan.pan.linearRampToValueAtTime(-from * 0.7, t + duration * 1.2);
+    pan.connect(this.master);
     const env = ctx.createGain();
     env.gain.setValueAtTime(0.0001, t);
     env.gain.exponentialRampToValueAtTime(0.16, t + duration * 0.45);
     env.gain.exponentialRampToValueAtTime(0.0001, t + duration * 1.25);
-    env.connect(this.master);
+    env.connect(pan);
     for (const [start, end, type] of [[92, 58, 'sawtooth'], [138, 86, 'triangle']] as const) {
       const osc = ctx.createOscillator();
       osc.type = type;

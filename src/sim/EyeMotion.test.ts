@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { EyeMotion, type EyeMotionParams } from './EyeMotion';
 import { seededRng } from './rng';
 
-const calm: EyeMotionParams = { gazeWander: 0.035, blinkRate: 1, restlessness: 1 };
+const calm: EyeMotionParams = {
+  gazeWander: 0.035, blinkRate: 1, restlessness: 1, stress: 0, blinkJitter: 1, blinkFlutter: 0.12, blinkHeavy: 0.1,
+};
 
 /** Run the motion for a while at a given frame rate and record every pose. */
 function run(params: EyeMotionParams, seconds: number, fps = 60, seed = 5) {
@@ -90,6 +92,53 @@ describe('blinks', () => {
     expect(blinks).toBeGreaterThan(5);
     expect(blinks).toBeLessThan(40);
     expect(frames.filter((f) => f.blink === 0).length / frames.length).toBeGreaterThan(0.8);
+  });
+});
+
+/** Times (in seconds) at which blinks begin. */
+function blinkTimes(params: EyeMotionParams, seconds: number, seed = 5): number[] {
+  const frames = run(params, seconds, 60, seed);
+  const times: number[] = [];
+  for (let i = 1; i < frames.length; i++) if (frames[i - 1].blink < 0.4 && frames[i].blink >= 0.4) times.push(i / 60);
+  return times;
+}
+
+describe('blinking and the person', () => {
+  it('quickens under stress', () => {
+    const relaxed = blinkTimes({ ...calm, blinkFlutter: 0 }, 180).length;
+    const pressed = blinkTimes({ ...calm, blinkFlutter: 0, stress: 1 }, 180).length;
+    expect(pressed).toBeGreaterThan(relaxed * 1.7);
+  });
+
+  it('follows the character: some people simply blink more', () => {
+    expect(blinkTimes({ ...calm, blinkRate: 1.6 }, 180).length).toBeGreaterThan(blinkTimes({ ...calm, blinkRate: 0.6 }, 180).length * 1.8);
+  });
+
+  it('is uneven for a person and metronomic without jitter', () => {
+    const spread = (jitter: number) => {
+      const t = blinkTimes({ ...calm, blinkJitter: jitter, blinkFlutter: 0 }, 300, 11);
+      const gaps = t.slice(1).map((x, i) => x - t[i]);
+      const mean = gaps.reduce((a, b) => a + b, 0) / gaps.length;
+      return Math.sqrt(gaps.reduce((a, g) => a + (g - mean) ** 2, 0) / gaps.length) / mean;
+    };
+    expect(spread(1)).toBeGreaterThan(spread(0.1) * 1.5);
+  });
+
+  it('comes in flurries for someone who flutters', () => {
+    const quickPairs = (flutter: number) => {
+      const t = blinkTimes({ ...calm, blinkFlutter: flutter }, 240, 3);
+      return t.slice(1).filter((x, i) => x - t[i] < 0.7).length;
+    };
+    expect(quickPairs(0.8)).toBeGreaterThan(quickPairs(0) + 5);
+  });
+
+  it('closes more slowly on heavy lids', () => {
+    const closedShare = (heavy: number) => {
+      const frames = run({ ...calm, blinkHeavy: heavy, blinkFlutter: 0 }, 240, 60, 4);
+      const blinks = blinkTimes({ ...calm, blinkHeavy: heavy, blinkFlutter: 0 }, 240, 4).length;
+      return frames.filter((f) => f.blink > 0.5).length / Math.max(1, blinks);
+    };
+    expect(closedShare(0.9)).toBeGreaterThan(closedShare(0) * 1.4);
   });
 });
 

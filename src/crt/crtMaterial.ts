@@ -26,6 +26,8 @@ uniform float uCurve;
 uniform float uNoise;
 uniform float uSoft;
 uniform float uContrast;
+uniform float uBleach;   // 0 clean .. 1 a washed-out, overdriven picture
+uniform float uStatic;   // 0 clean .. 1 snow, rolling interference and line dropouts
 uniform vec3 uTint;
 
 float hash(vec2 p) {
@@ -49,7 +51,10 @@ void main() {
   float line = floor(uv.y * uLines);
   float jit = (hash(vec2(line, floor(uTime * 30.0))) - 0.5) * 0.0012;
   float tear = smoothstep(0.985, 1.0, sin(uv.y * 2.3 + uTime * 0.9)) * 0.004;
-  vec2 o = vec2(jit + tear, 0.0);
+  // interference: a band of trouble that rolls slowly up the picture, dragging lines sideways
+  float band = exp(-pow((fract(uv.y + uTime * 0.043) - 0.5) / 0.045, 2.0)) * uStatic;
+  float drag = (hash(vec2(line, floor(uTime * 60.0)) + 3.1) - 0.5) * 0.012 * band;
+  vec2 o = vec2(jit + tear + drag, 0.0);
   float ab = 0.0016 + 0.002 * dot(c, c);
   vec3 col = vec3(0.0);
   for (int i = -1; i <= 1; i++) {
@@ -61,6 +66,12 @@ void main() {
   col /= 3.0;
   // a video camera's steep response: deep shadows, hot highlights
   col = pow(max(col, 0.0), vec3(uContrast)) * (1.0 + 0.35 * (uContrast - 1.0));
+  // a tired tube and a cheap camera: colour drains toward grey, blacks lift to a
+  // milky green, and the highlights crowd up toward white
+  float luma = dot(col, vec3(0.299, 0.587, 0.114));
+  col = mix(col, vec3(luma), 0.42 * uBleach);
+  col = mix(col, 1.0 - exp(-col * 1.7), 0.65 * uBleach);
+  col = col * (1.0 - 0.16 * uBleach) + vec3(0.075, 0.095, 0.078) * uBleach;
 
   // scanlines, faded out when they would alias
   float sl = sin(uv.y * uLines * 3.14159265);
@@ -71,7 +82,15 @@ void main() {
   // mains hum bar and frame flicker
   col *= 0.93 + 0.07 * sin(uv.y * 5.0 - uTime * 1.7);
   col *= 0.97 + 0.03 * sin(uTime * 53.0);
-  col += (hash(uv * vec2(733.0, 517.0) + fract(uTime) * 91.0) - 0.5) * uNoise;
+  // static: coarse snow at the tube's own resolution over a finer grain, heavier in the dark
+  vec2 cell = floor(uv * vec2(uLines * 1.3, uLines));
+  float snow = hash(cell + floor(uTime * 30.0) * 17.0);
+  float grain = hash(uv * vec2(733.0, 517.0) + fract(uTime) * 91.0);
+  col += ((snow - 0.5) * 0.65 * uStatic + (grain - 0.5)) * uNoise * (1.0 + uStatic) * (1.25 - 0.5 * min(luma, 1.0));
+  col += step(0.9988, snow) * 0.45 * uStatic;                                            // the odd white speck
+  col += (hash(vec2(line * 1.7, floor(uTime * 60.0))) - 0.35) * 0.22 * band;             // the rolling band
+  float drop = step(0.9972, hash(vec2(line * 0.37, floor(uTime * 12.0))));                // a line drops out
+  col += drop * (0.12 + 0.4 * hash(vec2(floor(uv.x * 46.0) + floor(uTime * 12.0), line))) * uStatic;
 
   // tube vignette and phosphor colour
   col *= 1.0 - 0.42 * pow(length(c * vec2(0.92, 1.0)), 3.0);
@@ -96,6 +115,8 @@ export interface CrtOptions {
   noise?: number;
   soft?: number;
   contrast?: number;
+  bleach?: number;
+  static?: number;
   tint?: THREE.ColorRepresentation;
 }
 
@@ -112,6 +133,8 @@ export function createCrtMaterial(map: THREE.Texture, opts: CrtOptions = {}): TH
       uNoise: { value: opts.noise ?? 0.05 },
       uSoft: { value: opts.soft ?? 0.0012 },
       uContrast: { value: opts.contrast ?? 1 },
+      uBleach: { value: opts.bleach ?? 0 },
+      uStatic: { value: opts.static ?? 0 },
       uTint: { value: new THREE.Color(opts.tint ?? 0xffffff) },
     },
   });

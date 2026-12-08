@@ -72,10 +72,15 @@ export const QUESTION_BANK: PresetQuestion[] = [
   { id: 'mo-retire', category: 'moral', intensity: 0.85, text: 'If this test says you are not what you believe you are, a man will come through that door. Knowing that, is there anything you would like to say to me first?' },
 ];
 
-const CALIBRATION_PER_ROUND = 2;
+/** Baseline questions asked before the provoking ones. */
+const BASELINE_PER_ROUND = 4;
 
-/** Deal the question cards for a round: calibration first, then a spread of categories. */
-export function dealQuestions(rng: Rng, count = 9): PresetQuestion[] {
+/**
+ * Deal the question cards for a round, in interview order: confirm who the
+ * subject is, ask about their own work and days (from their file), then a
+ * spread of provoking questions across the categories.
+ */
+export function dealQuestions(rng: Rng, count = 10, personal: string[] = []): PresetQuestion[] {
   const shuffle = <T>(xs: T[]): T[] => {
     const out = [...xs];
     for (let i = out.length - 1; i > 0; i--) {
@@ -84,16 +89,20 @@ export function dealQuestions(rng: Rng, count = 9): PresetQuestion[] {
     }
     return out;
   };
-  const calibration = shuffle(QUESTION_BANK.filter((q) => q.category === 'calibration')).slice(0, CALIBRATION_PER_ROUND);
+  const opener = QUESTION_BANK.find((q) => q.id === 'cal-name')!;
+  const own: PresetQuestion[] = personal.map((text, i) => ({ id: `life-${i}`, text, category: 'calibration', intensity: 0.08 }));
+  // make up the numbers with general baseline questions if the file is thin
+  const general = shuffle(QUESTION_BANK.filter((q) => q.category === 'calibration' && q.id !== opener.id));
+  const baseline = [opener, ...own, ...general].slice(0, BASELINE_PER_ROUND);
   // round-robin across the provoking categories so every round has variety
   const groups = (['animal', 'object', 'social', 'memory', 'moral'] as QuestionCategory[])
     .map((c) => shuffle(QUESTION_BANK.filter((q) => q.category === c)));
   const provoking: PresetQuestion[] = [];
-  for (let i = 0; provoking.length < count - calibration.length; i++) {
+  for (let i = 0; provoking.length < count - baseline.length; i++) {
     const group = groups[i % groups.length];
     const next = group.shift();
     if (next) provoking.push(next);
     else if (groups.every((g) => g.length === 0)) break;
   }
-  return [...calibration, ...provoking];
+  return [...baseline, ...provoking];
 }

@@ -82,7 +82,7 @@ export class Readouts {
       this.pupilHist.copyWithin(0, 1);
       this.markHist.copyWithin(0, 1);
       this.glareHist.copyWithin(0, 1);
-      this.glareHist[HISTORY - 1] = bio.glare > 0.12 ? 1 : 0;
+      this.glareHist[HISTORY - 1] = bio.glare > 0.6 ? 1 : 0;   // a flyer's beam, not a passing shadow
       this.blushHist[HISTORY - 1] = bio.blush;
       this.pupilHist[HISTORY - 1] = bio.pupil;
       this.markHist[HISTORY - 1] = this.pendingMark ? 1 : 0;

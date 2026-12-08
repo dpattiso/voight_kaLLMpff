@@ -23,6 +23,14 @@ export interface EyeMotionParams {
   blinkRate: number;
   /** How much the subject fidgets. 1 is average; nervous subjects run high, sedated ones low. */
   restlessness: number;
+  /** Pressure the subject is under right now, 0 calm .. about 1.5. Makes them blink more. */
+  stress: number;
+  /** 0 blinks at perfectly even intervals .. 1 as unevenly as a person. */
+  blinkJitter: number;
+  /** 0..1: how readily one blink becomes a flurry. */
+  blinkFlutter: number;
+  /** 0..1: slow, heavy-lidded closures. */
+  blinkHeavy: number;
 }
 
 /** Minimum-jerk easing: how a limb or an eye actually travels between two points. */
@@ -74,6 +82,11 @@ interface Saccade {
  * minimum-jerk path whose duration grows with distance, overshoot slightly and
  * settle. The eye also counter-rotates against quick head movement, as it does
  * when a person keeps looking at one thing while shifting in their seat.
+ *
+ * Blinking builds like an urge: it fills at the person's own rate, faster
+ * under stress, and a blink comes when it passes a threshold that is redrawn
+ * each time. A wide spread in that threshold gives a person's uneven rhythm;
+ * a narrow one gives the even tick of something imitating a blink.
  */
 export class EyeMotion {
   readonly pose: EyePose = { gazeX: 0, gazeY: 0, headX: 0, headY: 0, headScale: 1, headRoll: 0, blink: 0 };
@@ -112,8 +125,12 @@ export class EyeMotion {
   private blinkClose = 0.08;
   private blinkHold = 0.03;
   private blinkOpen = 0.19;
-  private nextBlink = 2.5;
-  private doubleBlink = false;
+  private blinkUrge = 0.4;
+  private blinkAt = 1;
+  private blinkHoldUntil = 0;
+  private flurry = 0;
+  private flurryIn = 0;
+  private heavy = 0;
 
   constructor(private readonly rng: Rng = Math.random) {}
 
@@ -136,7 +153,7 @@ export class EyeMotion {
     this.startSaccade(0, 0.004);
     this.away = false;
     this.nextSaccade = this.t + seconds;
-    this.nextBlink = Math.max(this.nextBlink, this.t + seconds);
+    this.blinkHoldUntil = this.t + seconds;
   }
 
   /** breath: 0 exhaled .. 1 inhaled. */
@@ -232,7 +249,11 @@ export class EyeMotion {
       }
       const dist = this.startSaccade(tx, ty);
       // people often blink as they make a large eye movement
-      if (dist > 0.05 && this.blinkT < 0 && this.autoBlink && rng() < 0.35) this.startBlink(0.85 + 0.15 * rng());
+      // (something only imitating a blink does not: its lids keep their own time)
+      if (dist > 0.05 && this.blinkT < 0 && this.autoBlink && this.t > this.blinkHoldUntil && rng() < 0.35 * p.blinkJitter) {
+        this.startBlink(0.85 + 0.15 * rng());
+        this.blinkUrge = 0;
+      }
       this.nextMicro = this.t + 0.3 + 0.8 * rng();
     }
 
@@ -268,19 +289,36 @@ export class EyeMotion {
 
   private startBlink(depth: number): void {
     const rng = this.rng;
+    const slow = 1 + 0.9 * this.heavy;
     this.blinkT = 0;
     this.blinkDepth = depth;
-    this.blinkClose = 0.07 + 0.03 * rng();
-    this.blinkHold = 0.015 + 0.04 * rng();
-    this.blinkOpen = 0.15 + 0.09 * rng();
+    this.blinkClose = (0.07 + 0.03 * rng()) * slow;
+    this.blinkHold = (0.015 + 0.04 * rng()) * (1 + 2.5 * this.heavy);
+    this.blinkOpen = (0.15 + 0.09 * rng()) * slow;
   }
 
   private moveLids(dt: number, p: EyeMotionParams): void {
     const rng = this.rng;
-    if (this.autoBlink && this.blinkT < 0 && this.t > this.nextBlink) {
-      // most blinks are full; some are lazy half-blinks
-      this.startBlink(rng() < 0.15 ? 0.55 + 0.25 * rng() : 1);
-      this.doubleBlink = rng() < 0.12;
+    this.heavy = p.blinkHeavy;
+    const resting = this.blinkT < 0;
+    if (resting) {
+      // the urge to blink fills at the person's own rate, and faster under pressure
+      this.blinkUrge += (dt * p.blinkRate * (1 + 1.4 * p.stress)) / 4.2;
+      this.flurryIn -= dt;
+    }
+    if (this.autoBlink && resting && this.t > this.blinkHoldUntil) {
+      if (this.flurry > 0 && this.flurryIn <= 0) {
+        this.flurry--;
+        this.startBlink(0.8 + 0.2 * rng());
+      } else if (this.blinkUrge >= this.blinkAt) {
+        // most blinks are full; some are lazy half-blinks
+        this.startBlink(rng() < 0.15 ? 0.55 + 0.25 * rng() : 1);
+        this.blinkUrge = 0;
+        this.blinkAt = 1 + p.blinkJitter * (1.5 * rng() - 0.75);
+        // a flurry of blinks: some people do it anyway, most do it when rattled
+        const chance = p.blinkFlutter * (0.6 + 0.9 * p.stress);
+        this.flurry = rng() < chance ? (rng() < 0.3 ? 2 : 1) : 0;
+      }
     }
     let blink = 0;
     if (this.blinkT >= 0) {
@@ -296,8 +334,7 @@ export class EyeMotion {
         blink = 1 - minJerk(u);                          // and reopens more gently
       } else {
         this.blinkT = -1;
-        this.nextBlink = this.doubleBlink ? this.t + 0.12 + 0.1 * rng() : this.t + (2.2 + 5 * rng()) / p.blinkRate;
-        this.doubleBlink = false;
+        this.flurryIn = 0.1 + 0.12 * rng();
       }
       blink *= this.blinkDepth;
     }

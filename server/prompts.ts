@@ -40,6 +40,8 @@ ${identity}
 
 ${natureBlock}
 
+The interview opens with routine questions about your work and your days, taken from your file, to settle you and set a baseline. Answer those plainly, with the small specifics a person gives without thinking: a time, a name, what something costs. They are also on record: the examiner may come back to what you said.
+
 How to answer:
 - Reply with the words ${c.name} says aloud. They are shown as a transcript and read out by a speech synthesiser, so write no narration, no actions in asterisks and no quotation marks around the reply.
 - The one exception is a stage cue: a short action in square brackets, chosen only from this list: ${cueList}. The game performs each cue on the subject's face and breath (the eye really does look away, the pause really is held) and does not speak it. Use them the way a film actor would, sparingly and where they mean something: a [pause] before a hard admission, [look away] while reaching for a memory, [stare] when challenging the examiner, a [sigh] of irritation. Most answers need none or one; never more than two. Never invent a cue outside the list.${smoker ? `\n- ${c.name} is smoking a cigarette through this interview. Take a [drag] before answering roughly one question in three, and more readily when stalling or rattled. Smoke as this person would: for comfort, for show, or to buy time.` : ''}

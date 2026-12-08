@@ -27,8 +27,8 @@ Nothing here is scheduled.
 - A visible table surface with reflections of the screens.
 - Dust motes in the light shafts; rain visible on the window.
 - An ashtray and a visible cigarette; the examiner's own.
-- The flyer itself glimpsed through the blinds, and its searchlight as a
-  moving beam in the smoke.
+- A speeder's shadow sweeping through the smoke shafts as a moving wedge
+  (they currently dim as a whole), and the flyer's searchlight as a beam.
 - A screen-space lens streak on every bright highlight, not just the window.
 
 ## Instruments
@@ -46,6 +46,9 @@ Nothing here is scheduled.
   known headroom instead of by probing.
 
 ## Audio
+
+- Better voices are the next piece of work: the browser voices are robotic
+  and the neural one is too slow on this machine.
 
 - Neural voice on the GPU (WebGPU) for machines with a discrete card, and a
   hosted expressive voice (for example ElevenLabs) as an optional upgrade.

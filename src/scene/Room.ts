@@ -7,6 +7,8 @@ precision highp float;
 varying vec2 vUv;
 uniform float uSweep;
 uniform float uSweepX;
+uniform float uOcclude;
+uniform float uOccludeX;
 void main() {
   // venetian blinds in front of a blown-out window
   float slat = smoothstep(0.30, 0.42, abs(fract(vUv.y * 15.0) - 0.5));
@@ -16,6 +18,10 @@ void main() {
   // a flyer's lights crossing behind the blinds
   float beam = exp(-pow((c.x - uSweepX) / 0.45, 2.0));
   col += vec3(0.75, 0.86, 1.0) * uSweep * beam * (0.4 + 9.0 * (1.0 - slat)) * edge;
+  // a speeder between the window and the light: a long low shape, darkest in the body
+  vec2 sh = vec2((c.x - uOccludeX) / 0.62, (c.y + 0.05) / 0.5);
+  float body = smoothstep(1.0, 0.45, length(sh)) + 0.5 * smoothstep(0.5, 0.1, length(vec2(sh.x * 1.6 + 0.3, sh.y * 1.5 - 0.7)));
+  col *= 1.0 - 0.93 * uOcclude * clamp(body, 0.0, 1.0);
   gl_FragColor = vec4(col, 1.0);
 }
 `;
@@ -81,7 +87,7 @@ export function buildRoom(scene: THREE.Scene, renderer: THREE.WebGLRenderer): Ro
     new THREE.PlaneGeometry(6.5, 6.5),
     new THREE.ShaderMaterial({
       vertexShader: basicVertex, fragmentShader: windowFragment,
-      uniforms: { uSweep: { value: 0 }, uSweepX: { value: 0 } },
+      uniforms: { uSweep: { value: 0 }, uSweepX: { value: 0 }, uOcclude: { value: 0 }, uOccludeX: { value: 0 } },
     }),
   );
   win.position.set(6.8, 3.9, -11.5);
@@ -150,6 +156,8 @@ export function buildRoom(scene: THREE.Scene, renderer: THREE.WebGLRenderer): Ro
     const wu = (win.material as THREE.ShaderMaterial).uniforms;
     wu.uSweep.value = light.sweep;
     wu.uSweepX.value = light.sweepX;
-    (flare.material as THREE.ShaderMaterial).uniforms.uLevel.value = 0.22 + 1.5 * light.sweep;
+    wu.uOcclude.value = light.occlude;
+    wu.uOccludeX.value = light.occludeX;
+    (flare.material as THREE.ShaderMaterial).uniforms.uLevel.value = (0.22 + 1.5 * light.sweep) * light.key;
   };
 }

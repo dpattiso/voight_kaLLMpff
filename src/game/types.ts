@@ -1,4 +1,4 @@
-import type { Nature, Temperament } from '../sim/model';
+import type { BlinkStyle, Nature, Temperament } from '../sim/model';
 import type { EyeLook } from '../eye/EyeRenderer';
 import type { VoiceSpec } from '../voice/types';
 
@@ -18,6 +18,13 @@ export interface PublicCharacter {
   look: EyeLook;
   /** How likely this person is to be smoking during the interview, 0..1. */
   smokeChance: number;
+  /** Their own way of blinking. */
+  blink: BlinkStyle;
+  /**
+   * Opening questions drawn from the subject's file: their work and their days.
+   * They set the baseline, and give the examiner facts to check later.
+   */
+  interview: string[];
 }
 
 export interface Exchange {

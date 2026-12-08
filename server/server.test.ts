@@ -7,7 +7,30 @@ import { debrief } from './api';
 import { buildSubjectPrompt } from './prompts';
 import { heuristicRating } from './rate';
 
+// House rule from the project owner: no harm to children, nothing we would
+// not want quoted in a screenshot.
+const BANNED = /\b(kill\w*|murder\w*|dead|die[sd]?|dying|death|blood\w*|tortur\w*|suicid\w*|rape\w*|abus\w*|bab(y|ies)|infant\w*|toddler\w*|kids?|corpse\w*)\b/i;
+
 describe('characters', () => {
+  it('each have three baseline questions about their own life, within the house rules', () => {
+    for (const c of CHARACTERS) {
+      expect(c.interview, c.id).toHaveLength(3);
+      for (const q of c.interview) {
+        expect(q, c.id).not.toMatch(BANNED);
+        expect(q.toLowerCase(), c.id).not.toContain('replicant');
+        expect(q.trim().endsWith('?') || q.trim().endsWith('.'), c.id).toBe(true);
+      }
+    }
+  });
+
+  it('each have their own way of blinking', () => {
+    for (const c of CHARACTERS) {
+      expect(c.blink.rate).toBeGreaterThan(0.4);
+      expect(c.blink.rate).toBeLessThan(1.8);
+    }
+    expect(new Set(CHARACTERS.map((c) => c.blink.rate)).size).toBeGreaterThan(6);
+  });
+
   it('each have a look and a smoking habit', () => {
     for (const c of CHARACTERS) {
       expect(c.look.skin).toHaveLength(3);
@@ -90,9 +113,6 @@ describe('debrief', () => {
 });
 
 describe('question bank', () => {
-  // House rule from the project owner: no harm to children, nothing we would
-  // not want quoted in a screenshot.
-  const BANNED = /\b(kill\w*|murder\w*|dead|die[sd]?|dying|death|blood\w*|tortur\w*|suicid\w*|rape\w*|abus\w*|bab(y|ies)|infant\w*|toddler\w*|kids?|corpse\w*)\b/i;
 
   it('contains no banned content', () => {
     for (const q of QUESTION_BANK) expect(q.text, q.id).not.toMatch(BANNED);
@@ -110,13 +130,21 @@ describe('question bank', () => {
     }
   });
 
-  it('deals two calibration questions first, then a varied hand without repeats', () => {
-    const hand = dealQuestions(seededRng(3), 9);
-    expect(hand).toHaveLength(9);
-    expect(hand.slice(0, 2).every((q) => q.category === 'calibration')).toBe(true);
-    expect(hand.slice(2).some((q) => q.category === 'calibration')).toBe(false);
-    expect(new Set(hand.map((q) => q.id)).size).toBe(9);
-    expect(new Set(hand.slice(2).map((q) => q.category)).size).toBeGreaterThanOrEqual(4);
+  it('deals a baseline first, from the subject\'s own file, then a varied hand without repeats', () => {
+    const personal = ['What time do you open?', 'Who are your regulars?', 'Where do you sleep?'];
+    const hand = dealQuestions(seededRng(3), 10, personal);
+    expect(hand).toHaveLength(10);
+    expect(hand[0].id).toBe('cal-name');
+    expect(hand.slice(1, 4).map((q) => q.text)).toEqual(personal);
+    expect(hand.slice(0, 4).every((q) => q.category === 'calibration' && q.intensity < 0.1)).toBe(true);
+    expect(hand.slice(4).some((q) => q.category === 'calibration')).toBe(false);
+    expect(new Set(hand.map((q) => q.id)).size).toBe(10);
+    expect(new Set(hand.slice(4).map((q) => q.category)).size).toBeGreaterThanOrEqual(4);
+  });
+
+  it('falls back to general baseline questions when a file has none', () => {
+    const hand = dealQuestions(seededRng(5), 10);
+    expect(hand.slice(0, 4).every((q) => q.category === 'calibration')).toBe(true);
   });
 });
 

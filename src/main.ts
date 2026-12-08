@@ -156,7 +156,7 @@ function rollProfile(): SubjectProfile {
 function seatSubject(profile: SubjectProfile, character?: PublicCharacter, smoker = false): void {
   eye.setLook(character?.look ?? DEFAULT_LOOK);
   cigarette.light(smoker);
-  sim.setModel(buildModel(profile));
+  sim.setModel(buildModel(profile, Math.random, character?.blink));
   readouts.aidLevel = aidLevelForDifficulty(ui.difficulty);
   readouts.reset(sim.bio);
   script.stop();
@@ -219,6 +219,7 @@ fAtmo.add(ui, 'shafts', 0, 3, 0.01);
 fAtmo.add(ui, 'bloom', 0, 3, 0.01).onChange((v: number) => { bloom.intensity = v; });
 fAtmo.add(ui, 'exposure', 0.3, 2.5, 0.01).onChange((v: number) => { renderer.toneMappingExposure = v; });
 fAtmo.add({ flyer: () => lights.trigger() }, 'flyer').name('send a flyer past');
+fAtmo.add({ speeder: () => lights.passSpeeder() }, 'speeder').name('send a speeder past');
 fAtmo.add(lights, 'traffic', 0, 4, 0.1);
 fAtmo.add(resolution, 'enabled').name('autoResolution');
 fAtmo.add(resolution, 'ratio', 0.6, MAX_RATIO, 0.01).name('pixelRatio').listen().onChange((v: number) => resolution.set(v));
@@ -267,7 +268,8 @@ const interview = new Interview({
 voice.onStatus = (status) => hud.setVoice(voice.mode, status);
 hud.setVoice(voice.mode, '');
 hud.setSound(ambience.enabled);
-lights.onFlyby = (duration) => ambience.flyby(duration);
+lights.onFlyby = (duration, from) => ambience.flyby(duration, from);
+lights.onSpeeder = (duration, from) => ambience.speeder(duration, from);
 /** Act out a stage cue from the subject's answer. Resolves when speech may go on. */
 async function perform(cue: Cue, signal: AbortSignal): Promise<void> {
   switch (cue) {
@@ -326,7 +328,7 @@ function frame(): void {
   lights.update(dt);
   lightRoom(lights.state);
   // the light is moving during a flyby, so shadows follow it more closely then
-  if (frameIndex % (lights.state.sweep > 0.02 ? 2 : 4) === 0) renderer.shadowMap.needsUpdate = true;
+  if (frameIndex % (lights.state.sweep > 0.02 || lights.state.occlude > 0 ? 2 : 4) === 0) renderer.shadowMap.needsUpdate = true;
   sim.setLight(lights.state.level);
   script.update(dt);
   sim.update(dt);
@@ -364,7 +366,8 @@ function frame(): void {
   smokeTime += dt * ui.smokeSpeed;
   smokeLayers.forEach((l, i) => {
     l.uniforms.uDensity.value = smokeBase[i] * ui.smoke;
-    l.uniforms.uShafts.value = shaftBase[i] * ui.shafts * (1 + 1.8 * lights.state.sweep);
+    // a flyer's lights pour through the blinds; a speeder's shadow cuts the shafts off
+    l.uniforms.uShafts.value = shaftBase[i] * ui.shafts * (1 + 1.8 * lights.state.sweep) * (1 - 0.75 * (1 - lights.state.key) / 0.5);
   });
   // Smoke swirls slowly, so each sheet is recomputed on alternate frames and
   // glides in between.

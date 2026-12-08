@@ -37,7 +37,25 @@ export interface ResponseTraits {
   proportionality: number;
   /** Chance of producing no response at all. */
   missChance: number;
+  /**
+   * How much blinking answers to pressure. A person blinks more, and less
+   * evenly, when rattled; a crude replicant blinks like a metronome whatever
+   * is asked.
+   */
+  blinkReactivity: number;
 }
+
+/** A person's own way of blinking, whatever they are feeling. */
+export interface BlinkStyle {
+  /** How often they blink at rest. 1 is average. */
+  rate: number;
+  /** 0..1: how readily one blink becomes a flurry of two or three. */
+  flutter: number;
+  /** 0..1: slow, heavy-lidded closures. */
+  heavy: number;
+}
+
+export const DEFAULT_BLINK: BlinkStyle = { rate: 1, flutter: 0.12, heavy: 0.1 };
 
 export interface ResponseModel extends ResponseTraits {
   profile: SubjectProfile;
@@ -48,17 +66,19 @@ export interface ResponseModel extends ResponseTraits {
   restlessness: number;
   /** Unprompted arousal blips per second (nervous subjects). */
   spontaneousRate: number;
+  blinkFlutter: number;
+  blinkHeavy: number;
 }
 
 export const HUMAN_TRAITS: ResponseTraits = {
   latency: 0.3, latencyJitter: 0.05, dilationGain: 0.2, blushGain: 0.5, blushTau: 2.2,
-  bpmGain: 26, bpmRecovery: 4, flutter: 0.012, proportionality: 1, missChance: 0,
+  bpmGain: 26, bpmRecovery: 4, flutter: 0.012, proportionality: 1, missChance: 0, blinkReactivity: 1,
 };
 
 /** The crudest replicant: slow, flat and rigid. */
 export const BASIC_REPLICANT_TRAITS: ResponseTraits = {
   latency: 1.35, latencyJitter: 0.25, dilationGain: 0.07, blushGain: 0.05, blushTau: 5.5,
-  bpmGain: 6, bpmRecovery: 14, flutter: 0.002, proportionality: 0.15, missChance: 0.3,
+  bpmGain: 6, bpmRecovery: 14, flutter: 0.002, proportionality: 0.15, missChance: 0.3, blinkReactivity: 0.08,
 };
 
 /**
@@ -77,7 +97,7 @@ export function replicantTraits(sophistication: number): ResponseTraits {
   return out;
 }
 
-export function buildModel(profile: SubjectProfile, rng: Rng = Math.random): ResponseModel {
+export function buildModel(profile: SubjectProfile, rng: Rng = Math.random, blink: BlinkStyle = DEFAULT_BLINK): ResponseModel {
   const traits = profile.nature === 'human' ? { ...HUMAN_TRAITS } : replicantTraits(profile.sophistication);
   // No two people respond alike. This spread is what lets an advanced replicant
   // hide: its small remaining gap sits inside ordinary human variation.
@@ -96,9 +116,11 @@ export function buildModel(profile: SubjectProfile, rng: Rng = Math.random): Res
       resp: 14 + gaussian(rng) * 1.5,
     },
     gazeWander: 0.035,
-    blinkRate: 1,
+    blinkRate: blink.rate,
     restlessness: 1,
     spontaneousRate: 0,
+    blinkFlutter: blink.flutter,
+    blinkHeavy: blink.heavy,
   };
   switch (profile.temperament) {
     case 'nervous':
@@ -108,7 +130,8 @@ export function buildModel(profile: SubjectProfile, rng: Rng = Math.random): Res
       m.flutter *= 1.6;
       m.latencyJitter *= 1.5;
       m.gazeWander *= 2;
-      m.blinkRate = 1.8;
+      m.blinkRate *= 1.6;
+      m.blinkFlutter = Math.min(1, m.blinkFlutter + 0.2);
       m.restlessness = 1.8;
       m.spontaneousRate = 0.07;
       break;
@@ -119,14 +142,15 @@ export function buildModel(profile: SubjectProfile, rng: Rng = Math.random): Res
       m.bpmGain *= 0.55;
       m.latency += 0.22;
       m.flutter *= 0.6;
-      m.blinkRate = 0.6;
+      m.blinkRate *= 0.65;
+      m.blinkHeavy = Math.min(1, m.blinkHeavy + 0.45);
       m.restlessness = 0.55;
       break;
     case 'guarded':
       m.blushGain *= 0.7;
       m.dilationGain *= 0.85;
       m.gazeWander *= 0.5;
-      m.blinkRate = 0.7;
+      m.blinkRate *= 0.75;
       m.restlessness = 0.65;
       break;
     case 'calm':

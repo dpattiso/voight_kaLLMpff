@@ -24,7 +24,7 @@ export interface Biometrics {
   stimulusFlash: number;
   /** 0 dry .. 1 welling up. */
   tears: number;
-  /** Extra light on the eye above the room's normal level (a passing flyer). */
+  /** How far the light on the eye is from the room's normal level: a flyer's beam, or a speeder's shadow. */
   glare: number;
 }
 
@@ -175,9 +175,11 @@ export class SubjectSim {
     this.pupilResp = approach(this.pupilResp, this.pupilDrive, 0.22, dt);
     const hippus = Math.sin(t * 1.9) * 0.55 + Math.sin(t * 4.3 + 1.3) * 0.3 + Math.sin(t * 9.1 + 0.4) * 0.15;
     // light reflex: quick to constrict, slow to open again, and the same for everyone
+    // (and it opens a little when the light is cut off)
     const glare = Math.max(0, this.lightLevel - 1);
-    b.glare = glare;
-    const wanted = 0.062 * Math.min(glare, 1.6);
+    const gloom = Math.max(0, 1 - this.lightLevel);
+    b.glare = glare + gloom;
+    const wanted = 0.062 * Math.min(glare, 1.6) - 0.04 * gloom;
     this.constriction = approach(this.constriction, wanted, wanted > this.constriction ? 0.2 : 1.1, dt);
     b.pupil = clamp(m.baseline.pupil + m.dilationGain * this.pupilResp + m.flutter * hippus - this.constriction, 0.14, 0.82);
 
@@ -194,7 +196,16 @@ export class SubjectSim {
 
     b.stimulusFlash = Math.max(0, b.stimulusFlash - dt / 0.5);
     this.measure(dt);
-    this.motion.update(dt, m, b.breath);
+    this.motion.update(dt, {
+      gazeWander: m.gazeWander,
+      blinkRate: m.blinkRate,
+      restlessness: m.restlessness,
+      // pressure shows in the blinking only as far as this subject's blinking answers to it
+      stress: m.blinkReactivity * Math.min(1.5, this.heartDrive),
+      blinkJitter: 0.12 + 0.88 * m.blinkReactivity,
+      blinkFlutter: m.blinkFlutter,
+      blinkHeavy: m.blinkHeavy,
+    }, b.breath);
     const pose = this.motion.pose;
     b.gazeX = pose.gazeX;
     b.gazeY = pose.gazeY;

@@ -158,11 +158,18 @@ export class Hud {
     const round = this.round;
     if (!round) return;
     const locked = this.busy || round.over || round.count >= round.budget;
-    const nodes: Node[] = [el('div', { className: 'label' }, 'Prepared questions')];
+    // the cards follow the order of an interview: settle the subject and take a baseline, then press
+    const nodes: Node[] = [];
+    let section = '';
     for (const q of round.questions) {
+      const heading = q.category === 'calibration' ? 'Establish baseline' : 'Provoke';
+      if (heading !== section) {
+        section = heading;
+        nodes.push(el('div', { className: 'label' }, heading));
+      }
       const used = round.asked.has(q.id);
       const card = el('button', { type: 'button', className: used ? 'card used' : 'card', disabled: used || locked },
-        el('span', { className: 'tag' }, q.category), el('span', {}, q.text));
+        el('span', { className: 'tag' }, q.category === 'calibration' ? (q.id.startsWith('life-') ? 'their file' : 'record') : q.category), el('span', {}, q.text));
       card.addEventListener('click', () => this.actions.askPreset(q.id));
       nodes.push(card);
     }
