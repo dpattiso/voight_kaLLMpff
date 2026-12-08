@@ -1,6 +1,7 @@
 import { closeSync, fsyncSync, mkdirSync, openSync, readdirSync, unlinkSync, writeSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { THROTTLED_BELOW, clockSpeed, startClockWatch } from './clock';
 
 // A log that survives the machine dying. Each line is written and forced to
 // disk before the call returns, so after a crash or a power cut the file holds
@@ -93,12 +94,21 @@ export function startLogging(): void {
     ramGb: round(os.totalmem() / MB / 1024, 1),
     platform: `${os.platform()} ${os.release()}`,
   });
+  startClockWatch();
+  let throttled = false;
   const timer = setInterval(() => {
     const mem = process.memoryUsage();
     const cpu = cpuLoad();
+    // say so, once, when the machine starts holding its processor back, and again when it stops
+    const clock = clockSpeed();
+    if (clock < THROTTLED_BELOW !== throttled) {
+      throttled = clock < THROTTLED_BELOW;
+      log('server', throttled ? 'processor-throttled' : 'processor-recovered', { clock });
+    }
     log('server', 'heartbeat', {
       cpuMachine: round(cpu.machine),
       cpuServer: round(cpu.process),
+      clock, // the processor's real speed, 0..1 of its best: well under 1 means it is overheating
       rssMb: Math.round(mem.rss / MB),
       heapMb: Math.round(mem.heapUsed / MB),
       externalMb: Math.round(mem.external / MB),

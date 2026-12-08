@@ -25,15 +25,19 @@ import { log } from './log';
 const dtype = () => process.env.VK_VOICE_DTYPE || 'fp32';
 
 /**
- * CPU threads the voice model may use. Left alone it takes every core, flat
- * out, for each sentence, alongside a game that is already working the
- * graphics chip hard. On a thin laptop that is a lot of heat for a small gain,
- * so by default it gets a quarter of the cores (at least two, at most four).
+ * CPU threads the voice model may use: two, unless VK_VOICE_THREADS says
+ * otherwise. More is quicker for a sentence or two and slower over an
+ * interview. Measured on the laptop this was written on, with the game
+ * running: two threads make speech in a steady 0.55 of the time it takes to
+ * say, indefinitely. Four manage 0.4 for half a minute, by which time the heat
+ * of them on top of the game has the machine slowing its processor to a third
+ * of its speed to protect itself, and speech then takes one and a half times
+ * as long to make as to say. (node scripts/voice-bench.mjs measures it.)
  */
 export const voiceThreads = () => {
   const asked = Number(process.env.VK_VOICE_THREADS);
   if (asked >= 1) return Math.floor(asked);
-  return Math.max(2, Math.min(4, Math.floor(os.cpus().length / 4)));
+  return Math.min(2, os.cpus().length);
 };
 
 export type VoiceState = 'idle' | 'loading' | 'ready' | 'failed';

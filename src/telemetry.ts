@@ -16,6 +16,8 @@ export class Telemetry {
   onBattery: boolean | undefined;
   /** Called when the power source changes. */
   onPowerChange: () => void = () => {};
+  /** The server's report of how fast the processor is really running, 0..1 of its best. Arrives with each exchange. */
+  onClock: (speed: number) => void = () => {};
   private queue: Array<{ event: string } & Fields> = [];
   private gaps: number[] = [];
   private work: number[] = [];
@@ -119,10 +121,13 @@ export class Telemetry {
       navigator.sendBeacon('/api/log', new Blob([body], { type: 'application/json' }));
       return;
     }
-    fetch('/api/log', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, keepalive: true }).catch(
-      () => {
+    fetch('/api/log', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, keepalive: true })
+      .then((reply) => reply.json())
+      .then((reply: { clock?: unknown }) => {
+        if (typeof reply.clock === 'number') this.onClock(reply.clock);
+      })
+      .catch(() => {
         /* the server is gone: nothing to be done from here */
-      },
-    );
+      });
   }
 }

@@ -13,6 +13,7 @@ import {
 } from '../src/game/types';
 import { CHARACTERS, findCharacter, toPublic, type Character } from './characters';
 import { log, logClientEvents, startLogging } from './log';
+import { clockSpeed } from './clock';
 import { buildSubjectPrompt, RATER_PROMPT } from './prompts';
 import { heuristicRating } from './rate';
 import { isVoice, loadVoice, precomputePrepared, synthesize, voiceStatus } from './tts';
@@ -246,7 +247,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse): Prom
   try {
     if (req.method === 'POST' && path === '/api/log') {
       const body = (await readBody(req, 32 * 1024)) as { events?: unknown };
-      return json(res, 200, { logged: logClientEvents(body.events) });
+      // (the reply carries the processor's real speed, so the game can ease off when the machine overheats)
+      return json(res, 200, { logged: logClientEvents(body.events), clock: clockSpeed() });
     }
     if (req.method === 'GET' && path === '/api/characters') {
       return json(res, 200, CHARACTERS.map(toPublic));
