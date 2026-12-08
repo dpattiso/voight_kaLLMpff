@@ -43,16 +43,26 @@ export const MANUAL: ManualSection[] = [
     ],
   },
   {
-    title: '5. Cross-reference',
+    title: '5. Use the scope',
+    points: [
+      "The View setting has three positions. Monitor (F3) brings the machine's main screen up close. Scope (F2) sets the screen aside and puts you at the lens itself; scroll to close in. The screen is too coarse for what follows.",
+      'The flicker. A fraction of a second after a hard question lands, a person flinches: the lower lid jumps, or the brow flashes, and it is gone in a fifth of a second. They cannot stop it and do not know they did it.',
+      'A flicker that arrives a second late and lingers was produced, not felt. No flicker at all, question after question, is worse.',
+      'Strain. Keep a person under pressure and the outer part of the lower lid begins to tremble in short bursts, and the skin takes on a sheen of sweat. A crude replicant stays dry and still.',
+      'You cannot watch the scope and the strip charts at once. Decide which you need before you ask.',
+    ],
+  },
+  {
+    title: '6. Cross-reference',
     points: [
       'One odd reading means nothing. The same sign across several kinds of question is a finding.',
-      'Sedated subjects respond slowly and weakly whatever they are. Nervous ones spike without being asked. Allow for it.',
+      'Sedated subjects respond slowly and weakly whatever they are, and their faces give little away. Nervous ones spike, twitch and sweat without being asked. Allow for it.',
       "Traffic passes the window. A speeder's shadow dims the room for a moment; a flyer's lights flood it. When a flyer passes the window its lights tighten the pupil. That is a reflex, not a feeling: everyone has it. With aids on, those moments are shaded on the strip charts.",
       'A subject who smokes will blink, squint and water as the smoke drifts past, and a drag buys them a second before answering. Note who reaches for it, and when.',
     ],
   },
   {
-    title: '6. Verdict',
+    title: '7. Verdict',
     points: [
       'Call it when you are sure, or when the question budget runs out. Fewer questions score higher.',
       'A wrong call costs more than a right one earns. Retiring a human costs the most.',

@@ -90,6 +90,10 @@
   border-color: var(--amber);
   color: var(--amber);
 }
+#hud button.on {
+  border-color: var(--amber);
+  color: var(--amber);
+}
 #hud button:disabled {
   opacity: 0.4;
   cursor: default;

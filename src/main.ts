@@ -12,10 +12,11 @@ import {
   VignetteEffect,
   BlendFunction,
 } from 'postprocessing';
-import { DEFAULT_LOOK, EyeRenderer, IRIS_PRESETS } from './eye/EyeRenderer';
+import { DEFAULT_LOOK, EyeRenderer, IRIS_PRESETS, loadEyeQuality, saveEyeQuality } from './eye/EyeRenderer';
 import { Readouts } from './crt/Readouts';
 import { Machine } from './machine/Machine';
 import { LightRig } from './scene/LightRig';
+import { Traffic } from './scene/Traffic';
 import { AdaptiveResolution } from './scene/AdaptiveResolution';
 import { buildRoom } from './scene/Room';
 import { Cigarette, DRAG_SECONDS } from './scene/Cigarette';
@@ -36,11 +37,12 @@ import {
 import { SCRIPTED_SUBJECTS, STANDARD_SCRIPT, ScriptRunner, summarize } from './sim/scripted';
 import { SubjectSim } from './sim/SubjectSim';
 import { Interview } from './game/Interview';
-import { Hud } from './game/ui';
+import { Hud, type View } from './game/ui';
 import { applyResult, loadCareer, saveCareer } from './game/scoring';
 import { Voice } from './voice/Voice';
 import { Ambience } from './audio/Ambience';
 import { Telemetry } from './telemetry';
+import { ThermalGuard } from './thermal';
 import type { PublicCharacter } from './game/types';
 
 const canvas = document.getElementById('scene') as HTMLCanvasElement;
@@ -66,16 +68,42 @@ renderer.shadowMap.autoUpdate = false;
 renderer.toneMappingExposure = 1.0;
 
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 100);
+// (it sees a long way: the traffic's far lanes and the glow of the city are well outside the room)
+const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 700);
 // Framed with the machine in the upper two thirds; the examiner's console sits below.
 const CAM_DIST = 11.2;
 const lookAt = new THREE.Vector3(0.15, 1.05, 0);
 
-const lightRoom = buildRoom(scene, renderer);
+const room = buildRoom(scene, renderer);
 const lights = new LightRig();
+// everything that flies past outside the window
+const traffic = new Traffic();
+scene.add(traffic.group);
 
 const sim = new SubjectSim();
 const eye = new EyeRenderer();
+const GPU = (() => {
+  const gl = renderer.getContext();
+  const info = gl.getExtension('WEBGL_debug_renderer_info');
+  return info ? String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) : 'unknown';
+})();
+eye.setQuality(loadEyeQuality());
+// The scope's camera costs more than the eye itself on integrated graphics, so it is given less to work with there.
+if (/intel/i.test(GPU)) {
+  eye.motionSamples = 2;
+  eye.focusSamples = 8;
+}
+// What the examiner is looking at: the room, the machine's main screen close up,
+// or (the scope) the eye alone, full screen, which the wheel zooms.
+let view: View = 'room';
+let scopeZoom = 1;
+// The main screen: where it is, and where the camera goes to look at it close up (worked out in resize()).
+const SCREEN = { x: 0.45, y: 1.38, z: 1.815, width: 2.3 + 0.34, height: 1.725 + 0.34 };
+const closeCamera = new THREE.Vector3(SCREEN.x, SCREEN.y, 8);
+let screenPixels = 0;
+let closeUp = 0;
+// the part of the window the examiner's panels leave clear (the panels do not exist yet)
+let clearArea = () => ({ left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight });
 const readouts = new Readouts();
 const machine = new Machine({
   eye: eye.texture,
@@ -112,6 +140,8 @@ const smokeLayers = [smokeBack, smokeFront];
 const smokeBase = smokeLayers.map((l) => l.uniforms.uDensity.value as number);
 const shaftBase = smokeLayers.map((l) => l.uniforms.uShafts.value as number);
 scene.add(...smokeLayers.map((l) => l.mesh));
+// (the thin veil in front of the lens is not something the table reflects)
+room.table.unreflected.push(smokeFront.mesh);
 
 // The subject's cigarette: its smoke rises from their side of the table, behind the machine.
 const cigarette = new Cigarette();
@@ -145,14 +175,26 @@ function resize(): void {
   renderer.setPixelRatio(resolution.ratio);
   renderer.setSize(w, h, false);
   composer.setSize(w, h);
-  // the main CRT covers about a third of the frame height; oversample it 1.5x
-  eye.setHeight(Math.min(1152, h * resolution.ratio * 0.34 * 1.5));
+  room.table.setSize(w * resolution.ratio, h * resolution.ratio);
   camera.aspect = w / h;
   // keep the whole machine in frame on narrow windows
   const minHalfWidth = 4.6;
   const vHalf = Math.max(Math.tan(THREE.MathUtils.degToRad(15)), minHalfWidth / (CAM_DIST * camera.aspect));
   camera.fov = THREE.MathUtils.radToDeg(Math.atan(vHalf)) * 2;
   camera.updateProjectionMatrix();
+  // The close-up: straight on to the main screen, as large as will fit in the
+  // part of the window the examiner's panels leave clear, and centred there.
+  const clear = clearArea();
+  const space = { width: clear.right - clear.left - 36, height: clear.bottom - clear.top - 36 };
+  const pixelsPerUnit = Math.max(40, Math.min(space.width / SCREEN.width, space.height / SCREEN.height));
+  closeCamera.set(
+    SCREEN.x - ((clear.left + clear.right) / 2 - w / 2) / pixelsPerUnit,
+    SCREEN.y + ((clear.top + clear.bottom) / 2 - h / 2) / pixelsPerUnit,
+    SCREEN.z + h / pixelsPerUnit / (2 * vHalf),
+  );
+  screenPixels = 1.725 * pixelsPerUnit;
+  // In the room the main screen covers about a third of the frame height. Either way, oversample it 1.5x.
+  eye.setHeight(Math.min(1152, (view === 'monitor' ? screenPixels : h * 0.34) * resolution.ratio * 1.5));
 }
 window.addEventListener('resize', resize);
 resize();
@@ -168,7 +210,7 @@ const ui = {
   iris: 'hazel',
   seed: 1,
   smoke: 1,
-  smokeSpeed: 1,
+  smokeSpeed: 0.42,
   shafts: 1,
   bloom: bloom.intensity,
   exposure: 1,
@@ -279,8 +321,12 @@ fAtmo.add(ui, 'exposure', 0.3, 2.5, 0.01).onChange((v: number) => {
   renderer.toneMappingExposure = v;
 });
 fAtmo.add({ flyer: () => lights.trigger() }, 'flyer').name('send a flyer past');
-fAtmo.add({ speeder: () => lights.passSpeeder() }, 'speeder').name('send a speeder past');
-fAtmo.add(lights, 'traffic', 0, 4, 0.1);
+fAtmo.add({ speeder: () => traffic.sendSpeeder() }, 'speeder').name('send a speeder past');
+fAtmo.add({ hauler: () => traffic.sendHauler() }, 'hauler').name('send the hauler past');
+fAtmo.add({ barge: () => traffic.sendBarge() }, 'barge').name('send the advert barge past');
+fAtmo.add(lights, 'traffic', 0, 4, 0.1).onChange((v: number) => {
+  traffic.density = v;
+});
 fAtmo.add(resolution, 'enabled').name('autoResolution');
 fAtmo
   .add(resolution, 'ratio', 0.6, MAX_RATIO, 0.01)
@@ -315,6 +361,12 @@ const hud = new Hud({
     ambience.start();
   },
   setSound: (on) => ambience.setEnabled(on),
+  setEyeQuality: (quality) => {
+    eye.setQuality(quality);
+    saveEyeQuality(quality);
+    telemetry.event('eye-quality', { quality });
+  },
+  setView: (to) => setView(to),
   newSubject: (difficulty) => startRound(difficulty),
   verdict: (call) => void interview.callVerdict(call),
 });
@@ -343,8 +395,48 @@ const interview = new Interview(
 voice.onStatus = (status) => hud.setVoice(voice.mode, status, voice.fallback);
 hud.setVoice(voice.mode, '');
 hud.setSound(ambience.enabled);
+hud.setEye(eye.quality);
+hud.setView(view);
+clearArea = () => hud.clearArea;
+resize();
+
+function setView(to: View): void {
+  view = to;
+  scopeZoom = 1;
+  hud.setView(to);
+  resize(); // the eye is drawn sharper for a close-up
+  telemetry.event('view', { view: to });
+}
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'F2' || e.key === 'F3') {
+    e.preventDefault();
+    const wanted: View = e.key === 'F2' ? 'scope' : 'monitor';
+    setView(view === wanted ? 'room' : wanted);
+  } else if (e.key === 'Escape' && view !== 'room' && !hud.modalOpen) setView('room');
+});
+canvas.addEventListener(
+  'wheel',
+  (e) => {
+    if (view !== 'scope') return;
+    e.preventDefault();
+    scopeZoom = THREE.MathUtils.clamp(scopeZoom * Math.exp(-e.deltaY * 0.0012), 1, 4.5);
+  },
+  { passive: false },
+);
+// If this machine cannot build the ray-traced eye, fall back to the classic one rather than show nothing.
+renderer.debug.onShaderError = (gl, _program, _vertex, fragment) => {
+  console.error('Shader failed to compile:', gl.getShaderInfoLog(fragment));
+  telemetry.event('shader-error', { quality: eye.quality });
+  if (eye.quality !== 'cinematic') return;
+  eye.setQuality('classic');
+  hud.setEye('classic');
+  hud.showNotice('The cinematic eye is not supported by this graphics hardware. Using the classic eye.');
+};
 lights.onFlyby = (duration, from) => ambience.flyby(duration, from);
-lights.onSpeeder = (duration, from) => ambience.speeder(duration, from);
+traffic.onPass = (seconds, from) => ambience.speeder(seconds, from);
+// the hauler is heard as a flyer is, only for far longer
+traffic.onHauler = (seconds, from) => ambience.flyby(seconds * 0.8, from);
+traffic.onBarge = (seconds, from) => ambience.barge(seconds, from);
 /** Act out a stage cue from the subject's answer. Resolves when speech may go on. */
 async function perform(cue: Cue, signal: AbortSignal): Promise<void> {
   switch (cue) {
@@ -407,16 +499,30 @@ const telemetry = new Telemetry(() => ({
   flyer: lights.state.sweep > 0,
   stalls: resolution.stalls,
 }));
-telemetry.onPowerChange = () => resolution.setMax(telemetry.onBattery ? BATTERY_RATIO : MAX_RATIO);
-{
-  const gl = renderer.getContext();
-  const info = gl.getExtension('WEBGL_debug_renderer_info');
-  telemetry.start({
-    gpu: info ? String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) : 'unknown',
-    window: `${window.innerWidth}x${window.innerHeight}`,
-    maxRatio: MAX_RATIO,
-  });
-}
+// When the computer overheats it slows its own processor to a crawl, and the
+// voice with it. The game then eases off (half the frame rate, a softer
+// picture) until the machine has cooled, and says what it is doing.
+const thermal = new ThermalGuard();
+let skipFrame = false;
+const maxRatio = () => (thermal.hot || telemetry.onBattery ? BATTERY_RATIO : MAX_RATIO);
+telemetry.onPowerChange = () => resolution.setMax(maxRatio());
+telemetry.onClock = (speed) => {
+  const change = thermal.report(speed);
+  if (!change) return;
+  resolution.setMax(maxRatio());
+  telemetry.event('thermal', { state: change, clock: speed });
+  hud.showNotice(
+    change === 'hot'
+      ? 'This computer is overheating and has slowed its processor to protect itself. The picture will run at half rate until it cools; the voice will lag until then.'
+      : 'The computer has cooled. Back to full rate.',
+  );
+};
+telemetry.start({
+  gpu: GPU,
+  window: `${window.innerWidth}x${window.innerHeight}`,
+  maxRatio: MAX_RATIO,
+  eye: eye.quality,
+});
 // If the graphics driver resets, the browser takes the canvas away. Say so, and record it.
 canvas.addEventListener('webglcontextlost', (e) => {
   e.preventDefault();
@@ -430,16 +536,27 @@ const clock = new THREE.Clock();
 let smokeTime = 0;
 let exposure = 1;
 let focus = 1;
+/** How much depth of focus error a given change in the head's distance makes in the scope. */
+const FOCUS_REACH = 6;
 let frameIndex = 0;
+const roomCamera = new THREE.Vector3();
+const aim = new THREE.Vector3();
 function frame(): void {
+  // easing off for an overheating machine: draw every other frame
+  if (thermal.hot && (skipFrame = !skipFrame)) {
+    requestAnimationFrame(frame);
+    return;
+  }
   const frameStarted = performance.now();
   resolution.frame();
   telemetry.frame();
   const dt = Math.min(clock.getDelta(), 0.05);
   const t = clock.elapsedTime;
 
+  traffic.update(dt);
+  lights.setTraffic(traffic.shadow, traffic.beam, traffic.glow);
   lights.update(dt);
-  lightRoom(lights.state);
+  room.light(lights.state);
   // the light is moving during a flyby, so shadows follow it more closely then
   if (frameIndex % (lights.state.sweep > 0.02 || lights.state.occlude > 0 ? 2 : 4) === 0)
     renderer.shadowMap.needsUpdate = true;
@@ -448,22 +565,9 @@ function frame(): void {
   sim.update(dt);
   const bio = sim.bio;
 
-  const eu = eye.material.uniforms;
-  eu.uTime.value = t;
-  eu.uPupil.value = bio.pupil;
-  eu.uBlink.value = bio.blink;
-  eu.uBlush.value = bio.blush;
-  (eu.uGaze.value as THREE.Vector2).set(bio.gazeX, bio.gazeY);
-  (eu.uHead.value as THREE.Vector2).set(bio.headX, bio.headY);
-  eu.uHeadScale.value = bio.headScale;
-  eu.uHeadRoll.value = bio.headRoll;
   cigarette.update(dt);
   puff.update(dt);
-  // the eyes widen a touch as the response peaks, and narrow against smoke
-  eu.uLidLift.value = 0.035 * bio.response - 0.05 * cigarette.smoke;
-  eu.uTears.value = Math.min(1, bio.tears + 0.3 * cigarette.smoke);
-  eu.uSmoke.value = cigarette.smoke;
-  eye.setLights(lights.state, cigarette.ember);
+  eye.update({ time: t, bio, lights: lights.state, ember: cigarette.ember, smoke: cigarette.smoke });
 
   // The eye camera: exposure catches up with a change in light over about a second,
   // so a flyer's beam flares the picture and its passing leaves it briefly dark;
@@ -474,7 +578,7 @@ function frame(): void {
     1.55 / (0.3 + 0.7 * exposure),
     0.0012 + 0.4 * Math.abs(bio.headScale - focus) + 0.0015 * cigarette.smoke,
   );
-  eye.render(renderer);
+  if (view !== 'scope') eye.render(renderer);
 
   readouts.update(dt, bio, sim.records);
   ambience.update(dt, bio);
@@ -483,22 +587,44 @@ function frame(): void {
   smokeTime += dt * ui.smokeSpeed;
   smokeLayers.forEach((l, i) => {
     l.uniforms.uDensity.value = smokeBase[i] * ui.smoke;
-    // a flyer's lights pour through the blinds; a speeder's shadow cuts the shafts off
+    // a flyer's lights pour through the blinds; a speeder dims the shafts a little and cuts a wedge out of them
     l.uniforms.uShafts.value =
-      shaftBase[i] * ui.shafts * (1 + 1.8 * lights.state.sweep) * (1 - (0.75 * (1 - lights.state.key)) / 0.5);
+      shaftBase[i] * ui.shafts * (1 + 1.8 * lights.state.sweep) * (1 - (0.3 * (1 - lights.state.key)) / 0.5);
+    (l.uniforms.uOcclude.value as THREE.Vector4).set(
+      lights.state.occlude,
+      lights.state.occludeX,
+      lights.state.occludeY,
+      lights.state.occludeSize,
+    );
   });
   // Smoke swirls slowly, so each sheet is recomputed on alternate frames and
   // glides in between.
   smokeLayers[frameIndex++ % smokeLayers.length].render(renderer, smokeTime);
   for (const l of smokeLayers) l.present(smokeTime);
 
-  // slow handheld drift
-  camera.position.set(0.3 + 0.14 * Math.sin(t * 0.11), 1.75 + 0.05 * Math.sin(t * 0.17 + 1.0), CAM_DIST);
-  camera.lookAt(lookAt);
+  // slow handheld drift; for the close-up the camera pushes in on the main screen and steadies
+  closeUp += ((view === 'monitor' ? 1 : 0) - closeUp) * (1 - Math.exp(-dt / 0.28));
+  const push = closeUp * closeUp * (3 - 2 * closeUp);
+  const drift = 1 - 0.85 * push;
+  roomCamera.set(0.3 + 0.14 * drift * Math.sin(t * 0.11), 1.75 + 0.05 * drift * Math.sin(t * 0.17 + 1.0), CAM_DIST);
+  camera.position.lerpVectors(roomCamera, closeCamera, push);
+  aim.set(closeCamera.x, closeCamera.y, SCREEN.z).lerpVectors(lookAt, aim, push);
+  camera.lookAt(aim);
 
   // ?debug&eye shows the eye texture alone, full screen
   if (EYE_ONLY) eye.renderToScreen(renderer);
-  else composer.render(dt);
+  else if (view !== 'scope') {
+    // the table is lit by the machine and mirrors the room, so both are brought up to date first
+    room.table.setLamps(machine.lamps);
+    room.table.reflect(renderer, scene, camera);
+    composer.render(dt);
+  } else
+    eye.renderScope(renderer, {
+      zoom: scopeZoom,
+      exposure: 0.8 / (0.3 + 0.7 * exposure),
+      // the focus puller is always a moment behind a subject who leans in or back, and never quite still
+      defocus: FOCUS_REACH * (bio.headScale - focus) + 0.012 * Math.sin(t * 0.7) * Math.sin(t * 0.23),
+    });
   telemetry.frameWork(performance.now() - frameStarted);
   requestAnimationFrame(frame);
 }
@@ -518,6 +644,7 @@ Object.assign(window, {
     resolution,
     gui,
     lights,
+    traffic,
     cigarette,
     perform,
     readouts,
@@ -525,6 +652,7 @@ Object.assign(window, {
     stimulate,
     interview,
     hud,
+    setView,
     voice,
     ambience,
   },

@@ -80,6 +80,7 @@ uniform float uDensity;
 uniform float uShafts;
 uniform float uAspect;
 uniform vec2 uLightPos;
+uniform vec4 uOcclude;    // a craft at the window: x how much it blocks, y where across the window (-1..1), z how high, w how large
 uniform vec3 uColLit;
 uniform vec3 uColShade;
 ${NOISE}
@@ -92,6 +93,16 @@ void main() {
   float rays = 0.5 + 0.5 * sin(ang * 44.0 + 2.0 * sin(ang * 7.0));
   rays = rays * rays * (0.6 + 0.4 * noise(vec2(ang * 9.0, uNow * 0.4)));
   float shafts = rays * exp(-ld * 0.9) * uShafts;
+  // Each shaft leaves the window in its own direction. A speeder in front of
+  // the window stands in the way of those that leave through the part it
+  // covers: a wedge of shadow that swings across the smoke as it passes, and
+  // nearly all of them at the moment it is dead centre.
+  vec2 dir = lp / max(ld, 1e-4);
+  vec2 craft = vec2(uOcclude.y, -0.06 + uOcclude.z);
+  vec2 miss = (craft - dir * clamp(dot(craft, dir), 0.0, 1.0)) * vec2(1.0, 2.4);
+  float blocked = uOcclude.x * smoothstep(0.66, 0.16, length(miss) / max(uOcclude.w, 0.3));
+  shafts *= 1.0 - 0.94 * blocked;
+  lit *= 1.0 - 0.30 * blocked;
 
   vec3 col = mix(uColShade, uColLit, clamp(lit * 1.3 + shafts, 0.0, 1.0));
   col *= 0.4 + 2.2 * lit + 1.4 * shafts;
@@ -148,6 +159,7 @@ export class SmokeLayer {
       uOffset: { value: o.offset },
       uDensity: { value: o.density },
       uShafts: { value: o.shafts },
+      uOcclude: { value: new THREE.Vector4(0, 0, 0, 1) },
       uLightPos: { value: new THREE.Vector2(...o.lightPos) },
       uColLit: { value: new THREE.Color(1.0, 0.9, 0.74) },
       uColShade: { value: new THREE.Color(0.07, 0.12, 0.14) },
@@ -179,6 +191,7 @@ export class SmokeLayer {
           uNow: u.uNow,
           uDensity: u.uDensity,
           uShafts: u.uShafts,
+          uOcclude: u.uOcclude,
           uAspect: u.uAspect,
           uLightPos: u.uLightPos,
           uColLit: u.uColLit,

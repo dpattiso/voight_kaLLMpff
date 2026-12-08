@@ -28,6 +28,7 @@ uniform float uSoft;
 uniform float uContrast;
 uniform float uBleach;   // 0 clean .. 1 a washed-out, overdriven picture
 uniform float uStatic;   // 0 clean .. 1 snow, rolling interference and line dropouts
+uniform float uRoll;     // 0 a steady picture .. 1 the scan seen crawling down it, as a tube looks to a camera
 uniform vec3 uTint;
 
 float hash(vec2 p) {
@@ -73,12 +74,17 @@ void main() {
   col = mix(col, 1.0 - exp(-col * 1.7), 0.65 * uBleach);
   col = col * (1.0 - 0.16 * uBleach) + vec3(0.075, 0.095, 0.078) * uBleach;
 
-  // scanlines, faded out when they would alias
-  float sl = sin(uv.y * uLines * 3.14159265);
+  // scanlines, faded out when they would alias; with roll they creep slowly down the tube
+  float sl = sin((uv.y * uLines + uTime * 2.2 * uRoll) * 3.14159265);
   sl *= sl;
   float fade = clamp(1.0 - fwidth(uv.y * uLines) * 1.3, 0.0, 1.0);
   col *= mix(0.86, 0.66 + 0.40 * sl, fade);
 
+  // The scan itself: a camera never quite keeps step with a tube, so the line
+  // being drawn shows as a soft bright bar travelling slowly down the picture,
+  // with the phosphor fading behind it and at its dimmest just ahead of it.
+  float drawn = fract(uv.y + uTime * 0.085);                 // 0 just drawn .. 1 about to be drawn again
+  col *= 1.0 + uRoll * (0.20 * exp(-drawn * 9.0) - 0.10 * drawn);
   // mains hum bar and frame flicker
   col *= 0.93 + 0.07 * sin(uv.y * 5.0 - uTime * 1.7);
   col *= 0.97 + 0.03 * sin(uTime * 53.0);
@@ -117,6 +123,8 @@ export interface CrtOptions {
   contrast?: number;
   bleach?: number;
   static?: number;
+  /** 0 a steady picture .. 1 the scan seen crawling slowly down it. */
+  roll?: number;
   tint?: THREE.ColorRepresentation;
 }
 
@@ -135,6 +143,7 @@ export function createCrtMaterial(map: THREE.Texture, opts: CrtOptions = {}): TH
       uContrast: { value: opts.contrast ?? 1 },
       uBleach: { value: opts.bleach ?? 0 },
       uStatic: { value: opts.static ?? 0 },
+      uRoll: { value: opts.roll ?? 0 },
       uTint: { value: new THREE.Color(opts.tint ?? 0xffffff) },
     },
   });

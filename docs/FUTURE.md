@@ -9,17 +9,45 @@ Nothing here is scheduled.
   corners, deeper subsurface scattering.
 - Lashes that curl in depth and cast a soft shadow on the eye.
 - A tear that actually forms and runs, rather than only a brighter tear line.
-- A view wide enough to show the whole inner corner on a glance, and the
-  outer corner at all.
 - Eyebrows, for the wider shots, and brow movement as expression.
 - Pupil shape that goes slightly irregular at small sizes.
-- Reflections in the cornea taken from the actual scene (the examiner, the
-  machine's screens) rather than a drawn window.
-- Iris seen through the cornea with true refraction as the eye turns.
+- Micro-expressions, further (flickers of expression, lid tremor and sweat
+  are in, and follow the difficulty curve): the reference examiner
+  (`examiner.ts`) reads only the instruments, so the difficulty curve has
+  not been retuned for a player who also uses the scope; crow's feet at the
+  outer corner on a flinch; flickers that differ by kind of question;
+  blur on the flicker itself.
+- A true reflection in the cornea. The window in the eye is drawn to the
+  same pattern as the room's and driven by the same lighting, but it is not
+  the room's window: that one is behind the subject. A real one would mean
+  giving the room a wall and a window on the examiner's side.
+- Scope camera, further: a focus the examiner can pull by hand; out-of-focus
+  highlights with the shape of the lens's iris; motion blur without the
+  faint stepping a very fast eye movement shows close in; a cheaper lens
+  pass for integrated graphics, where the scope now runs below full frame
+  rate.
+- Lids and skin, further: they are a lit surface drawn by the shader, not a
+  mesh, so they do not hide one another as the head turns. Real geometry
+  (or scanned skin detail) would give lashes that stand off the lid in
+  depth, lashes mirrored in the cornea, fine hair on the skin, and a lid
+  edge that rolls as it closes.
+- Grown iris, further: a brown eye's matted, velvety front layer; pigment
+  that follows individual strands; light scattering inside pale strands;
+  growing the strands off the main thread (it is a quarter-second pause when
+  a subject sits down).
+- Reflections in the cornea taken from the actual scene (the machine's
+  screens as they are at that moment) rather than a modelled room.
 - Motion, further: head turns rather than only shifts; more cues (a laugh, a
   shrug felt as a head movement, a flinch).
 
 ## Machine and room
+
+- Traffic, further (craft now fly spline paths in three dimensions outside
+  the window: near lanes, the middle air, far lanes, a rare slow hauler with
+  searchlights, and a rarer advertising barge with a lit screen and a
+  jingle): more adverts, and moving ones; a spoken advert (it would need
+  its own script and voice); craft that bank into their turns; rain
+  streaking the glass in front of them.
 
 - Hand-modelled machine (Blender, GLB) to replace the code-built geometry.
 - Make the sensor arm and lens a visible feature rather than tucked behind
@@ -49,6 +77,14 @@ Nothing here is scheduled.
   integrated chip unless Windows is told otherwise.
 
 ## Audio
+
+- Voice off the processor altogether. It is fast enough at two threads on a
+  cool machine, but it competes for heat with everything else: a hosted
+  voice, or the model run on the graphics card (DirectML failed on one of
+  its layers; a newer runtime may not), would take it out of the contest.
+- The dev server leaves the old voice worker running each time it reloads
+  itself after a change to server code, so memory climbs through a long
+  session of edits. Restarting `npm run dev` clears it.
 
 - More expressive voices: the neural voice is natural but even-tempered. It
   does not whisper, hesitate or crack. A hosted expressive voice (for example

@@ -1,5 +1,6 @@
 import { buildModel, type ResponseModel } from './model';
 import { EyeMotion } from './EyeMotion';
+import { MicroExpressions } from './MicroExpressions';
 import { clamp, gaussian, seededRng, type Rng } from './rng';
 
 /** Live signals the machine displays. */
@@ -26,6 +27,11 @@ export interface Biometrics {
   tears: number;
   /** How far the light on the eye is from the room's normal level: a flyer's beam, or a speeder's shadow. */
   glare: number;
+  /** The face around the eye: flickers of expression, and the signs of strain. Read by eye, through the scope. */
+  squint: number;
+  brow: number;
+  tremor: number;
+  sweat: number;
 }
 
 /** What the instruments measured for one stimulus. */
@@ -58,6 +64,8 @@ export class SubjectSim {
   readonly records: StimulusRecord[] = [];
   manualBlink = 0;
   private readonly motion: EyeMotion;
+  /** Flickers of expression and signs of strain. Public so tests and tuning can read its log. */
+  readonly expression: MicroExpressions;
 
   private t = 0;
   private pending: Array<{ at: number; magnitude: number }> = [];
@@ -99,12 +107,18 @@ export class SubjectSim {
       stimulusFlash: 0,
       tears: 0,
       glare: 0,
+      squint: 0,
+      brow: 0,
+      tremor: 0,
+      sweat: 0,
     };
     this.pupilSmooth = this.pupilRest = b.pupil;
     this.blushRest = b.blush;
     this.bpmRest = b.bpm;
-    // movement gets its own random stream so it never disturbs the response measurements
-    this.motion = new EyeMotion(seededRng(Math.floor(rng() * 0xffffffff)));
+    // movement and expression get their own random streams so they never disturb the response measurements
+    const seed = Math.floor(rng() * 0xffffffff);
+    this.motion = new EyeMotion(seededRng(seed));
+    this.expression = new MicroExpressions(seededRng((seed ^ 0x5bd1e995) >>> 0));
   }
 
   get autoBlink(): boolean {
@@ -126,6 +140,7 @@ export class SubjectSim {
     this.bpmRest = this.bio.bpm = b.bpm;
     this.bio.response = 0;
     this.lastStimulus = -Infinity;
+    this.expression.reset();
   }
 
   get time(): number {
@@ -154,9 +169,10 @@ export class SubjectSim {
     this.lastStimulus = this.t;
     this.bio.stimulusFlash = 1;
 
+    // humans respond in proportion to the content; crude replicants play back a canned response
+    const shaped = (1 - m.proportionality) * 0.5 + m.proportionality * strength;
+    this.expression.cue(shaped, m);
     if (this.rng() >= m.missChance) {
-      // humans respond in proportion to the content; crude replicants play back a canned response
-      const shaped = (1 - m.proportionality) * 0.5 + m.proportionality * strength;
       const magnitude = shaped * (0.85 + 0.3 * this.rng());
       const delay = Math.max(0.12, m.latency + gaussian(this.rng) * m.latencyJitter);
       this.pending.push({ at: this.t + delay, magnitude });
@@ -189,7 +205,10 @@ export class SubjectSim {
     const t = this.t;
 
     while (this.pending.length && this.pending[0].at <= t) this.excite(this.pending.shift()!.magnitude);
-    if (m.spontaneousRate > 0 && this.rng() < m.spontaneousRate * dt) this.excite(0.12 + 0.2 * this.rng());
+    if (m.spontaneousRate > 0 && this.rng() < m.spontaneousRate * dt) {
+      this.excite(0.12 + 0.2 * this.rng());
+      this.expression.twitch(m);
+    }
 
     this.pupilDrive *= Math.exp(-dt / 2.5);
     this.blushDrive *= Math.exp(-dt / 6);
@@ -246,6 +265,13 @@ export class SubjectSim {
     b.headScale = pose.headScale;
     b.headRoll = pose.headRoll;
     b.blink = Math.max(pose.blink, this.manualBlink);
+
+    this.expression.update(dt, Math.min(1.5, this.heartDrive), m);
+    const face = this.expression.out;
+    b.squint = face.squint;
+    b.brow = face.brow;
+    b.tremor = face.tremor;
+    b.sweat = face.sweat;
   }
 
   private excite(magnitude: number): void {

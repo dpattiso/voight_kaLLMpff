@@ -58,28 +58,43 @@ The in-game **Manual** button explains how to read the machine. In short:
 3. Read the response: how quickly the pupil dilates after the question lands,
    how strongly the subject flushes, whether the response fits the question.
 4. Listen to the answers. Implanted memories are accurate but thin.
-5. Call it: Human or Replicant. Fewer questions score higher; a wrong call
+5. Use the scope for what the screen is too coarse to show: the flicker of
+   expression a person cannot hold back, a trembling lid, sweat.
+6. Call it: Human or Replicant. Fewer questions score higher; a wrong call
    costs more than a right one earns.
 
 Difficulty (1 to 10) sets how advanced the replicants are. The more advanced
 the model, the closer its responses sit to a human's. Higher levels also take
 away the machine's readouts and shorten the question budget.
 
+The **View** setting chooses what you look at. _Monitor_ (or F3) pushes in
+on the machine's main screen so the eye fills the frame, still as the tube
+shows it. _Scope_ (or F2) puts the machine aside and shows the eye directly, full
+screen, as a film camera would: the lens is sharp on the iris and soft in
+front of and behind it, a darting eye or a blink is blurred by the shutter,
+and bright points flare. Scroll to close in on the iris, Esc to return to
+the room. The **Eye**
+setting chooses how the eye is drawn: _cinematic_ ray-traces the eyeball
+(light bends through the cornea, and the room is mirrored in it), grows the
+iris strand by strand, and lights the lids and skin as surfaces with pores
+and folds; _classic_ is the original painted eye. What the subject does, and what the instruments read, is
+identical in both.
+
 Add `?debug` to the address for the developer panel, which exposes the hidden
 model and the scene controls.
 
 ## How it works
 
-| Part        | Where                                            | Notes                                                                                                                                                                                                                                                                    |
-| ----------- | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Scene       | `src/machine`, `src/eye`, `src/crt`, `src/scene` | three.js. The eye is a procedural shader shown through a CRT pass. Resolution adapts to the GPU.                                                                                                                                                                         |
-| Biometrics  | `src/sim`                                        | A response model per subject drives pupil, flush and pulse. The machine measures from the signals alone. `examiner.ts` is the reference examiner used to tune the difficulty curve.                                                                                      |
-| Subject     | `server`                                         | Characters, prompts and the API, served by the Vite dev server under `/api`. The hidden parts of a character never reach the browser.                                                                                                                                    |
-| Game        | `src/game`                                       | Interview flow, question bank, scoring, career and interface.                                                                                                                                                                                                            |
-| Voice       | `src/voice`, `server/tts.ts`                     | A neural voice (Kokoro) synthesised by the local server, about four times faster than real time on a laptop CPU, with each character's own voice. Falls back to the browser's speech synthesis, and says so, if the model cannot load. First use downloads about 325 MB. |
-| Sound       | `src/audio`                                      | Rain, room tone, machine sounds, breath and passing flyers, synthesised in the browser.                                                                                                                                                                                  |
-| Light       | `src/scene/LightRig.ts`                          | Flyers passing the window and drifting neon. One lighting state drives the room and the subject's eye, and the pupil reacts to it.                                                                                                                                       |
-| Performance | `src/game/cues.ts`                               | The subject's answer can carry stage cues (`[pause]`, `[look away]`, `[drag]`…) that the game acts out on the eye, the breath and the cigarette rather than speaking.                                                                                                    |
+| Part        | Where                                            | Notes                                                                                                                                                                                                                                                                         |
+| ----------- | ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Scene       | `src/machine`, `src/eye`, `src/crt`, `src/scene` | three.js. The eye is a procedural shader shown through a CRT pass, with a ray-traced eyeball (`eyeShader.ts`), an iris grown strand by strand (`irisFibres.ts`) and a direct scope view filmed through a lens (`scopeShader.ts`, `shutter.ts`). Resolution adapts to the GPU. |
+| Biometrics  | `src/sim`                                        | A response model per subject drives pupil, flush, pulse, and the small involuntary movements of the face (`MicroExpressions.ts`). The machine measures from the signals alone. `examiner.ts` is the reference examiner used to tune the difficulty curve.                     |
+| Subject     | `server`                                         | Characters, prompts and the API, served by the Vite dev server under `/api`. The hidden parts of a character never reach the browser.                                                                                                                                         |
+| Game        | `src/game`                                       | Interview flow, question bank, scoring, career and interface.                                                                                                                                                                                                                 |
+| Voice       | `src/voice`, `server/tts.ts`                     | A neural voice (Kokoro) synthesised by the local server, about four times faster than real time on a laptop CPU, with each character's own voice. Falls back to the browser's speech synthesis, and says so, if the model cannot load. First use downloads about 325 MB.      |
+| Sound       | `src/audio`                                      | Rain, room tone, machine sounds, breath and passing flyers, synthesised in the browser.                                                                                                                                                                                       |
+| Light       | `src/scene/LightRig.ts`                          | Traffic outside the window (`Traffic.ts`: speeders on spline paths, far lanes, a rare hauler with searchlights), flyers overhead and drifting neon. One lighting state drives the room and the subject's eye, and the pupil reacts to it.                                     |
+| Performance | `src/game/cues.ts`                               | The subject's answer can carry stage cues (`[pause]`, `[look away]`, `[drag]`…) that the game acts out on the eye, the breath and the cigarette rather than speaking.                                                                                                         |
 
 ## If something goes wrong
 
@@ -89,9 +104,30 @@ or a power cut up to the last few seconds. It records what the server did
 (questions, speech, errors, CPU and memory every ten seconds) and what the
 page was doing (frame rate, resolution, memory, battery, graphics chip).
 
-The voice model is limited to a quarter of the CPU's threads and the picture
-to a pixel ratio of 1.5 (1.0 on battery), because running both flat out makes
-a thin laptop very hot. `VK_VOICE_THREADS` in `.env` changes the first.
+The voice model is limited to two CPU threads and the picture to a pixel
+ratio of 1.5 (1.0 on battery), because running both flat out makes a thin
+laptop very hot. `VK_VOICE_THREADS` in `.env` changes the first.
+
+### The voice is slow
+
+If speech takes longer to make than to say, the computer is almost certainly
+overheating. A laptop that gets too hot slows its processor to a fraction of
+its speed to protect itself, and the voice, which is all processor, slows with
+it. The game watches for this:
+
+- The server times a small fixed sum every few seconds and logs the result as
+  `clock` in its heartbeat: the processor's real speed, from 0 to 1 of the
+  best it has managed. It also logs `processor-throttled` and
+  `processor-recovered`. Each `speak` line gives the time taken (`synthMs`)
+  against the length of the speech (`audioS`).
+- When `clock` falls below a half, the game says so on screen, halves its
+  frame rate and softens the picture until the machine has cooled.
+
+`npm run voice:bench` measures the voice directly (`npm run voice:bench -- 4
+60` for four threads over a minute). On a healthy machine two threads make
+speech in under half the time it takes to say. If the figure climbs as the
+run goes on, the machine is throttling: check its vents and fans, and any
+vendor setting for cooling or performance.
 
 ## Development
 

@@ -43,6 +43,18 @@ export interface ResponseTraits {
    * is asked.
    */
   blinkReactivity: number;
+  /**
+   * Chance that a fully provoking phrase draws an involuntary flicker of
+   * expression: a flinch of the lower lid, a flash of the brow. Too slight to
+   * read on the machine's screen; the scope shows it.
+   */
+  microChance: number;
+  /** Seconds from the phrase to that flicker. */
+  microDelay: number;
+  /** Seconds it is held. A real one is gone in a fifth of a second; one that is produced lingers. */
+  microHold: number;
+  /** How readily sustained pressure sets the lower lid trembling and brings out sweat. */
+  strain: number;
 }
 
 /** A person's own way of blinking, whatever they are feeling. */
@@ -82,6 +94,10 @@ export const HUMAN_TRAITS: ResponseTraits = {
   proportionality: 1,
   missChance: 0,
   blinkReactivity: 1,
+  microChance: 0.9,
+  microDelay: 0.4,
+  microHold: 0.13,
+  strain: 1,
 };
 
 /** The crudest replicant: slow, flat and rigid. */
@@ -97,6 +113,10 @@ export const BASIC_REPLICANT_TRAITS: ResponseTraits = {
   proportionality: 0.15,
   missChance: 0.3,
   blinkReactivity: 0.08,
+  microChance: 0.1,
+  microDelay: 1.5,
+  microHold: 0.8,
+  strain: 0.08,
 };
 
 /**
@@ -156,6 +176,7 @@ export function buildModel(
       m.blinkFlutter = Math.min(1, m.blinkFlutter + 0.2);
       m.restlessness = 1.8;
       m.spontaneousRate = 0.07;
+      m.strain *= 1.6;
       break;
     case 'sedated':
       m.baseline.bpm -= 8;
@@ -167,6 +188,9 @@ export function buildModel(
       m.blinkRate *= 0.65;
       m.blinkHeavy = Math.min(1, m.blinkHeavy + 0.45);
       m.restlessness = 0.55;
+      m.microChance *= 0.6;
+      m.microDelay += 0.15;
+      m.strain *= 0.4;
       break;
     case 'guarded':
       m.blushGain *= 0.7;
@@ -174,6 +198,9 @@ export function buildModel(
       m.gazeWander *= 0.5;
       m.blinkRate *= 0.75;
       m.restlessness = 0.65;
+      // a guarded face gives less away, but cannot hold back what it does not know it is doing
+      m.microChance *= 0.75;
+      m.strain *= 0.7;
       break;
     case 'calm':
       break;

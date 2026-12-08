@@ -1,28 +1,29 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import type { LightState } from './LightRig';
+import { SKY } from './Traffic';
+import { WINDOW, WINDOW_SLATS } from './windowPattern';
+import { Table } from './Table';
 
+// The blind. Its slats are solid; between them the outside shows through: the
+// glow of the city, and whatever is flying past in front of it (Traffic.ts).
 const windowFragment = /* glsl */ `
 precision highp float;
 varying vec2 vUv;
 uniform float uSweep;
 uniform float uSweepX;
-uniform float uOcclude;
-uniform float uOccludeX;
 void main() {
-  // venetian blinds in front of a blown-out window
-  float slat = smoothstep(0.30, 0.42, abs(fract(vUv.y * 15.0) - 0.5));
+  float slat = smoothstep(0.30, 0.42, abs(fract(vUv.y * ${WINDOW_SLATS.toFixed(1)}) - 0.5));
   vec2 c = vUv * 2.0 - 1.0;
+  // the glass is clearest in the middle and dirty toward its frame
   float edge = smoothstep(1.0, 0.75, abs(c.x)) * smoothstep(1.0, 0.8, abs(c.y));
-  vec3 col = vec3(1.0, 0.86, 0.66) * (0.12 + 4.5 * (1.0 - slat)) * edge;
-  // a flyer's lights crossing behind the blinds
+  float open = (1.0 - slat) * edge;                      // how much of the outside shows at this point
+  vec3 col = vec3(1.0, 0.86, 0.66) * 0.12 * edge;        // light leaking round the slats
+  // a flyer's lights, or a searchlight, flooding the haze outside
   float beam = exp(-pow((c.x - uSweepX) / 0.45, 2.0));
-  col += vec3(0.75, 0.86, 1.0) * uSweep * beam * (0.4 + 9.0 * (1.0 - slat)) * edge;
-  // a speeder between the window and the light: a long low shape, darkest in the body
-  vec2 sh = vec2((c.x - uOccludeX) / 0.62, (c.y + 0.05) / 0.5);
-  float body = smoothstep(1.0, 0.45, length(sh)) + 0.5 * smoothstep(0.5, 0.1, length(vec2(sh.x * 1.6 + 0.3, sh.y * 1.5 - 0.7)));
-  col *= 1.0 - 0.93 * uOcclude * clamp(body, 0.0, 1.0);
-  gl_FragColor = vec4(col, 1.0);
+  col += vec3(0.75, 0.86, 1.0) * uSweep * beam * (0.4 * edge + 9.0 * open);
+  // (the colour is added to whatever is behind, which shows through by 'open')
+  gl_FragColor = vec4(col, 1.0 - open);
 }
 `;
 const basicVertex = /* glsl */ `
@@ -43,55 +44,64 @@ void main() {
 }
 `;
 
-const glowFragment = /* glsl */ `
-precision highp float;
-varying vec2 vUv;
-uniform vec3 uColor;
-void main() {
-  vec2 c = vUv * 2.0 - 1.0;
-  float fall = max(0.0, 1.0 - dot(c, c));
-  gl_FragColor = vec4(uColor * fall * fall, 1.0);
-}
-`;
-
 const WARM = new THREE.Color(0xffe2b8);
 const COOL = new THREE.Color(0xdfeaff);
 
-/** Applies the current lighting to the room. */
-export type RoomLighting = (light: LightState) => void;
+/** The room, once built: its table, and the means to apply the current lighting. */
+export interface Room {
+  table: Table;
+  light: (light: LightState) => void;
+}
 
 /** Table, back wall, window and lighting for the interview room. */
-export function buildRoom(scene: THREE.Scene, renderer: THREE.WebGLRenderer): RoomLighting {
+export function buildRoom(scene: THREE.Scene, renderer: THREE.WebGLRenderer): Room {
   scene.background = new THREE.Color(0x020405);
   const pmrem = new THREE.PMREMGenerator(renderer);
   scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
   scene.environmentIntensity = 0.22;
   pmrem.dispose();
 
-  const table = new THREE.Mesh(
-    new THREE.PlaneGeometry(60, 40),
-    new THREE.MeshStandardMaterial({ color: 0x0b0c0d, metalness: 0.6, roughness: 0.28 }),
-  );
-  table.rotation.x = -Math.PI / 2;
-  table.receiveShadow = true;
-  scene.add(table);
+  // The table: polished mahogany, the grain running across the room (see Table.ts).
+  const table = new Table(renderer);
+  scene.add(table.mesh);
 
+  // The back wall, with an opening where the window is. The opening is a
+  // little smaller than the blind that hangs in front of it, so that nothing
+  // shows round the blind's edges.
+  const wallShape = new THREE.Shape().moveTo(-40, -10).lineTo(40, -10).lineTo(40, 30).lineTo(-40, 30).closePath();
+  const gap = WINDOW.half - 0.2;
+  wallShape.holes.push(
+    new THREE.Path()
+      .moveTo(WINDOW.x - gap, WINDOW.y - gap)
+      .lineTo(WINDOW.x - gap, WINDOW.y + gap)
+      .lineTo(WINDOW.x + gap, WINDOW.y + gap)
+      .lineTo(WINDOW.x + gap, WINDOW.y - gap)
+      .closePath(),
+  );
   const wall = new THREE.Mesh(
-    new THREE.PlaneGeometry(80, 40),
+    new THREE.ShapeGeometry(wallShape),
     new THREE.MeshStandardMaterial({ color: 0x0a1113, roughness: 0.95 }),
   );
-  wall.position.set(0, 10, -12);
+  wall.position.set(0, 0, -12);
   scene.add(wall);
 
+  // Outside: the glow of the city, a long way behind anything that flies past.
+  const sky = new THREE.Mesh(new THREE.PlaneGeometry(900, 600), new THREE.MeshBasicMaterial({ color: SKY }));
+  sky.position.set(60, 20, -260);
+  scene.add(sky);
+
   const win = new THREE.Mesh(
-    new THREE.PlaneGeometry(6.5, 6.5),
+    new THREE.PlaneGeometry(WINDOW.half * 2, WINDOW.half * 2),
     new THREE.ShaderMaterial({
       vertexShader: basicVertex,
       fragmentShader: windowFragment,
-      uniforms: { uSweep: { value: 0 }, uSweepX: { value: 0 }, uOcclude: { value: 0 }, uOccludeX: { value: 0 } },
+      uniforms: { uSweep: { value: 0 }, uSweepX: { value: 0 } },
+      transparent: true,
+      premultipliedAlpha: true,
+      depthWrite: false,
     }),
   );
-  win.position.set(6.8, 3.9, -11.5);
+  win.position.set(WINDOW.x, WINDOW.y, WINDOW.z);
   scene.add(win);
 
   const flare = new THREE.Mesh(
@@ -109,6 +119,7 @@ export function buildRoom(scene: THREE.Scene, renderer: THREE.WebGLRenderer): Ro
   flare.position.set(6.4, 4.4, -3.0);
   flare.renderOrder = 10;
   scene.add(flare);
+  table.unreflected.push(flare);
 
   // window light: strong warm backlight that rims the machine and throws shadows forward
   const key = new THREE.DirectionalLight(0xffe2b8, 4.2);
@@ -132,29 +143,7 @@ export function buildRoom(scene: THREE.Scene, renderer: THREE.WebGLRenderer): Ro
   fill.position.set(-5, 5, 9);
   scene.add(fill);
 
-  // The screens' glow on the table. Painted on rather than cast by real lights:
-  // every extra light is paid for on every lit pixel in the scene.
-  const glow = (color: number, level: number, w: number, d: number, x: number, z: number) => {
-    const mesh = new THREE.Mesh(
-      new THREE.PlaneGeometry(w, d),
-      new THREE.ShaderMaterial({
-        vertexShader: basicVertex,
-        fragmentShader: glowFragment,
-        uniforms: { uColor: { value: new THREE.Color(color).multiplyScalar(level) } },
-        transparent: true,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-      }),
-    );
-    mesh.rotation.x = -Math.PI / 2;
-    mesh.position.set(x, 0.012, z);
-    scene.add(mesh);
-  };
-  glow(0xc8e89a, 0.26, 6.5, 4.6, 0.45, 3.2); // main CRT
-  glow(0x8fe6ee, 0.18, 4.6, 3.6, -2.0, 2.9); // small monitors
-  glow(0xffa838, 0.12, 1.8, 1.6, 2.05, 2.5); // amber key
-
-  return (light) => {
+  const applyLight = (light: LightState) => {
     // A passing flyer rides on the window light rather than adding a light of its
     // own: brighter, cooler, and coming from wherever the flyer is.
     const near = Math.min(1, light.sweep * 1.5);
@@ -165,8 +154,7 @@ export function buildRoom(scene: THREE.Scene, renderer: THREE.WebGLRenderer): Ro
     const wu = (win.material as THREE.ShaderMaterial).uniforms;
     wu.uSweep.value = light.sweep;
     wu.uSweepX.value = light.sweepX;
-    wu.uOcclude.value = light.occlude;
-    wu.uOccludeX.value = light.occludeX;
     (flare.material as THREE.ShaderMaterial).uniforms.uLevel.value = (0.22 + 1.5 * light.sweep) * light.key;
   };
+  return { table, light: applyLight };
 }

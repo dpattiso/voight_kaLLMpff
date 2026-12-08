@@ -14,6 +14,8 @@ export class Ambience {
   private bellows: GainNode | undefined;
   private lastBreath = 0;
   private lastHeartPhase = 0;
+  /** Seconds until the machine next makes a noise of its own. */
+  private nextWhirr = 4 + 6 * Math.random();
 
   constructor() {
     const saved = (() => {
@@ -183,7 +185,7 @@ export class Ambience {
     if (!this.ctx || !this.master || !this.enabled) return;
     const ctx = this.ctx;
     const t = ctx.currentTime;
-    const lead = 0.5; // heard coming before it is seen
+    const lead = 0.9; // heard coming before it is seen, and for a while after
     const total = duration + 2 * lead;
     const mid = t + total / 2;
     const pan = ctx.createStereoPanner();
@@ -191,13 +193,13 @@ export class Ambience {
     pan.pan.linearRampToValueAtTime(-from * 0.95, t + total);
     const env = ctx.createGain();
     env.gain.setValueAtTime(0.0001, t);
-    env.gain.exponentialRampToValueAtTime(0.2, mid);
+    env.gain.exponentialRampToValueAtTime(0.085, mid);
     env.gain.exponentialRampToValueAtTime(0.0001, t + total);
     env.connect(pan).connect(this.master);
     const pitch = 0.85 + 0.4 * Math.random(); // no two sound quite alike
     for (const [base, type, level] of [
-      [168, 'sawtooth', 0.5],
-      [251, 'square', 0.16],
+      [168, 'triangle', 0.5],
+      [251, 'sine', 0.12],
       [84, 'sine', 0.6],
     ] as const) {
       const osc = ctx.createOscillator();
@@ -209,7 +211,7 @@ export class Ambience {
       osc.frequency.exponentialRampToValueAtTime(f * 0.86, mid + total * 0.12);
       const band = ctx.createBiquadFilter();
       band.type = 'lowpass';
-      band.frequency.value = 1400;
+      band.frequency.value = 520;
       const g = ctx.createGain();
       g.gain.value = level;
       osc.connect(band).connect(g).connect(env);
@@ -221,10 +223,10 @@ export class Ambience {
     air.type = 'bandpass';
     air.Q.value = 0.7;
     air.frequency.setValueAtTime(500, t);
-    air.frequency.exponentialRampToValueAtTime(1900, mid);
+    air.frequency.exponentialRampToValueAtTime(950, mid);
     air.frequency.exponentialRampToValueAtTime(380, t + total);
     const airGain = ctx.createGain();
-    airGain.gain.value = 0.85;
+    airGain.gain.value = 0.6;
     rush.connect(air).connect(airGain).connect(env);
     rush.stop(t + total + 0.05);
   }
@@ -271,6 +273,126 @@ export class Ambience {
     rush.stop(t + duration * 1.3);
   }
 
+  /**
+   * A small motor somewhere in the machine: the lens hunting for focus, the
+   * sensor arm tracking, a drive spinning up. It runs up to speed, holds, and
+   * runs down, with the chatter of its gears over the top.
+   * kind: a quick zip of the focus motor, or a longer run.
+   */
+  whirr(kind: 'zip' | 'run' = Math.random() < 0.55 ? 'zip' : 'run'): void {
+    if (!this.ctx || !this.master || !this.enabled) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    const long = kind === 'run';
+    const length = long ? 0.7 + 0.9 * Math.random() : 0.18 + 0.2 * Math.random();
+    const up = long ? 0.16 : 0.05; // time to come up to speed
+    const down = long ? 0.3 : 0.09;
+    const speed = (long ? 150 : 250) * (0.8 + 0.5 * Math.random());
+    const pan = ctx.createStereoPanner();
+    pan.pan.value = -0.25 + 0.5 * Math.random();
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.0001, t);
+    env.gain.exponentialRampToValueAtTime(long ? 0.03 : 0.024, t + up);
+    env.gain.setValueAtTime(long ? 0.03 : 0.024, t + length - down);
+    env.gain.exponentialRampToValueAtTime(0.0001, t + length);
+    env.connect(pan).connect(this.master);
+    // the motor: a buzz that climbs as it spins up and falls as it stops, heard through the casing
+    const casing = ctx.createBiquadFilter();
+    casing.type = 'bandpass';
+    casing.frequency.value = speed * 3.2;
+    casing.Q.value = 1.6;
+    casing.connect(env);
+    for (const [ratio, level] of [
+      [1, 0.8],
+      [2.02, 0.35],
+    ]) {
+      const motor = ctx.createOscillator();
+      motor.type = 'sawtooth';
+      motor.frequency.setValueAtTime(speed * ratio * 0.45, t);
+      motor.frequency.exponentialRampToValueAtTime(speed * ratio, t + up);
+      motor.frequency.setValueAtTime(speed * ratio, t + length - down);
+      motor.frequency.exponentialRampToValueAtTime(speed * ratio * 0.5, t + length);
+      const g = ctx.createGain();
+      g.gain.value = level;
+      motor.connect(g).connect(casing);
+      motor.start(t);
+      motor.stop(t + length + 0.05);
+    }
+    // the gears: a thin hiss, chopped at the rate the teeth pass
+    const hiss = this.noise(1, false);
+    const teeth = ctx.createBiquadFilter();
+    teeth.type = 'bandpass';
+    teeth.frequency.value = 2600 + 900 * Math.random();
+    teeth.Q.value = 3;
+    const chop = ctx.createGain();
+    chop.gain.value = 0.2;
+    const rate = ctx.createOscillator();
+    rate.type = 'square';
+    rate.frequency.setValueAtTime(speed * 0.2, t);
+    rate.frequency.exponentialRampToValueAtTime(speed * 0.42, t + up);
+    const depth = ctx.createGain();
+    depth.gain.value = 0.16;
+    rate.connect(depth).connect(chop.gain);
+    hiss.connect(teeth).connect(chop).connect(env);
+    rate.start(t);
+    rate.stop(t + length + 0.05);
+    hiss.stop(t + length + 0.05);
+  }
+
+  /**
+   * The advertising barge going by: the drone of its lift, and over it the
+   * jingle it plays to the street, thin and echoing as if from a tannoy a long
+   * way off. The tune is this game's own.
+   * from: -1 it comes from the left, 1 from the right.
+   */
+  barge(seconds: number, from: number): void {
+    if (!this.ctx || !this.master || !this.enabled) return;
+    this.flyby(seconds * 0.8, from);
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    const pan = ctx.createStereoPanner();
+    pan.pan.setValueAtTime(from * 0.8, t);
+    pan.pan.linearRampToValueAtTime(-from * 0.8, t + seconds);
+    // heard through the glass, from a horn: no bass, no top
+    const horn = ctx.createBiquadFilter();
+    horn.type = 'bandpass';
+    horn.frequency.value = 1500;
+    horn.Q.value = 1.1;
+    const loudness = ctx.createGain();
+    loudness.gain.setValueAtTime(0.0001, t);
+    loudness.gain.exponentialRampToValueAtTime(0.05, t + seconds * 0.45);
+    loudness.gain.exponentialRampToValueAtTime(0.0001, t + seconds);
+    // one echo off the buildings opposite
+    const echo = ctx.createDelay(1);
+    echo.delayTime.value = 0.31;
+    const echoLevel = ctx.createGain();
+    echoLevel.gain.value = 0.35;
+    horn.connect(loudness).connect(pan).connect(this.master);
+    horn.connect(echo).connect(echoLevel).connect(loudness);
+    // a rising five-note phrase and its answer, over and over
+    const phrase = [392, 494, 587, 740, 659, 0, 587, 494, 440, 392, 0, 0];
+    const beat = 0.34;
+    for (let at = 0.6, i = 0; at < seconds - 0.5; at += beat, i++) {
+      const freq = phrase[i % phrase.length];
+      if (!freq) continue;
+      for (const [ratio, type, level] of [
+        [1, 'triangle', 1],
+        [2, 'sine', 0.35],
+      ] as const) {
+        const note = ctx.createOscillator();
+        note.type = type;
+        note.frequency.value = freq * ratio;
+        const env = ctx.createGain();
+        env.gain.setValueAtTime(0.0001, t + at);
+        env.gain.exponentialRampToValueAtTime(level, t + at + 0.015);
+        env.gain.exponentialRampToValueAtTime(0.0001, t + at + 0.5);
+        note.connect(env).connect(horn);
+        note.start(t + at);
+        note.stop(t + at + 0.55);
+      }
+    }
+  }
+
   /** The relay click as a question lands. */
   questionCue(): void {
     this.blip(1800, 0.05, 0.05, 'square');
@@ -300,5 +422,11 @@ export class Ambience {
       this.blip(48, 0.2, 0.05, 'sine', 0.11);
     }
     this.lastHeartPhase = bio.heartPhase;
+    // now and then the machine does something of its own accord; sometimes twice in quick succession
+    this.nextWhirr -= dt;
+    if (this.nextWhirr <= 0) {
+      this.whirr();
+      this.nextWhirr = Math.random() < 0.25 ? 0.5 + 0.6 * Math.random() : 7 + 16 * Math.random();
+    }
   }
 }

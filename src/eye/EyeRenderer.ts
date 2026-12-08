@@ -1,7 +1,86 @@
 import * as THREE from 'three';
 import type { LightState } from '../scene/LightRig';
-import { bakeVertex, irisBakeFragment, makeNoiseTexture, scleraBakeFragment } from './eyeBake';
-import { IRIS_RADIUS, eyeFragment, eyeVertex } from './eyeShader';
+import type { Biometrics } from '../sim/SubjectSim';
+import {
+  FIBRE_SIZE,
+  SKIN_SIZE,
+  VEIN_SIZE,
+  bakeVertex,
+  fibreFloorFragment,
+  fibreFragment,
+  fibreVertex,
+  irisBakeFragment,
+  makeNoiseTexture,
+  scleraBakeFragment,
+  skinBakeFragment,
+  veinFragment,
+  veinVertex,
+} from './eyeBake';
+import { VEIN_SPAN, growVeins } from './eyeVeins';
+import { growIris } from './irisFibres';
+import { IRIS_RADIUS, eyeFragment, eyeFragmentCinematic, eyeVertex } from './eyeShader';
+import { flareFragment, scopeFragment } from './scopeShader';
+import { between, drawingsFor, moments, travel, type Pose } from './shutter';
+
+/**
+ * How the eyeball is drawn. Classic paints it with one inexpensive shader.
+ * Cinematic ray-traces it as a solid object: light bends through the cornea
+ * and the room is mirrored in it. The lids, the lashes and everything the
+ * subject's body does are the same in both.
+ */
+export type EyeQuality = 'classic' | 'cinematic';
+export const EYE_QUALITIES: readonly EyeQuality[] = ['cinematic', 'classic'];
+
+const STORAGE_KEY = 'vk-eye';
+
+/** The saved choice. Cinematic unless the player picked otherwise: it costs about the same to draw. */
+export function loadEyeQuality(storage: Pick<Storage, 'getItem'> | undefined = globalThis.localStorage): EyeQuality {
+  try {
+    if (storage?.getItem(STORAGE_KEY) === 'classic') return 'classic';
+  } catch {
+    // storage is unavailable: use the default
+  }
+  return 'cinematic';
+}
+
+export function saveEyeQuality(
+  quality: EyeQuality,
+  storage: Pick<Storage, 'setItem'> | undefined = globalThis.localStorage,
+): void {
+  try {
+    storage?.setItem(STORAGE_KEY, quality);
+  } catch {
+    // not saved: the choice lasts for this visit only
+  }
+}
+
+/** Where the scope's eyepiece is centred: the clear part of the screen, above the console and beside the dossier. */
+const SCOPE_CENTRE = new THREE.Vector2(0.3, 0.3);
+
+/** The depth the scope's lens is held on: the iris, where the reflections in the cornea also come to a focus. */
+const FOCUS_DEPTH = 1.25;
+/** How quickly things soften away from that depth: blur radius, in picture units, per unit of depth. */
+const APERTURE = 0.022;
+
+/** How the scope's camera is set for one frame. */
+export interface ScopeShot {
+  /** 1 shows the whole eye; higher closes in on the iris and follows it. */
+  zoom: number;
+  exposure: number;
+  /** How far the focus is off the iris, in depth units: the lens catching up after the subject leans in or back. */
+  defocus: number;
+}
+
+/** Everything the eye needs to know about one moment. */
+export interface EyeFrame {
+  time: number;
+  bio: Biometrics;
+  lights: LightState;
+  /** 0..1 glow of the subject's cigarette. */
+  ember: number;
+  /** 0..1 smoke drifting past the eye. */
+  smoke: number;
+}
 
 export interface IrisPreset {
   inner: [number, number, number];
@@ -41,6 +120,12 @@ export interface EyeLook {
   shadowColor: [number, number, number];
   /** 0 natural .. 1 thick, long, mascaraed lashes. */
   lashes: number;
+  /**
+   * How far in toward the iris the blood vessels in the white of the eye run:
+   * 0 they keep to the corners .. 1 right up to the iris. A reddened eye pushes
+   * them further in whatever this says. Left out, the eye is ordinary.
+   */
+  veinReach?: number;
 }
 
 export const DEFAULT_LOOK: EyeLook = {
@@ -60,7 +145,57 @@ export const DEFAULT_LOOK: EyeLook = {
 /** Renders the procedural eye into a texture that the CRT screen samples. */
 export class EyeRenderer {
   readonly target: THREE.WebGLRenderTarget;
-  readonly material: THREE.ShaderMaterial;
+  /** Shared by both versions of the eye, so switching between them carries everything over. */
+  readonly uniforms: Record<string, THREE.IUniform>;
+  private readonly materials: Record<EyeQuality, THREE.ShaderMaterial>;
+  private current: EyeQuality = 'classic';
+  // The scope: the eye drawn straight to the screen at full sharpness, through a lens.
+  private readonly scopeTarget = new THREE.WebGLRenderTarget(16, 16, {
+    type: THREE.HalfFloatType,
+    minFilter: THREE.LinearMipmapLinearFilter,
+    magFilter: THREE.LinearFilter,
+    generateMipmaps: true,
+    depthBuffer: false,
+  });
+  // The flare is smooth along its length, so it is worked out small and stretched.
+  private readonly flareTarget = new THREE.WebGLRenderTarget(16, 16, {
+    type: THREE.HalfFloatType,
+    minFilter: THREE.LinearFilter,
+    magFilter: THREE.LinearFilter,
+    depthBuffer: false,
+  });
+  private readonly flareMaterial = new THREE.ShaderMaterial({
+    vertexShader: eyeVertex,
+    fragmentShader: flareFragment,
+    depthTest: false,
+    depthWrite: false,
+    uniforms: { tEye: { value: this.scopeTarget.texture }, uTexel: { value: new THREE.Vector2() } },
+  });
+  private readonly scopeMaterial = new THREE.ShaderMaterial({
+    vertexShader: eyeVertex,
+    fragmentShader: scopeFragment,
+    depthTest: false,
+    depthWrite: false,
+    uniforms: {
+      tEye: { value: this.scopeTarget.texture },
+      tFlare: { value: this.flareTarget.texture },
+      uAspect: { value: 1 },
+      uTime: { value: 0 },
+      uExposure: { value: 1 },
+      uCentre: { value: new THREE.Vector2() },
+      uTexel: { value: new THREE.Vector2() },
+      uFocus: { value: FOCUS_DEPTH },
+      uBlur: { value: 0 },
+      uFlare: { value: 1 },
+      uTaps: { value: 18 },
+    },
+  });
+  /** The most moments the scope may draw into one frame for motion blur. Lower it on slow graphics hardware. */
+  motionSamples = 6;
+  /** How many samples the scope's out-of-focus blur is built from. Fewer is cheaper and a little grainier. */
+  focusSamples = 18;
+  private lastPose: Pose | undefined;
+  private lastScopeTime = -1;
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   // Baked detail: redrawn only when the subject's iris or pattern changes.
@@ -95,8 +230,78 @@ export class EyeRenderer {
     depthWrite: false,
     uniforms: { uSeed: { value: 1 } },
   });
+  // The cinematic eye's iris: strands grown as geometry and drawn into colour and height.
+  private readonly fibreBake = new THREE.WebGLRenderTarget(FIBRE_SIZE.width, FIBRE_SIZE.height, {
+    type: THREE.HalfFloatType,
+    depthBuffer: true,
+    samples: 4,
+    minFilter: THREE.LinearMipmapLinearFilter,
+    magFilter: THREE.LinearFilter,
+    generateMipmaps: true,
+    wrapS: THREE.RepeatWrapping,
+    wrapT: THREE.ClampToEdgeWrapping,
+  });
+  private readonly fibreMaterial = new THREE.ShaderMaterial({
+    vertexShader: fibreVertex,
+    fragmentShader: fibreFragment,
+    side: THREE.DoubleSide,
+    uniforms: {
+      uSeed: { value: 1 },
+      uShift: { value: 0 },
+      uColInner: { value: new THREE.Vector3() },
+      uColOuter: { value: new THREE.Vector3() },
+    },
+  });
+  private readonly fibreFloorMaterial = new THREE.ShaderMaterial({
+    vertexShader: bakeVertex,
+    fragmentShader: fibreFloorFragment,
+    depthFunc: THREE.AlwaysDepth,
+    uniforms: { uSeed: { value: 1 }, uColOuter: { value: new THREE.Vector3() } },
+  });
+  // The cinematic eye's skin: fine relief (furrows, pores) that tiles. The same for every subject.
+  private readonly skinBake = new THREE.WebGLRenderTarget(SKIN_SIZE, SKIN_SIZE, {
+    type: THREE.HalfFloatType,
+    depthBuffer: false,
+    minFilter: THREE.LinearMipmapLinearFilter,
+    magFilter: THREE.LinearFilter,
+    generateMipmaps: true,
+    wrapS: THREE.RepeatWrapping,
+    wrapT: THREE.RepeatWrapping,
+  });
+  private readonly skinBakeMaterial = new THREE.ShaderMaterial({
+    vertexShader: bakeVertex,
+    fragmentShader: skinBakeFragment,
+    depthTest: false,
+    depthWrite: false,
+  });
+  // The cinematic eye's blood vessels: grown as geometry and drawn where the stronger shows through.
+  private readonly veinBake = new THREE.WebGLRenderTarget(VEIN_SIZE, VEIN_SIZE, {
+    format: THREE.RGFormat,
+    depthBuffer: false,
+    minFilter: THREE.LinearMipmapLinearFilter,
+    magFilter: THREE.LinearFilter,
+    generateMipmaps: true,
+  });
+  private readonly veinMaterial = new THREE.ShaderMaterial({
+    vertexShader: veinVertex,
+    fragmentShader: veinFragment,
+    side: THREE.DoubleSide,
+    depthTest: false,
+    depthWrite: false,
+    blending: THREE.CustomBlending,
+    blendEquation: THREE.MaxEquation,
+    blendSrc: THREE.OneFactor,
+    blendDst: THREE.OneFactor,
+    uniforms: { uSpan: { value: VEIN_SPAN } },
+  });
+  private readonly veinScene = new THREE.Scene();
+  private readonly veinMesh = new THREE.Mesh(new THREE.BufferGeometry(), this.veinMaterial);
+  private readonly fibreScene = new THREE.Scene();
+  private readonly fibreMesh = new THREE.Mesh(new THREE.BufferGeometry(), this.fibreMaterial);
+  private grownSeed = NaN;
   private readonly quad: THREE.Mesh;
-  private stale = true;
+  // Which baked textures are out of date. Each version of the eye bakes only what it uses.
+  private readonly stale = { classic: true, cinematic: true, sclera: true, skin: true };
 
   constructor(width = 1280, height = 960) {
     this.target = new THREE.WebGLRenderTarget(width, height, {
@@ -106,56 +311,94 @@ export class EyeRenderer {
       depthBuffer: false,
     });
     this.target.texture.anisotropy = 8;
-    this.material = new THREE.ShaderMaterial({
-      vertexShader: eyeVertex,
-      fragmentShader: eyeFragment,
-      depthTest: false,
-      depthWrite: false,
-      uniforms: {
-        uTime: { value: 0 },
-        uAspect: { value: width / height },
-        uPupil: { value: 0.38 },
-        uBlink: { value: 0 },
-        uSeed: { value: 1.0 },
-        uBlush: { value: 0.2 },
-        uPx: { value: 2 / (height * IRIS_RADIUS) },
-        uGaze: { value: new THREE.Vector2() },
-        uHead: { value: new THREE.Vector2() },
-        uHeadScale: { value: 1 },
-        uHeadRoll: { value: 0 },
-        uLidLift: { value: 0 },
-        uColInner: { value: new THREE.Vector3() },
-        uColOuter: { value: new THREE.Vector3() },
-        uColRim: { value: new THREE.Vector3() },
-        uKeyDir: { value: new THREE.Vector3(-0.447, 0.616, 0.648) },
-        uKeyCol: { value: new THREE.Vector3(1.3, 1.22, 1.1) },
-        uSweepDir: { value: new THREE.Vector3(0.6, 0.3, 0.74) },
-        uSweepCol: { value: new THREE.Vector3() },
-        uAmbient: { value: new THREE.Vector3(0.15, 0.19, 0.21) },
-        uEmberCol: { value: new THREE.Vector3() },
-        uBlinds: { value: 0 },
-        uSkin: { value: new THREE.Vector3() },
-        uAge: { value: 0 },
-        uLiner: { value: 0 },
-        uBloodshot: { value: 0 },
-        uTears: { value: 0 },
-        uSmoke: { value: 0 },
-        uTilt: { value: 0.04 },
-        uOpen: { value: 1 },
-        uRound: { value: 0 },
-        uHood: { value: 0.2 },
-        uShadow: { value: 0 },
-        uShadowCol: { value: new THREE.Vector3() },
-        uLash: { value: 0.15 },
-        tIris: { value: this.irisBake.texture },
-        tSclera: { value: this.scleraBake.texture },
-        tNoise: { value: makeNoiseTexture() },
-      },
-    });
+    this.uniforms = {
+      uTime: { value: 0 },
+      uAspect: { value: width / height },
+      uPupil: { value: 0.38 },
+      uBlink: { value: 0 },
+      uSeed: { value: 1.0 },
+      uBlush: { value: 0.2 },
+      uPx: { value: 2 / (height * IRIS_RADIUS) },
+      uGaze: { value: new THREE.Vector2() },
+      uHead: { value: new THREE.Vector2() },
+      uHeadScale: { value: 1 },
+      uHeadRoll: { value: 0 },
+      uLidLift: { value: 0 },
+      uColInner: { value: new THREE.Vector3() },
+      uColOuter: { value: new THREE.Vector3() },
+      uColRim: { value: new THREE.Vector3() },
+      uKeyDir: { value: new THREE.Vector3(-0.447, 0.616, 0.648) },
+      uKeyCol: { value: new THREE.Vector3(1.3, 1.22, 1.1) },
+      uSweepDir: { value: new THREE.Vector3(0.6, 0.3, 0.74) },
+      uSweepCol: { value: new THREE.Vector3() },
+      uAmbient: { value: new THREE.Vector3(0.15, 0.19, 0.21) },
+      uEmberCol: { value: new THREE.Vector3() },
+      uBlinds: { value: 0 },
+      uSkin: { value: new THREE.Vector3() },
+      uAge: { value: 0 },
+      uLiner: { value: 0 },
+      uBloodshot: { value: 0 },
+      uTears: { value: 0 },
+      uSmoke: { value: 0 },
+      uTilt: { value: 0.04 },
+      uOpen: { value: 1 },
+      uRound: { value: 0 },
+      uHood: { value: 0.2 },
+      uShadow: { value: 0 },
+      uShadowCol: { value: new THREE.Vector3() },
+      uLash: { value: 0.15 },
+      uOcclude: { value: new THREE.Vector4(0, 0, 1, 0) },
+      uSweepX: { value: 0 },
+      uCraft: { value: new THREE.Vector2(1, 0) },
+      uFrame: { value: new THREE.Vector3(0, 0, 1) },
+      uWeight: { value: 1 },
+      uSquint: { value: 0 },
+      uBrow: { value: 0 },
+      uTremor: { value: 0 },
+      uSweat: { value: 0 },
+      uPulse: { value: 0 },
+      tIris: { value: this.irisBake.texture },
+      tFibre: { value: this.fibreBake.texture },
+      tSkin: { value: this.skinBake.texture },
+      tVeins: { value: this.veinBake.texture },
+      uVeinReach: { value: 0.3 },
+      tSclera: { value: this.scleraBake.texture },
+      tNoise: { value: makeNoiseTexture() },
+    };
+    const make = (fragmentShader: string) =>
+      new THREE.ShaderMaterial({
+        vertexShader: eyeVertex,
+        fragmentShader,
+        depthTest: false,
+        depthWrite: false,
+        uniforms: this.uniforms,
+      });
+    this.materials = { classic: make(eyeFragment), cinematic: make(eyeFragmentCinematic) };
     this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.material);
     this.scene.add(this.quad);
+    this.fibreMesh.frustumCulled = false;
+    this.fibreScene.add(this.fibreMesh);
+    this.veinMesh.frustumCulled = false;
+    this.veinScene.add(this.veinMesh);
+    this.veinBake.texture.anisotropy = 8;
+    this.fibreBake.texture.anisotropy = 8;
+    this.skinBake.texture.anisotropy = 8;
+    this.scopeTarget.texture.anisotropy = 8; // the scope's flare reads long thin slivers of the picture
     this.setPreset('hazel');
     this.setLook(DEFAULT_LOOK);
+  }
+
+  get material(): THREE.ShaderMaterial {
+    return this.materials[this.current];
+  }
+
+  get quality(): EyeQuality {
+    return this.current;
+  }
+
+  setQuality(quality: EyeQuality): void {
+    this.current = quality;
+    this.quad.material = this.material;
   }
 
   /** Match the texture to how large the screen appears, so no pixels are wasted. */
@@ -163,7 +406,32 @@ export class EyeRenderer {
     const h = Math.max(256, Math.round(height / 64) * 64);
     if (h === this.target.height) return;
     this.target.setSize(Math.round((h * 4) / 3), h);
-    this.material.uniforms.uPx.value = 2 / (h * IRIS_RADIUS);
+  }
+
+  /** Bring the eye up to date with the subject and the room. */
+  update(frame: EyeFrame): void {
+    const u = this.uniforms;
+    const { bio, lights, smoke } = frame;
+    u.uTime.value = frame.time;
+    u.uPupil.value = bio.pupil;
+    u.uBlink.value = bio.blink;
+    u.uBlush.value = bio.blush;
+    (u.uGaze.value as THREE.Vector2).set(bio.gazeX, bio.gazeY);
+    (u.uHead.value as THREE.Vector2).set(bio.headX, bio.headY);
+    u.uHeadScale.value = bio.headScale;
+    u.uHeadRoll.value = bio.headRoll;
+    // the eyes widen a touch as the response peaks, and narrow against smoke
+    u.uLidLift.value = 0.035 * bio.response - 0.05 * smoke;
+    u.uTears.value = Math.min(1, bio.tears + 0.3 * smoke);
+    u.uSmoke.value = smoke;
+    // the face around the eye: smoke makes anyone squint
+    u.uSquint.value = Math.min(1, bio.squint + 0.5 * smoke);
+    u.uBrow.value = bio.brow;
+    u.uTremor.value = bio.tremor;
+    u.uSweat.value = bio.sweat;
+    // each beat arrives as a quick swell and a slower ebb
+    u.uPulse.value = Math.exp(-6 * bio.heartPhase) * (1 - Math.exp(-40 * bio.heartPhase));
+    this.setLights(lights, frame.ember);
   }
 
   get texture(): THREE.Texture {
@@ -172,43 +440,110 @@ export class EyeRenderer {
 
   setPreset(name: string): void {
     const p = IRIS_PRESETS[name] ?? IRIS_PRESETS.hazel;
-    const u = this.material.uniforms;
+    const u = this.uniforms;
     (u.uColInner.value as THREE.Vector3).fromArray(p.inner);
     (u.uColOuter.value as THREE.Vector3).fromArray(p.outer);
     (u.uColRim.value as THREE.Vector3).fromArray(p.rim);
-    this.stale = true;
+    this.stale.classic = this.stale.cinematic = this.stale.sclera = true;
   }
 
   /** The pattern of this particular eye: fibres, flecks, veins. */
   setSeed(seed: number): void {
-    this.material.uniforms.uSeed.value = seed;
-    this.stale = true;
+    this.uniforms.uSeed.value = seed;
+    this.stale.classic = this.stale.cinematic = this.stale.sclera = true;
   }
 
-  /** Redraw the baked textures for the current iris colours and seed. */
+  /** Redraw whichever baked textures the current eye needs and does not have. */
   private bake(renderer: THREE.WebGLRenderer): void {
-    const u = this.material.uniforms;
+    if (!this.stale.sclera && !this.stale[this.current] && !(this.current === 'cinematic' && this.stale.skin)) return;
+    const u = this.uniforms;
     const prev = renderer.getRenderTarget();
-    const iu = this.irisBakeMaterial.uniforms;
-    iu.uSeed.value = u.uSeed.value;
-    (iu.uColInner.value as THREE.Vector3).copy(u.uColInner.value as THREE.Vector3);
-    (iu.uColOuter.value as THREE.Vector3).copy(u.uColOuter.value as THREE.Vector3);
-    this.scleraBakeMaterial.uniforms.uSeed.value = u.uSeed.value;
-    for (const [material, target] of [
-      [this.irisBakeMaterial, this.irisBake],
-      [this.scleraBakeMaterial, this.scleraBake],
-    ] as const) {
+    const draw = (material: THREE.ShaderMaterial, target: THREE.WebGLRenderTarget) => {
       this.quad.material = material;
       renderer.setRenderTarget(target);
       renderer.render(this.scene, this.camera);
+    };
+    if (this.stale.sclera) {
+      this.scleraBakeMaterial.uniforms.uSeed.value = u.uSeed.value;
+      draw(this.scleraBakeMaterial, this.scleraBake);
+      this.stale.sclera = false;
+    }
+    if (this.current === 'classic' && this.stale.classic) {
+      const iu = this.irisBakeMaterial.uniforms;
+      iu.uSeed.value = u.uSeed.value;
+      (iu.uColInner.value as THREE.Vector3).copy(u.uColInner.value as THREE.Vector3);
+      (iu.uColOuter.value as THREE.Vector3).copy(u.uColOuter.value as THREE.Vector3);
+      draw(this.irisBakeMaterial, this.irisBake);
+      this.stale.classic = false;
+    }
+    if (this.current === 'cinematic' && this.stale.skin) {
+      draw(this.skinBakeMaterial, this.skinBake);
+      this.stale.skin = false;
+    }
+    if (this.current === 'cinematic' && this.stale.cinematic) {
+      this.bakeFibres(renderer);
+      this.stale.cinematic = false;
     }
     this.quad.material = this.material;
     renderer.setRenderTarget(prev);
-    this.stale = false;
+  }
+
+  /** Grow this subject's iris if it has not been grown yet, and draw it into the fibre texture. */
+  private bakeFibres(renderer: THREE.WebGLRenderer): void {
+    const u = this.uniforms;
+    const seed = u.uSeed.value as number;
+    if (seed !== this.grownSeed) {
+      // the vessels in the white of the eye belong to the same eye, and are grown with it
+      const veins = growVeins(seed);
+      const vessels = new THREE.BufferGeometry();
+      vessels.setAttribute('position', new THREE.BufferAttribute(veins.position, 2));
+      vessels.setAttribute('aShape', new THREE.BufferAttribute(veins.shape, 3));
+      vessels.setIndex(new THREE.BufferAttribute(veins.index, 1));
+      vessels.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 4);
+      this.veinMesh.geometry.dispose();
+      this.veinMesh.geometry = vessels;
+      const clear = { color: renderer.getClearColor(new THREE.Color()), alpha: renderer.getClearAlpha() };
+      renderer.setClearColor(0x000000, 0);
+      renderer.setRenderTarget(this.veinBake);
+      renderer.clear();
+      renderer.render(this.veinScene, this.camera);
+      renderer.setClearColor(clear.color, clear.alpha);
+
+      const grown = growIris(seed);
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', new THREE.BufferAttribute(grown.position, 2));
+      geometry.setAttribute('aShape', new THREE.BufferAttribute(grown.shape, 3));
+      geometry.setAttribute('aTint', new THREE.BufferAttribute(grown.tint, 4));
+      geometry.setIndex(new THREE.BufferAttribute(grown.index, 1));
+      // positions are pairs, not triples, so three.js cannot work out the bounds for itself
+      geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(0.5, 0.5, 0), 2);
+      this.fibreMesh.geometry.dispose();
+      this.fibreMesh.geometry = geometry;
+      this.grownSeed = seed;
+    }
+    const fu = this.fibreMaterial.uniforms;
+    fu.uSeed.value = seed;
+    (fu.uColInner.value as THREE.Vector3).copy(u.uColInner.value as THREE.Vector3);
+    (fu.uColOuter.value as THREE.Vector3).copy(u.uColOuter.value as THREE.Vector3);
+    const floor = this.fibreFloorMaterial.uniforms;
+    floor.uSeed.value = seed;
+    (floor.uColOuter.value as THREE.Vector3).copy(u.uColOuter.value as THREE.Vector3);
+
+    const autoClear = renderer.autoClear;
+    renderer.setRenderTarget(this.fibreBake);
+    renderer.autoClear = true;
+    this.quad.material = this.fibreFloorMaterial;
+    renderer.render(this.scene, this.camera); // clears, then lays the floor
+    renderer.autoClear = false;
+    for (const shift of [-1, 0, 1]) {
+      fu.uShift.value = shift;
+      renderer.render(this.fibreScene, this.camera);
+    }
+    renderer.autoClear = autoClear;
   }
 
   setLook(look: EyeLook): void {
-    const u = this.material.uniforms;
+    const u = this.uniforms;
     (u.uSkin.value as THREE.Vector3).fromArray(look.skin);
     u.uAge.value = look.age;
     u.uLiner.value = look.liner;
@@ -220,28 +555,149 @@ export class EyeRenderer {
     u.uShadow.value = look.shadow;
     (u.uShadowCol.value as THREE.Vector3).fromArray(look.shadowColor);
     u.uLash.value = look.lashes;
+    u.uVeinReach.value = look.veinReach ?? 0.3;
   }
 
   /** Light the eye from the room's current lighting. ember: 0..1 glow of a cigarette. */
   setLights(light: LightState, ember: number): void {
-    const u = this.material.uniforms;
+    const u = this.uniforms;
     (u.uKeyCol.value as THREE.Vector3).set(1.3, 1.22, 1.1).multiplyScalar(light.key);
     (u.uSweepDir.value as THREE.Vector3).set(light.sweepX * 0.85, 0.28, 0.6).normalize();
     (u.uSweepCol.value as THREE.Vector3).set(0.95, 1.02, 1.12).multiplyScalar(light.sweep);
     (u.uAmbient.value as THREE.Vector3).fromArray(light.ambient);
     (u.uEmberCol.value as THREE.Vector3).set(1.6, 0.62, 0.2).multiplyScalar(ember);
     u.uBlinds.value = light.blinds;
+    (u.uOcclude.value as THREE.Vector4).set(light.occlude, light.occludeX, light.occludeDir, light.occludeY);
+    u.uSweepX.value = light.sweepX;
+    (u.uCraft.value as THREE.Vector2).set(Math.max(light.occludeSize, 0.2), light.occludeBoxy);
+  }
+
+  /** Point the eye's camera: the picture's centre and how much it takes in (1 is the machine's own framing). */
+  private aim(width: number, height: number, x: number, y: number, scale: number): void {
+    const u = this.uniforms;
+    u.uAspect.value = width / height;
+    u.uPx.value = (2 * scale) / (height * IRIS_RADIUS);
+    (u.uFrame.value as THREE.Vector3).set(x, y, scale);
+  }
+
+  private pose(): Pose {
+    const u = this.uniforms;
+    const gaze = u.uGaze.value as THREE.Vector2;
+    const head = u.uHead.value as THREE.Vector2;
+    return {
+      gazeX: gaze.x,
+      gazeY: gaze.y,
+      headX: head.x,
+      headY: head.y,
+      headScale: u.uHeadScale.value as number,
+      headRoll: u.uHeadRoll.value as number,
+      blink: u.uBlink.value as number,
+      pupil: u.uPupil.value as number,
+      lidLift: u.uLidLift.value as number,
+    };
+  }
+
+  private setPose(p: Pose): void {
+    const u = this.uniforms;
+    (u.uGaze.value as THREE.Vector2).set(p.gazeX, p.gazeY);
+    (u.uHead.value as THREE.Vector2).set(p.headX, p.headY);
+    u.uHeadScale.value = p.headScale;
+    u.uHeadRoll.value = p.headRoll;
+    u.uBlink.value = p.blink;
+    u.uPupil.value = p.pupil;
+    u.uLidLift.value = p.lidLift;
+  }
+
+  /**
+   * The scope: the eye alone, filling the canvas, as seen through the machine's
+   * lens rather than on its screen, and filmed: the shutter is open for half of
+   * each frame, so a darting eye or a blink is smeared; the lens is sharp at
+   * one depth only; bright points flare.
+   */
+  renderScope(renderer: THREE.WebGLRenderer, shot: ScopeShot): void {
+    this.bake(renderer);
+    const size = renderer.getDrawingBufferSize(new THREE.Vector2());
+    if (this.scopeTarget.width !== size.x || this.scopeTarget.height !== size.y) {
+      this.scopeTarget.setSize(size.x, size.y);
+      this.flareTarget.setSize(Math.ceil(size.x / 8), Math.ceil(size.y / 3));
+    }
+    const u = this.uniforms;
+    const now = this.pose();
+    // Wide, the whole eye sits clear of the examiner's panels. Close in, the lens follows the iris.
+    const follow = Math.min(1, (shot.zoom - 1) / 1.5);
+    const scale = 1.3 / shot.zoom;
+    const irisX = now.headX + (0.16 + now.gazeX) * now.headScale;
+    const irisY = now.headY + now.gazeY * now.headScale;
+    const x = THREE.MathUtils.lerp(0.23, irisX, follow) - SCOPE_CENTRE.x * scale;
+    const y = THREE.MathUtils.lerp(0, irisY, follow) - SCOPE_CENTRE.y * scale;
+    this.aim(size.x, size.y, x, y, scale);
+    const pixelsPerUnit = size.y / (2 * scale);
+
+    // The shutter: draw the eye at each of several moments since the last frame, and add them up.
+    const time = u.uTime.value as number;
+    const from = this.lastPose !== undefined && time - this.lastScopeTime < 0.1 ? this.lastPose : now;
+    const steps = moments(drawingsFor(travel(from, now, pixelsPerUnit), this.motionSamples));
+    const material = this.material;
+    const previous = {
+      target: renderer.getRenderTarget(),
+      autoClear: renderer.autoClear,
+      clearColor: renderer.getClearColor(new THREE.Color()),
+      clearAlpha: renderer.getClearAlpha(),
+    };
+    material.blending = THREE.CustomBlending;
+    material.blendEquation = THREE.AddEquation;
+    material.blendSrc = material.blendDst = THREE.OneFactor;
+    material.blendSrcAlpha = material.blendDstAlpha = THREE.OneFactor;
+    renderer.setRenderTarget(this.scopeTarget);
+    renderer.setClearColor(0x000000, 0);
+    renderer.clear();
+    renderer.autoClear = false;
+    u.uWeight.value = 1 / steps.length;
+    for (const t of steps) {
+      this.setPose(between(from, now, t));
+      renderer.render(this.scene, this.camera);
+    }
+    this.setPose(now);
+    u.uWeight.value = 1;
+    material.blending = THREE.NormalBlending;
+    renderer.autoClear = previous.autoClear;
+    renderer.setClearColor(previous.clearColor, previous.clearAlpha);
+    this.lastPose = now;
+    this.lastScopeTime = time;
+
+    // The lens and the film. Only the cinematic eye records depth, so only it has a plane of focus.
+    const su = this.scopeMaterial.uniforms;
+    su.uAspect.value = size.x / size.y;
+    su.uTime.value = time;
+    su.uExposure.value = shot.exposure;
+    (su.uCentre.value as THREE.Vector2).copy(SCOPE_CENTRE);
+    (su.uTexel.value as THREE.Vector2).set(1 / size.x, 1 / size.y);
+    su.uFocus.value = FOCUS_DEPTH + shot.defocus;
+    su.uBlur.value = this.current === 'cinematic' ? APERTURE * pixelsPerUnit : 0;
+    su.uTaps.value = this.focusSamples;
+    (this.flareMaterial.uniforms.uTexel.value as THREE.Vector2).set(1 / size.x, 1 / size.y);
+    this.quad.material = this.flareMaterial;
+    renderer.setRenderTarget(this.flareTarget);
+    renderer.render(this.scene, this.camera);
+    this.quad.material = this.scopeMaterial;
+    renderer.setRenderTarget(null);
+    renderer.render(this.scene, this.camera);
+    this.quad.material = this.material;
+    renderer.setRenderTarget(previous.target);
   }
 
   /** Draw the eye straight to the canvas, bypassing the scene. For inspecting the shader. */
   renderToScreen(renderer: THREE.WebGLRenderer): void {
-    if (this.stale) this.bake(renderer);
+    this.bake(renderer);
+    const size = renderer.getDrawingBufferSize(new THREE.Vector2());
+    this.aim(size.x, size.y, 0, 0, 1);
     renderer.setRenderTarget(null);
     renderer.render(this.scene, this.camera);
   }
 
   render(renderer: THREE.WebGLRenderer): void {
-    if (this.stale) this.bake(renderer);
+    this.bake(renderer);
+    this.aim(this.target.width, this.target.height, 0, 0, 1);
     const prev = renderer.getRenderTarget();
     renderer.setRenderTarget(this.target);
     renderer.render(this.scene, this.camera);

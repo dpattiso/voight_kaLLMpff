@@ -8,6 +8,7 @@ import { rankFor, type Career, type Outcome } from './scoring';
 import { MAX_QUESTION_LENGTH } from './types';
 import { Dictation } from '../voice/Dictation';
 import type { VoiceMode } from '../voice/Voice';
+import type { EyeQuality } from '../eye/EyeRenderer';
 
 export interface HudActions {
   askPreset(id: string): void;
@@ -15,11 +16,16 @@ export interface HudActions {
   askFree(text: string, spoken?: boolean): void;
   setVoiceMode(mode: VoiceMode): void;
   setSound(on: boolean): void;
+  setEyeQuality(quality: EyeQuality): void;
+  setView(view: View): void;
   /** A user gesture happened: audio may now be started. */
   activateAudio(): void;
   newSubject(difficulty: number): void;
   verdict(call: Nature): void;
 }
+
+/** What the examiner is looking at: the whole room, the machine's screen close up, or the eye itself through the lens. */
+export type View = 'room' | 'monitor' | 'scope';
 
 type Child = Node | string;
 
@@ -79,6 +85,22 @@ export class Hud {
     el('option', { value: 'on' }, 'Sound: on'),
     el('option', { value: 'off' }, 'Sound: off'),
   );
+  private readonly eyeSelect = el(
+    'select',
+    { ariaLabel: 'Eye rendering', title: 'How the eye is drawn. Classic is lighter on the graphics card.' },
+    el('option', { value: 'cinematic' }, 'Eye: cinematic'),
+    el('option', { value: 'classic' }, 'Eye: classic'),
+  );
+  private readonly viewSelect = el(
+    'select',
+    {
+      ariaLabel: 'View',
+      title: 'Room: the whole machine. Monitor (F3): its screen, close up. Scope (F2): the eye itself; scroll to zoom.',
+    },
+    el('option', { value: 'room' }, 'View: room'),
+    el('option', { value: 'monitor' }, 'View: monitor'),
+    el('option', { value: 'scope' }, 'View: scope'),
+  );
   private readonly dictation = new Dictation();
   private readonly nextButton = el('button', { type: 'button', hidden: true }, 'Next subject');
   private readonly modal = el('div', { id: 'modal', hidden: true });
@@ -109,8 +131,14 @@ export class Hud {
       el('div', { className: 'row spaced' }, this.count, manual),
       el('div', { className: 'row spaced' }, this.careerLine, this.nextButton),
       el('div', { className: 'row spaced' }, this.voiceSelect, this.soundSelect),
+      el('div', { className: 'row spaced' }, this.eyeSelect, this.viewSelect),
       el('div', { className: 'row spaced' }, this.voiceStatus),
     );
+    this.eyeSelect.addEventListener('change', () => this.actions.setEyeQuality(this.eyeSelect.value as EyeQuality));
+    this.viewSelect.addEventListener('change', () => {
+      this.actions.setView(this.viewSelect.value as View);
+      this.viewSelect.blur(); // so the keys go back to the game
+    });
     this.soundSelect.addEventListener('change', () => {
       this.actions.activateAudio();
       this.actions.setSound(this.soundSelect.value === 'on');
@@ -244,6 +272,34 @@ export class Hud {
 
   setSound(on: boolean): void {
     this.soundSelect.value = on ? 'on' : 'off';
+  }
+
+  setEye(quality: EyeQuality): void {
+    this.eyeSelect.value = quality;
+  }
+
+  setView(view: View): void {
+    this.viewSelect.value = view;
+    this.root.dataset.view = view;
+  }
+
+  /** The part of the window the panels leave clear, in CSS pixels: where a close-up should sit. */
+  get clearArea(): { left: number; top: number; right: number; bottom: number } {
+    // (a panel that is not on screen has no size, and takes up no room)
+    const shown = (id: string) => {
+      const box = this.root.querySelector(id)?.getBoundingClientRect();
+      return box && box.width > 0 && box.height > 0 ? box : undefined;
+    };
+    return {
+      left: shown('#dossier')?.right ?? 0,
+      top: 0,
+      right: window.innerWidth,
+      bottom: shown('#console')?.top ?? window.innerHeight,
+    };
+  }
+
+  get modalOpen(): boolean {
+    return !this.modal.hidden;
   }
 
   private toggleMic(): void {

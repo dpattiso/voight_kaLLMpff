@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { createCrtMaterial } from '../crt/crtMaterial';
+import type { Lamp } from '../scene/Table';
 import type { Biometrics } from '../sim/SubjectSim';
 
 export interface MachineTextures {
@@ -31,6 +32,27 @@ function makeWearTexture(): THREE.CanvasTexture {
     ctx.fillRect(x - r, y - r, r * 2, r * 2);
   }
   ctx.lineCap = 'round';
+  // a few long scratches, each a bright polished line with a dull burr beside it
+  for (let i = 0; i < 26; i++) {
+    const x = Math.random() * size,
+      y = Math.random() * size;
+    const a = Math.random() * Math.PI,
+      l = 120 + Math.random() * 420,
+      bend = (Math.random() - 0.5) * 60;
+    const dx = Math.cos(a),
+      dy = Math.sin(a);
+    for (const [shift, shade, width] of [
+      [1.2, '255,255,255,0.5', 1.6],
+      [0, '20,20,20,0.75', 1],
+    ] as const) {
+      ctx.strokeStyle = `rgba(${shade})`;
+      ctx.lineWidth = width;
+      ctx.beginPath();
+      ctx.moveTo(x - dy * shift, y + dx * shift);
+      ctx.quadraticCurveTo(x + (dx * l) / 2 - dy * bend, y + (dy * l) / 2 + dx * bend, x + dx * l, y + dy * l);
+      ctx.stroke();
+    }
+  }
   for (let i = 0; i < 900; i++) {
     const x = Math.random() * size,
       y = Math.random() * size;
@@ -57,9 +79,132 @@ function makeWearTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+/** How bright the unworn paint is in the scuff texture, as a fraction of white (in linear light). */
+const PAINT = 0.13;
+/** A paint colour, lifted so that it comes out as given once the scuff texture has darkened it. */
+const painted = (hex: number) => new THREE.Color(hex).multiplyScalar(1 / PAINT);
+
+/**
+ * The marks of years of use, as a colour layer over the casing: grime in the
+ * middle of panels, paint rubbed thin, scratches down to bright metal, and
+ * worn, chipped edges. Every panel's texture runs edge to edge, so the borders
+ * of the texture are the edges of the panels.
+ */
+function makeScuffTexture(): THREE.CanvasTexture {
+  const size = 1024;
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const ctx = c.getContext('2d')!;
+  const base = Math.round(255 * Math.pow(PAINT, 1 / 2.2));
+  ctx.fillStyle = `rgb(${base},${base},${base})`;
+  ctx.fillRect(0, 0, size, size);
+  const rnd = Math.random;
+  // grime, and patches where the paint has been rubbed thin
+  for (let i = 0; i < 160; i++) {
+    const x = rnd() * size,
+      y = rnd() * size,
+      r = 40 + rnd() * 200;
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+    const v = rnd() < 0.6 ? 30 : 235;
+    g.addColorStop(0, `rgba(${v},${v},${v},${v < 100 ? 0.2 : 0.06})`);
+    g.addColorStop(1, `rgba(${v},${v},${v},0)`);
+    ctx.fillStyle = g;
+    ctx.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+  ctx.lineCap = 'round';
+  // rub marks: bundles of faint parallel strokes where something has been dragged across
+  for (let i = 0; i < 34; i++) {
+    const x = rnd() * size,
+      y = rnd() * size,
+      a = rnd() * Math.PI,
+      l = 60 + rnd() * 260;
+    for (let k = 0; k < 9; k++) {
+      const off = (rnd() - 0.5) * 26;
+      ctx.strokeStyle = `rgba(235,235,230,${0.03 + rnd() * 0.06})`;
+      ctx.lineWidth = 1.5 + rnd() * 3.5;
+      ctx.beginPath();
+      ctx.moveTo(x - Math.sin(a) * off, y + Math.cos(a) * off);
+      ctx.lineTo(
+        x - Math.sin(a) * off + Math.cos(a) * l * (0.6 + 0.4 * rnd()),
+        y + Math.cos(a) * off + Math.sin(a) * l,
+      );
+      ctx.stroke();
+    }
+  }
+  // scratches through to the metal: long and few, short and many
+  for (let i = 0; i < 380; i++) {
+    const long = i < 22;
+    const x = rnd() * size,
+      y = rnd() * size,
+      a = rnd() * Math.PI,
+      l = long ? 120 + rnd() * 380 : 5 + rnd() * 46,
+      bend = long ? (rnd() - 0.5) * 50 : 0;
+    ctx.strokeStyle = `rgba(250,248,240,${long ? 0.35 + rnd() * 0.35 : 0.1 + rnd() * 0.25})`;
+    ctx.lineWidth = long ? 1.4 + rnd() * 2 : 1 + rnd() * 1.6;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.quadraticCurveTo(
+      x + (Math.cos(a) * l) / 2 - Math.sin(a) * bend,
+      y + (Math.sin(a) * l) / 2 + Math.cos(a) * bend,
+      x + Math.cos(a) * l,
+      y + Math.sin(a) * l,
+    );
+    ctx.stroke();
+  }
+  // edges: the paint goes first where hands and other equipment meet the corners
+  for (let side = 0; side < 4; side++) {
+    for (let i = 0; i < 150; i++) {
+      const along = rnd() * size,
+        depth = rnd() * rnd() * 34,
+        len = 3 + rnd() * 30;
+      const horizontal = side < 2;
+      const far = side % 2 === 1;
+      const px = horizontal ? along : far ? size - depth : depth;
+      const py = horizontal ? (far ? size - depth : depth) : along;
+      ctx.strokeStyle = `rgba(245,243,236,${0.08 + rnd() * 0.3})`;
+      ctx.lineWidth = 2 + rnd() * 5;
+      ctx.beginPath();
+      ctx.moveTo(px, py);
+      ctx.lineTo(px + (horizontal ? len : (rnd() - 0.5) * 4), py + (horizontal ? (rnd() - 0.5) * 4 : len));
+      ctx.stroke();
+    }
+  }
+  // chips: small bright flecks, mostly near the edges
+  for (let i = 0; i < 90; i++) {
+    const edge = rnd() < 0.7;
+    const t = rnd() * size,
+      d = edge ? rnd() * 60 : rnd() * size;
+    const [x, y] = rnd() < 0.5 ? [t, rnd() < 0.5 ? d : size - d] : [rnd() < 0.5 ? d : size - d, t];
+    ctx.fillStyle = `rgba(250,248,240,${0.3 + rnd() * 0.45})`;
+    ctx.beginPath();
+    ctx.ellipse(x, y, 2 + rnd() * 5, 1.5 + rnd() * 3, rnd() * Math.PI, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.anisotropy = 8;
+  return tex;
+}
+
 export class Machine {
   readonly group = new THREE.Group();
   private readonly crts: THREE.ShaderMaterial[] = [];
+  /**
+   * Everything on the machine's front that gives off light, with its colour and
+   * brightness as of the last update: the three screens, the red bar that beats
+   * with the pulse, the amber key, the readout, the white keys, the gauge.
+   */
+  readonly lamps: Lamp[] = [
+    { position: new THREE.Vector3(0.45, 1.38, 1.82), light: new THREE.Color(), size: 1.1 },
+    { position: new THREE.Vector3(-2.58, 1.545, 1.39), light: new THREE.Color(), size: 0.45 },
+    { position: new THREE.Vector3(-1.42, 1.545, 1.39), light: new THREE.Color(), size: 0.45 },
+    { position: new THREE.Vector3(-1.86, 0.62, 1.74), light: new THREE.Color(), size: 0.16 },
+    { position: new THREE.Vector3(2.02, 0.5, 1.83), light: new THREE.Color(), size: 0.16 },
+    { position: new THREE.Vector3(-1.42, 0.46, 1.75), light: new THREE.Color(), size: 0.25 },
+    { position: new THREE.Vector3(2.56, 0.5, 1.83), light: new THREE.Color(), size: 0.3 },
+    { position: new THREE.Vector3(0.5, 2.72, 1.8), light: new THREE.Color(), size: 0.6 },
+  ];
   private readonly fins: THREE.Group[] = [];
   private readonly gauge: THREE.MeshStandardMaterial[] = [];
   private readonly amber: THREE.MeshStandardMaterial;
@@ -72,17 +217,27 @@ export class Machine {
 
   constructor(tex: MachineTextures) {
     const wear = makeWearTexture();
+    const scuffs = makeScuffTexture();
     // Standard (not physical/clearcoat) materials: the casing covers half the
     // frame, so its per-pixel cost decides the frame rate on integrated GPUs.
     this.casing = new THREE.MeshStandardMaterial({
-      color: 0x2d3034,
-      metalness: 0.9,
+      color: painted(0x2d3034),
+      map: scuffs,
+      // The casing is dark metal in a dim room, and shows almost nothing but
+      // reflections. Bare metal in a scratch still catches whatever stray light
+      // there is, so the same marks are given a faint light of their own.
+      emissive: 0x242628,
+      emissiveMap: scuffs,
+      metalness: 0.82,
       roughness: 0.42,
       roughnessMap: wear,
     });
     this.casingDark = new THREE.MeshStandardMaterial({
-      color: 0x111214,
-      metalness: 0.7,
+      color: painted(0x111214),
+      map: scuffs,
+      emissive: 0x1c1d1f,
+      emissiveMap: scuffs,
+      metalness: 0.65,
       roughness: 0.5,
       roughnessMap: wear,
     });
@@ -258,11 +413,12 @@ export class Machine {
       lines: 330,
       gain: 1.5,
       curve: 0.075,
-      noise: 0.055,
+      noise: 0.028,
       tint: 0xf2ffe4,
       contrast: 1.22,
       bleach: 0.7,
-      static: 0.85,
+      static: 0.42,
+      roll: 1,
     });
     this.crts.push(mat);
     const screen = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
@@ -453,5 +609,23 @@ export class Machine {
     const beat = bio.heartPhase > 0.27 && bio.heartPhase < 0.4 ? 1 : 0;
     this.redBar.emissiveIntensity = 2.2 + 2.0 * beat;
     this.sensorLed.emissiveIntensity = 1.5 + 2.5 * (0.5 + 0.5 * Math.sin(time * 3.0));
+
+    // what all of that throws on the table
+    const flicker = 0.97 + 0.03 * Math.sin(time * 53.0);
+    const [screen, pulse, flush, bar, key, readout, keys, gauge] = this.lamps;
+    screen.light.setRGB(0.66, 0.92, 0.52).multiplyScalar(7.5 * flicker);
+    pulse.light.setRGB(0.45, 0.86, 0.92).multiplyScalar(1.5 * flicker);
+    flush.light.copy(pulse.light);
+    bar.light.setRGB(1, 0.1, 0.04).multiplyScalar(0.16 * this.redBar.emissiveIntensity);
+    key.light.setRGB(1, 0.6, 0.15).multiplyScalar(0.14 * this.amber.emissiveIntensity);
+    readout.light.setRGB(1, 0.1, 0.05).multiplyScalar(0.22);
+    keys.light.setRGB(1, 0.95, 0.85).multiplyScalar(0.12);
+    let green = 0,
+      red = 0;
+    this.gauge.forEach((m, i) => {
+      if (i < 11) green += m.emissiveIntensity;
+      else red += m.emissiveIntensity;
+    });
+    gauge.light.setRGB(0.2 * green + red, green + 0.16 * red, 0.35 * green + 0.1 * red).multiplyScalar(0.05);
   }
 }

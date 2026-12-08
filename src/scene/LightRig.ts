@@ -14,6 +14,13 @@ export interface LightState {
   occlude: number;
   /** Where its shadow is across the window, -1 (left) to 1 (right). */
   occludeX: number;
+  /** Which way it is heading: 1 to the right, -1 to the left. */
+  occludeDir: number;
+  /** How high it is flying, as a shift up or down the window (the window is 2 tall). */
+  occludeY: number;
+  /** How large it looms (1 an ordinary speeder close to), and what it is (0 a speeder .. 1 a slab of a hauler). */
+  occludeSize: number;
+  occludeBoxy: number;
   /** Street glow tinted by neon, linear RGB. */
   ambient: [number, number, number];
   /** Overall brightness reaching the subject's eye, about 1 at rest. Drives the pupil's light reflex. */
@@ -27,21 +34,13 @@ interface Flyby {
   strength: number;
 }
 
-interface Speeder {
-  elapsed: number;
-  duration: number;
-  /** -1 starts on the left and crosses to the right; 1 the other way. */
-  from: number;
-}
-
 const TEAL: [number, number, number] = [0.1, 0.2, 0.22];
 const MAGENTA: [number, number, number] = [0.24, 0.1, 0.19];
 
 /**
- * The light outside the window. Speeders cross close by, left to right or
- * right to left, and for a moment each one stands between the window and the
- * light. Less often a flyer goes over with its lights on, sweeping them
- * through the blinds. A neon sign across the street drifts between two colours
+ * The light outside the window. Whatever flies past (see Traffic.ts) stands
+ * for a moment between the window and the light. Now and then a flyer goes
+ * over, out of sight, with its lights on, sweeping them through the blinds. A neon sign across the street drifts between two colours
  * and stutters now and then.
  */
 export class LightRig {
@@ -52,27 +51,28 @@ export class LightRig {
     blinds: 0,
     occlude: 0,
     occludeX: 0,
+    occludeDir: 1,
+    occludeY: 0,
+    occludeSize: 1,
+    occludeBoxy: 0,
     ambient: [...TEAL],
     level: 1,
   };
   /** Called when a flyer starts its pass: how long it takes, and which side it comes from (-1 left, 1 right). */
   onFlyby: (duration: number, from: number) => void = () => {};
-  /** Called when a speeder starts across the window. */
-  onSpeeder: (duration: number, from: number) => void = () => {};
   /** Scales how often traffic passes. 0 turns it off. */
   traffic = 1;
   private t = 0;
   private flyby: Flyby | undefined;
   private nextFlyby: number;
-  private speeder: Speeder | undefined;
-  private nextSpeeder: number;
+  /** What the traffic outside is doing to the window's light this frame (see setTraffic). */
+  private outside = { amount: 0, x: 0, y: 0, dir: 1, size: 1, boxy: 0, beam: 0, beamX: 0, glow: [0, 0, 0] };
   private flicker = 1;
   private nextFlicker = 6;
   private flickerUntil = 0;
 
   constructor(private readonly rng: Rng = Math.random) {
     this.nextFlyby = 25 + 30 * rng();
-    this.nextSpeeder = 5 + 6 * rng();
   }
 
   /** Send a flyer past now. */
@@ -83,12 +83,18 @@ export class LightRig {
     this.onFlyby(duration, this.flyby.from);
   }
 
-  /** Send a speeder across the window now. */
-  passSpeeder(): void {
-    if (this.speeder) return;
-    const duration = 0.9 + 1.1 * this.rng();
-    this.speeder = { elapsed: 0, duration, from: this.rng() < 0.5 ? -1 : 1 };
-    this.onSpeeder(duration, this.speeder.from);
+  /**
+   * What is outside the window this frame: the craft standing most in its
+   * light, and any searchlight playing on it. Call before update().
+   */
+  setTraffic(
+    shadow: { amount: number; x: number; y: number; dir: number; size: number; boxy: number },
+    beam: { level: number; x: number },
+    /** Coloured light thrown in from outside (an advertising screen going by), linear RGB. */
+    glow?: { r: number; g: number; b: number },
+  ): void {
+    Object.assign(this.outside, shadow, { beam: beam.level, beamX: beam.x });
+    this.outside.glow = glow ? [glow.r, glow.g, glow.b] : [0, 0, 0];
   }
 
   update(dt: number): void {
@@ -114,21 +120,18 @@ export class LightRig {
       }
     }
 
-    if (!this.speeder && this.traffic > 0 && this.t > this.nextSpeeder) this.passSpeeder();
-    s.occlude = 0;
-    if (this.speeder) {
-      const sp = this.speeder;
-      sp.elapsed += dt;
-      const u = sp.elapsed / sp.duration;
-      if (u >= 1) {
-        this.speeder = undefined;
-        // they come singly, and now and then a few close together
-        this.nextSpeeder = this.t + (rng() < 0.25 ? 1.2 + 2 * rng() : 8 + 16 * rng()) / Math.max(this.traffic, 0.05);
-      } else {
-        // the shadow enters at one edge of the window, crosses, and leaves at the other
-        s.occludeX = sp.from * (1.5 - 3 * u);
-        s.occlude = Math.min(1, Math.min(u, 1 - u) * 8);
-      }
+    // whatever is flying past outside stands between the window and its light
+    const out = this.outside;
+    s.occlude = out.amount;
+    s.occludeX = out.x;
+    s.occludeY = out.y;
+    s.occludeDir = out.dir;
+    s.occludeSize = out.size;
+    s.occludeBoxy = out.boxy;
+    // a searchlight from outside floods the room just as a flyer's lights do
+    if (out.beam > s.sweep || !this.flyby) {
+      s.sweep = Math.max(this.flyby ? s.sweep : 0, 1.15 * out.beam);
+      if (out.beam > 0.02) s.sweepX = out.beamX;
     }
 
     // neon: a slow drift between two colours, and the occasional stutter
@@ -139,11 +142,14 @@ export class LightRig {
     const target = this.t < this.flickerUntil ? (rng() < 0.5 ? 0.35 : 1) : 1;
     this.flicker += (target - this.flicker) * Math.min(1, dt * 30);
     const mix = 0.5 + 0.5 * Math.sin(this.t * 0.13) * Math.sin(this.t * 0.031 + 1.2);
-    for (let i = 0; i < 3; i++) s.ambient[i] = (TEAL[i] + (MAGENTA[i] - TEAL[i]) * mix) * (0.75 + 0.25 * this.flicker);
+    // (and whatever colour is coming in from a screen outside lies over the neon)
+    for (let i = 0; i < 3; i++)
+      s.ambient[i] = (TEAL[i] + (MAGENTA[i] - TEAL[i]) * mix) * (0.75 + 0.25 * this.flicker) + this.outside.glow[i];
 
-    // how much of the window the speeder covers: most when its shadow is mid-window
-    const covered = s.occlude * Math.max(0, 1 - 0.45 * s.occludeX * s.occludeX);
-    s.key = 1 - 0.5 * covered;
+    // how much of the window it covers: most when it is mid-window, and more the larger it looms
+    const covered =
+      s.occlude * Math.max(0, 1 - 0.45 * s.occludeX * s.occludeX) * Math.min(1.7, 0.4 + 0.6 * s.occludeSize);
+    s.key = 1 - Math.min(0.85, 0.5 * covered);
     s.level = s.key + 1.6 * s.sweep;
   }
 }
