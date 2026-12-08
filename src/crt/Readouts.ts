@@ -24,11 +24,13 @@ function makeCanvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingCo
 /** ECG-like waveform for one heartbeat, phase 0..1. */
 function ecg(ph: number): number {
   const g = (c: number, w: number, a: number) => a * Math.exp(-(((ph - c) / w) ** 2));
-  return g(0.18, 0.03, 0.12) - g(0.265, 0.012, 0.18) + g(0.29, 0.014, 1.0) - g(0.315, 0.013, 0.28) + g(0.52, 0.055, 0.24);
+  return (
+    g(0.18, 0.03, 0.12) - g(0.265, 0.012, 0.18) + g(0.29, 0.014, 1.0) - g(0.315, 0.013, 0.28) + g(0.52, 0.055, 0.24)
+  );
 }
 
-const HISTORY = 140;          // samples kept in the strip charts
-const HISTORY_RATE = 10;      // samples per second
+const HISTORY = 140; // samples kept in the strip charts
+const HISTORY_RATE = 10; // samples per second
 
 /** The 2D instrument displays: cardiac/pupil monitor, capillary monitor and the red LED readout. */
 export class Readouts {
@@ -87,7 +89,7 @@ export class Readouts {
       this.pupilHist.copyWithin(0, 1);
       this.markHist.copyWithin(0, 1);
       this.glareHist.copyWithin(0, 1);
-      this.glareHist[HISTORY - 1] = bio.glare > 0.6 ? 1 : 0;   // a flyer's beam, not a passing shadow
+      this.glareHist[HISTORY - 1] = bio.glare > 0.6 ? 1 : 0; // a flyer's beam, not a passing shadow
       this.blushHist[HISTORY - 1] = bio.blush;
       this.pupilHist[HISTORY - 1] = bio.pupil;
       this.markHist[HISTORY - 1] = this.pendingMark ? 1 : 0;
@@ -117,8 +119,14 @@ export class Readouts {
     ctx.strokeStyle = INK_SOFT;
     ctx.lineWidth = 1;
     ctx.beginPath();
-    for (let x = 32; x < w; x += 32) { ctx.moveTo(x, 56); ctx.lineTo(x, h - 20); }
-    for (let y = 56; y < h - 16; y += 32) { ctx.moveTo(20, y); ctx.lineTo(w - 20, y); }
+    for (let x = 32; x < w; x += 32) {
+      ctx.moveTo(x, 56);
+      ctx.lineTo(x, h - 20);
+    }
+    for (let y = 56; y < h - 16; y += 32) {
+      ctx.moveTo(20, y);
+      ctx.lineTo(w - 20, y);
+    }
     ctx.stroke();
     ctx.fillStyle = INK;
     ctx.font = 'bold 22px "Courier New", monospace';
@@ -130,8 +138,14 @@ export class Readouts {
 
   /** Strip chart with a tick wherever a question landed. */
   private strip(
-    ctx: CanvasRenderingContext2D, data: Float32Array, lo: number, hi: number,
-    x: number, y: number, w: number, h: number,
+    ctx: CanvasRenderingContext2D,
+    data: Float32Array,
+    lo: number,
+    hi: number,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
   ): void {
     ctx.strokeStyle = INK;
     ctx.lineWidth = 2;
@@ -171,7 +185,10 @@ export class Readouts {
     const { width: w } = ctx.canvas;
     this.frame(ctx, 'CARDIAC / PUPIL');
     const n = this.trace.length;
-    const x0 = 24, x1 = w - 24, base = 150, amp = 78;
+    const x0 = 24,
+      x1 = w - 24,
+      base = 150,
+      amp = 78;
     ctx.strokeStyle = INK;
     ctx.lineWidth = 4;
     ctx.lineJoin = 'round';
@@ -214,7 +231,8 @@ export class Readouts {
     const { width: w } = ctx.canvas;
     this.frame(ctx, 'CAPILLARY DIL.');
     // schematic face with flush zones
-    const cx = 130, cy = 205;
+    const cx = 130,
+      cy = 205;
     ctx.strokeStyle = INK;
     ctx.lineWidth = 3;
     for (let i = 0; i < 4; i++) {

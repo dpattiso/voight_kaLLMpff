@@ -1,13 +1,21 @@
 import { describe, expect, it } from 'vitest';
 import {
-  HUMAN_TRAITS, aidLevelForDifficulty, generateSubject, questionBudget, replicantTraits,
+  HUMAN_TRAITS,
+  aidLevelForDifficulty,
+  generateSubject,
+  questionBudget,
+  replicantTraits,
   type SubjectProfile,
 } from './model';
 import { seededRng } from './rng';
 import { runHeadless, summarize, type ResponseSummary } from './scripted';
 
 const human: SubjectProfile = { nature: 'human', sophistication: 0, temperament: 'calm' };
-const replicant = (sophistication: number): SubjectProfile => ({ nature: 'replicant', sophistication, temperament: 'calm' });
+const replicant = (sophistication: number): SubjectProfile => ({
+  nature: 'replicant',
+  sophistication,
+  temperament: 'calm',
+});
 
 /** Average the measured summary over several seeded interviews. */
 function average(profile: SubjectProfile, runs = 24): ResponseSummary {
@@ -15,7 +23,10 @@ function average(profile: SubjectProfile, runs = 24): ResponseSummary {
   let latencyRuns = 0;
   for (let seed = 1; seed <= runs; seed++) {
     const s = summarize(runHeadless(profile, seed));
-    if (!Number.isNaN(s.meanLatency)) { sums.meanLatency += s.meanLatency; latencyRuns++; }
+    if (!Number.isNaN(s.meanLatency)) {
+      sums.meanLatency += s.meanLatency;
+      latencyRuns++;
+    }
     sums.missRate += s.missRate;
     sums.meanDilation += s.meanDilation;
     sums.meanBlush += s.meanBlush;
@@ -36,7 +47,7 @@ describe('response traits', () => {
     for (const key of keys) {
       const gaps = [0, 0.25, 0.5, 0.75, 1].map((s) => Math.abs(replicantTraits(s)[key] - HUMAN_TRAITS[key]));
       for (let i = 1; i < gaps.length; i++) expect(gaps[i]).toBeLessThan(gaps[i - 1]);
-      expect(gaps[gaps.length - 1]).toBeGreaterThan(0);   // never fully human
+      expect(gaps[gaps.length - 1]).toBeGreaterThan(0); // never fully human
     }
   });
 });

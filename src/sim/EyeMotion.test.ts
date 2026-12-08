@@ -3,7 +3,13 @@ import { EyeMotion, type EyeMotionParams } from './EyeMotion';
 import { seededRng } from './rng';
 
 const calm: EyeMotionParams = {
-  gazeWander: 0.035, blinkRate: 1, restlessness: 1, stress: 0, blinkJitter: 1, blinkFlutter: 0.12, blinkHeavy: 0.1,
+  gazeWander: 0.035,
+  blinkRate: 1,
+  restlessness: 1,
+  stress: 0,
+  blinkJitter: 1,
+  blinkFlutter: 0.12,
+  blinkHeavy: 0.1,
 };
 
 /** Run the motion for a while at a given frame rate and record every pose. */
@@ -12,7 +18,7 @@ function run(params: EyeMotionParams, seconds: number, fps = 60, seed = 5) {
   const frames = [];
   const dt = 1 / fps;
   for (let i = 0; i < seconds * fps; i++) {
-    const breath = 0.5 - 0.5 * Math.cos((i * dt * 14 / 60) * Math.PI * 2);
+    const breath = 0.5 - 0.5 * Math.cos(((i * dt * 14) / 60) * Math.PI * 2);
     m.update(dt, params, breath);
     frames.push({ ...m.pose });
   }
@@ -46,13 +52,15 @@ describe('head motion', () => {
     for (let i = 1; i < frames.length; i++) {
       worst = Math.max(worst, Math.hypot(frames[i].headX - frames[i - 1].headX, frames[i].headY - frames[i - 1].headY));
     }
-    expect(worst).toBeLessThan(0.004);   // per frame at 60 fps
+    expect(worst).toBeLessThan(0.004); // per frame at 60 fps
   });
 
   it('rises and falls with breathing', () => {
     // correlate vertical head position with the breath cycle
     let sum = 0;
-    frames.forEach((f, i) => { sum += f.headY * -Math.cos((i / 60) * (14 / 60) * Math.PI * 2); });
+    frames.forEach((f, i) => {
+      sum += f.headY * -Math.cos((i / 60) * (14 / 60) * Math.PI * 2);
+    });
     expect(sum / frames.length).toBeGreaterThan(0.001);
   });
 });
@@ -64,8 +72,8 @@ describe('eye motion', () => {
   it('alternates between holding still and quick jumps', () => {
     const fast = speed.filter((v) => v > 0.25).length / speed.length;
     const slow = speed.filter((v) => v < 0.05).length / speed.length;
-    expect(fast).toBeGreaterThan(0.005);    // saccades happen
-    expect(fast).toBeLessThan(0.15);        // but most of the time is fixation
+    expect(fast).toBeGreaterThan(0.005); // saccades happen
+    expect(fast).toBeLessThan(0.15); // but most of the time is fixation
     expect(slow).toBeGreaterThan(0.7);
   });
 
@@ -111,7 +119,9 @@ describe('blinking and the person', () => {
   });
 
   it('follows the character: some people simply blink more', () => {
-    expect(blinkTimes({ ...calm, blinkRate: 1.6 }, 180).length).toBeGreaterThan(blinkTimes({ ...calm, blinkRate: 0.6 }, 180).length * 1.8);
+    expect(blinkTimes({ ...calm, blinkRate: 1.6 }, 180).length).toBeGreaterThan(
+      blinkTimes({ ...calm, blinkRate: 0.6 }, 180).length * 1.8,
+    );
   });
 
   it('is uneven for a person and metronomic without jitter', () => {
@@ -149,7 +159,8 @@ describe('frame rate', () => {
       const mean = fr.reduce((s, f) => s + f.headX, 0) / fr.length;
       return Math.sqrt(fr.reduce((s, f) => s + (f.headX - mean) ** 2, 0) / fr.length);
     };
-    const a = spread(30), b = spread(144);
+    const a = spread(30),
+      b = spread(144);
     expect(a / b).toBeGreaterThan(0.5);
     expect(a / b).toBeLessThan(2);
   });

@@ -7,25 +7,49 @@ export const CUES: Cue[] = ['pause', 'breath', 'sigh', 'swallow', 'look away', '
 
 /** Other ways the model tends to write the same thing. */
 const ALIASES: Record<string, Cue> = {
-  pauses: 'pause', beat: 'pause', silence: 'pause', hesitates: 'pause',
-  breathes: 'breath', inhales: 'breath', 'takes a breath': 'breath', 'deep breath': 'breath',
-  sighs: 'sigh', exhales: 'sigh',
+  pauses: 'pause',
+  beat: 'pause',
+  silence: 'pause',
+  hesitates: 'pause',
+  breathes: 'breath',
+  inhales: 'breath',
+  'takes a breath': 'breath',
+  'deep breath': 'breath',
+  sighs: 'sigh',
+  exhales: 'sigh',
   swallows: 'swallow',
-  'looks away': 'look away', 'glances away': 'look away', 'looks aside': 'look away',
-  'looks down': 'look down', 'glances down': 'look down',
-  stares: 'stare', 'holds your gaze': 'stare', 'holds the gaze': 'stare',
-  drags: 'drag', 'takes a drag': 'drag', smokes: 'drag', 'draws on the cigarette': 'drag',
+  'looks away': 'look away',
+  'glances away': 'look away',
+  'looks aside': 'look away',
+  'looks down': 'look down',
+  'glances down': 'look down',
+  stares: 'stare',
+  'holds your gaze': 'stare',
+  'holds the gaze': 'stare',
+  drags: 'drag',
+  'takes a drag': 'drag',
+  smokes: 'drag',
+  'draws on the cigarette': 'drag',
 };
 
 export function normalizeCue(raw: string): Cue | null {
-  const key = raw.trim().toLowerCase().replace(/[.!]+$/, '');
+  const key = raw
+    .trim()
+    .toLowerCase()
+    .replace(/[.!]+$/, '');
   if ((CUES as string[]).includes(key)) return key as Cue;
   return ALIASES[key] ?? null;
 }
 
 const LABELS: Record<Cue, string> = {
-  pause: '(pause)', breath: '(breathes in)', sigh: '(sighs)', swallow: '(swallows)',
-  'look away': '(looks away)', 'look down': '(looks down)', stare: '(holds your gaze)', drag: '(takes a drag)',
+  pause: '(pause)',
+  breath: '(breathes in)',
+  sigh: '(sighs)',
+  swallow: '(swallows)',
+  'look away': '(looks away)',
+  'look down': '(looks down)',
+  stare: '(holds your gaze)',
+  drag: '(takes a drag)',
 };
 
 /** How a cue reads in the transcript. */
@@ -52,7 +76,11 @@ export function takeSegments(text: string, final: boolean, eager = false): { seg
   for (;;) {
     const open = text.indexOf('[', pos);
     if (open === -1) {
-      const { chunks, consumed } = takeSentences(text.slice(pos), final, eager && !segments.some((s) => s.kind === 'speech'));
+      const { chunks, consumed } = takeSentences(
+        text.slice(pos),
+        final,
+        eager && !segments.some((s) => s.kind === 'speech'),
+      );
       for (const c of chunks) segments.push({ kind: 'speech', text: c });
       pos += consumed;
       break;

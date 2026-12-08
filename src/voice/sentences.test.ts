@@ -41,8 +41,9 @@ describe('takeSentences', () => {
   });
 
   it('prefers whole sentences to clauses even when eager', () => {
-    expect(takeSentences('I kept a goldfish for eleven years. It waited, every evening', false, true).chunks)
-      .toEqual(['I kept a goldfish for eleven years. ']);
+    expect(takeSentences('I kept a goldfish for eleven years. It waited, every evening', false, true).chunks).toEqual([
+      'I kept a goldfish for eleven years. ',
+    ]);
   });
 
   it('returns nothing for an unfinished first sentence', () => {

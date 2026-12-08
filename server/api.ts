@@ -3,8 +3,13 @@ import Anthropic from '@anthropic-ai/sdk';
 import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
 import { z } from 'zod';
 import {
-  MAX_HISTORY, MAX_QUESTION_LENGTH,
-  type AskEvent, type AskRequest, type Debrief, type Exchange, type Rating,
+  MAX_HISTORY,
+  MAX_QUESTION_LENGTH,
+  type AskEvent,
+  type AskRequest,
+  type Debrief,
+  type Exchange,
+  type Rating,
 } from '../src/game/types';
 import { CHARACTERS, findCharacter, toPublic, type Character } from './characters';
 import { log, logClientEvents, startLogging } from './log';
@@ -18,7 +23,13 @@ const raterModel = () => process.env.VK_RATER_MODEL || 'claude-opus-5-5';
 const forcedOffline = () => process.env.VK_OFFLINE === '1';
 
 /** Models that accept the server-side refusal fallback. */
-const FALLBACK_MODELS = new Set(['claude-fable-5-2', 'claude-fable-5-1', 'claude-opus-5-5', 'claude-opus-5', 'claude-sonnet-5-5']);
+const FALLBACK_MODELS = new Set([
+  'claude-fable-5-2',
+  'claude-fable-5-1',
+  'claude-opus-5-5',
+  'claude-opus-5',
+  'claude-sonnet-5-5',
+]);
 
 let client: Anthropic | undefined;
 /** Resolves credentials from the environment or an `ant auth login` profile. */
@@ -35,10 +46,18 @@ const RatingSchema = z.object({
 // ---------- offline stand-in ----------
 // Lets the interview flow run without credentials. Clearly not a real subject.
 const OFFLINE_LINES: Record<string, string[]> = {
-  nervous: ['I... sorry, could you say that again?', 'I don\'t know. I really don\'t. Is that the wrong answer?', 'Why are you asking me that?'],
-  guarded: ['I don\'t see how that is relevant.', 'Next question.', 'I would rather not speculate.'],
-  sedated: ['Mm. Give me a second.', 'Couldn\'t tell you.', 'It\'s been a long day.'],
-  calm: ['That is an interesting thing to ask.', 'I suppose I would do what anyone would.', 'Is this part of the test?'],
+  nervous: [
+    'I... sorry, could you say that again?',
+    "I don't know. I really don't. Is that the wrong answer?",
+    'Why are you asking me that?',
+  ],
+  guarded: ["I don't see how that is relevant.", 'Next question.', 'I would rather not speculate.'],
+  sedated: ['Mm. Give me a second.', "Couldn't tell you.", "It's been a long day."],
+  calm: [
+    'That is an interesting thing to ask.',
+    'I suppose I would do what anyone would.',
+    'Is this part of the test?',
+  ],
 };
 
 function offlineAnswer(c: Character, turn: number): string {
@@ -50,7 +69,7 @@ function offlineAnswer(c: Character, turn: number): string {
 function offlineReason(err: unknown): string | null {
   if (err instanceof Anthropic.AuthenticationError) return 'the API rejected the credentials';
   if (err instanceof Anthropic.PermissionDeniedError) return 'the credentials lack permission for this model';
-  if (err instanceof Anthropic.APIError) return null;                     // a real API failure: report it
+  if (err instanceof Anthropic.APIError) return null; // a real API failure: report it
   if (err instanceof Anthropic.AnthropicError) return 'no API credentials were found';
   return null;
 }
@@ -88,7 +107,12 @@ function toMessages(history: Exchange[], question: string): Anthropic.Beta.BetaM
   return messages;
 }
 
-async function streamAnswer(body: AskRequest, c: Character, send: (e: AskEvent) => void, signal: AbortSignal): Promise<void> {
+async function streamAnswer(
+  body: AskRequest,
+  c: Character,
+  send: (e: AskEvent) => void,
+  signal: AbortSignal,
+): Promise<void> {
   const offline = (reason: string) => {
     send({ type: 'delta', text: offlineAnswer(c, body.history.length) });
     send({ type: 'done', offline: true, reason });
@@ -98,19 +122,28 @@ async function streamAnswer(body: AskRequest, c: Character, send: (e: AskEvent) 
   const model = subjectModel();
   let sent = false;
   try {
-    const stream = getClient().beta.messages.stream({
-      model,
-      max_tokens: 16000,
-      // Opus 5.5 always thinks; low effort keeps a short in-character reply quick.
-      output_config: { effort: 'low' },
-      // If the model declines a request, let the API retry on its default fallback.
-      ...(FALLBACK_MODELS.has(model)
-        ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const }
-        : {}),
-      // The character prompt is identical for the whole interview, so cache it.
-      system: [{ type: 'text', text: buildSubjectPrompt(c, body.nature, body.sophistication, body.smoker === true), cache_control: { type: 'ephemeral' } }],
-      messages: toMessages(body.history, body.question),
-    }, { signal });
+    const stream = getClient().beta.messages.stream(
+      {
+        model,
+        max_tokens: 16000,
+        // Opus 5.5 always thinks; low effort keeps a short in-character reply quick.
+        output_config: { effort: 'low' },
+        // If the model declines a request, let the API retry on its default fallback.
+        ...(FALLBACK_MODELS.has(model)
+          ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const }
+          : {}),
+        // The character prompt is identical for the whole interview, so cache it.
+        system: [
+          {
+            type: 'text',
+            text: buildSubjectPrompt(c, body.nature, body.sophistication, body.smoker === true),
+            cache_control: { type: 'ephemeral' },
+          },
+        ],
+        messages: toMessages(body.history, body.question),
+      },
+      { signal },
+    );
     stream.on('text', (text) => {
       sent = true;
       send({ type: 'delta', text });
@@ -126,11 +159,12 @@ async function streamAnswer(body: AskRequest, c: Character, send: (e: AskEvent) 
     const reason = offlineReason(err);
     if (reason && !sent) return offline(reason);
     console.error('[vk] subject request failed:', err);
-    const message = err instanceof Anthropic.RateLimitError
-      ? 'Rate limited. Wait a moment and ask again.'
-      : err instanceof Anthropic.APIError
-        ? `The model request failed (${err.status ?? 'network'}).`
-        : 'The subject could not answer.';
+    const message =
+      err instanceof Anthropic.RateLimitError
+        ? 'Rate limited. Wait a moment and ask again.'
+        : err instanceof Anthropic.APIError
+          ? `The model request failed (${err.status ?? 'network'}).`
+          : 'The subject could not answer.';
     send({ type: 'error', message });
   }
 }
@@ -195,10 +229,14 @@ function parseAsk(raw: unknown): { body: AskRequest; character: Character } | st
   if (!Array.isArray(r.history) || r.history.length > MAX_HISTORY) return 'bad history';
   const history: Exchange[] = [];
   for (const h of r.history) {
-    if (typeof h?.question !== 'string' || typeof h?.answer !== 'string' || !h.question || !h.answer) return 'bad history';
+    if (typeof h?.question !== 'string' || typeof h?.answer !== 'string' || !h.question || !h.answer)
+      return 'bad history';
     history.push({ question: h.question.slice(0, MAX_QUESTION_LENGTH), answer: h.answer.slice(0, 2000) });
   }
-  return { body: { characterId: character.id, nature: r.nature, sophistication, history, question, smoker: r.smoker === true }, character };
+  return {
+    body: { characterId: character.id, nature: r.nature, sophistication, history, question, smoker: r.smoker === true },
+    character,
+  };
 }
 
 /** Handles every /api/* request. Mounted on the Vite dev and preview servers. */
@@ -207,14 +245,14 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse): Prom
   startLogging();
   try {
     if (req.method === 'POST' && path === '/api/log') {
-      const body = await readBody(req, 32 * 1024) as { events?: unknown };
+      const body = (await readBody(req, 32 * 1024)) as { events?: unknown };
       return json(res, 200, { logged: logClientEvents(body.events) });
     }
     if (req.method === 'GET' && path === '/api/characters') {
       return json(res, 200, CHARACTERS.map(toPublic));
     }
     if (req.method === 'POST' && path === '/api/rate') {
-      const question = cleanQuestion((await readBody(req) as { question?: unknown }).question);
+      const question = cleanQuestion(((await readBody(req)) as { question?: unknown }).question);
       if (!question) return json(res, 400, { error: `question must be 1-${MAX_QUESTION_LENGTH} characters` });
       return json(res, 200, await rateQuestion(question));
     }
@@ -227,7 +265,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse): Prom
       return json(res, 200, voiceStatus());
     }
     if (req.method === 'POST' && path === '/api/speak') {
-      const body = await readBody(req) as { text?: unknown; voice?: unknown; speed?: unknown };
+      const body = (await readBody(req)) as { text?: unknown; voice?: unknown; speed?: unknown };
       const text = typeof body.text === 'string' ? body.text.trim() : '';
       if (!text || text.length > 600) return json(res, 400, { error: 'text must be 1-600 characters' });
       if (voiceStatus().state !== 'ready') return json(res, 503, { error: 'voice model not ready' });
@@ -243,10 +281,11 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse): Prom
       return;
     }
     if (req.method === 'POST' && path === '/api/debrief') {
-      const body = await readBody(req) as { characterId?: unknown; nature?: unknown };
+      const body = (await readBody(req)) as { characterId?: unknown; nature?: unknown };
       const character = typeof body.characterId === 'string' ? findCharacter(body.characterId) : undefined;
       if (!character) return json(res, 400, { error: 'unknown character' });
-      if (body.nature !== 'human' && body.nature !== 'replicant') return json(res, 400, { error: 'nature must be human or replicant' });
+      if (body.nature !== 'human' && body.nature !== 'replicant')
+        return json(res, 400, { error: 'nature must be human or replicant' });
       return json(res, 200, debrief(character, body.nature));
     }
     if (req.method === 'POST' && path === '/api/ask') {
@@ -256,19 +295,30 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse): Prom
       res.setHeader('Content-Type', 'application/x-ndjson');
       res.setHeader('Cache-Control', 'no-cache');
       const abort = new AbortController();
-      res.on('close', () => { if (!res.writableEnded) abort.abort(); });
+      res.on('close', () => {
+        if (!res.writableEnded) abort.abort();
+      });
       const startedAt = performance.now();
       let chars = 0;
       let outcome = 'ok';
-      await streamAnswer(parsed.body, parsed.character, (e) => {
-        if (e.type === 'delta') chars += e.text.length;
-        else if (e.type === 'error') outcome = 'error';
-        else if (e.offline) outcome = 'offline';
-        res.write(`${JSON.stringify(e)}\n`);
-      }, abort.signal);
+      await streamAnswer(
+        parsed.body,
+        parsed.character,
+        (e) => {
+          if (e.type === 'delta') chars += e.text.length;
+          else if (e.type === 'error') outcome = 'error';
+          else if (e.offline) outcome = 'offline';
+          res.write(`${JSON.stringify(e)}\n`);
+        },
+        abort.signal,
+      );
       log('server', 'ask', {
-        character: parsed.character.id, turn: parsed.body.history.length + 1, chars, outcome,
-        ms: Math.round(performance.now() - startedAt), aborted: abort.signal.aborted,
+        character: parsed.character.id,
+        turn: parsed.body.history.length + 1,
+        chars,
+        outcome,
+        ms: Math.round(performance.now() - startedAt),
+        aborted: abort.signal.aborted,
       });
       res.end();
       return;
@@ -277,7 +327,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse): Prom
   } catch (err) {
     const message = err instanceof Error ? err.message : 'server error';
     log('server', 'request-failed', { path, message });
-    if (!res.headersSent) json(res, message === 'body too large' || message === 'invalid JSON' ? 400 : 500, { error: message });
+    if (!res.headersSent)
+      json(res, message === 'body too large' || message === 'invalid JSON' ? 400 : 500, { error: message });
     else res.end();
   }
 }

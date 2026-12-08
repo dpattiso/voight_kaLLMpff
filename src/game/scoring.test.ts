@@ -20,8 +20,9 @@ describe('scoreVerdict', () => {
 
   it('pays and costs more at higher difficulty', () => {
     expect(scoreVerdict({ ...base, difficulty: 10 }).points).toBeGreaterThan(scoreVerdict(base).points);
-    expect(scoreVerdict({ ...base, difficulty: 10, call: 'human' }).points)
-      .toBeLessThan(scoreVerdict({ ...base, call: 'human' }).points);
+    expect(scoreVerdict({ ...base, difficulty: 10, call: 'human' }).points).toBeLessThan(
+      scoreVerdict({ ...base, call: 'human' }).points,
+    );
   });
 
   it('makes retiring a human the worst outcome', () => {
@@ -34,7 +35,9 @@ describe('scoreVerdict', () => {
     for (let difficulty = 1; difficulty <= 10; difficulty++) {
       for (const call of ['human', 'replicant'] as const) {
         const guess = { difficulty, asked: 0, budget: 30, call };
-        const expected = (scoreVerdict({ ...guess, truth: 'human' }).points + scoreVerdict({ ...guess, truth: 'replicant' }).points) / 2;
+        const expected =
+          (scoreVerdict({ ...guess, truth: 'human' }).points + scoreVerdict({ ...guess, truth: 'replicant' }).points) /
+          2;
         expect(expected).toBeLessThan(0);
       }
     }

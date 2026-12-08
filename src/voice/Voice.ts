@@ -30,7 +30,13 @@ export class Voice implements VoiceEngine {
   private activated = false;
 
   constructor() {
-    const saved = (() => { try { return localStorage.getItem(STORAGE_KEY); } catch { return null; } })();
+    const saved = (() => {
+      try {
+        return localStorage.getItem(STORAGE_KEY);
+      } catch {
+        return null;
+      }
+    })();
     this.mode = VOICE_MODES.includes(saved as VoiceMode) ? (saved as VoiceMode) : 'neural';
   }
 
@@ -46,22 +52,30 @@ export class Voice implements VoiceEngine {
   setMode(mode: VoiceMode, explicit = false): void {
     this.mode = mode;
     if (explicit && mode === 'neural' && !this.neuralReady) this.neuralFailed = '';
-    try { localStorage.setItem(STORAGE_KEY, mode); } catch { /* not persisted */ }
+    try {
+      localStorage.setItem(STORAGE_KEY, mode);
+    } catch {
+      /* not persisted */
+    }
     this.stop();
     if (mode === 'off') return this.report('Voice off');
-    if (mode === 'browser') return this.report(this.browser ? 'Browser voice' : 'No browser voice available', !this.browser);
+    if (mode === 'browser')
+      return this.report(this.browser ? 'Browser voice' : 'No browser voice available', !this.browser);
     if (this.neuralReady) return this.report('Neural voice');
-    if (this.neuralFailed) return this.report(`NOT the neural voice: ${this.neuralFailed}. Using the browser voice.`, true);
+    if (this.neuralFailed)
+      return this.report(`NOT the neural voice: ${this.neuralFailed}. Using the browser voice.`, true);
     this.report('Neural voice loading; browser voice until then', true);
-    this.kokoro.load((seconds) => {
-      if (this.mode !== 'neural' || this.neuralReady) return;
-      const first = seconds > 20 ? ' (first use downloads about 325 MB)' : '';
-      this.report(`Neural voice loading, ${Math.round(seconds)} s${first}; browser voice until then`, true);
-    })
+    this.kokoro
+      .load((seconds) => {
+        if (this.mode !== 'neural' || this.neuralReady) return;
+        const first = seconds > 20 ? ' (first use downloads about 325 MB)' : '';
+        this.report(`Neural voice loading, ${Math.round(seconds)} s${first}; browser voice until then`, true);
+      })
       .then(() => {
         if (this.kokoro.realTimeFactor > MAX_REAL_TIME_FACTOR) {
           this.neuralFailed = `it runs at ${this.kokoro.realTimeFactor.toFixed(1)}x real time here, too slow to converse`;
-          if (this.mode === 'neural') this.report(`NOT the neural voice: ${this.neuralFailed}. Using the browser voice.`, true);
+          if (this.mode === 'neural')
+            this.report(`NOT the neural voice: ${this.neuralFailed}. Using the browser voice.`, true);
           return;
         }
         this.neuralReady = true;
@@ -70,7 +84,8 @@ export class Voice implements VoiceEngine {
       .catch((err: unknown) => {
         this.neuralFailed = err instanceof Error ? err.message : 'it could not be loaded';
         console.warn('[vk] neural voice failed to load:', err);
-        if (this.mode === 'neural') this.report(`NOT the neural voice: ${this.neuralFailed}. Using the browser voice.`, true);
+        if (this.mode === 'neural')
+          this.report(`NOT the neural voice: ${this.neuralFailed}. Using the browser voice.`, true);
       });
   }
 

@@ -1,8 +1,11 @@
 import type { QuestionCategory, Rating } from '../src/game/types';
 
-const STRONG = /\b(suffer|pain|hurt|cruel|bleed|wound|trap|drown|burn|starv|beat|whip|scream|cry|cries|crying|beg|retire|kill|dead|dying|die|death|betray|humiliat|asham|guilt|afraid|terrif|replicant|not human|lie to|lying)/i;
-const MILD = /\b(remember|memory|mother|father|child|young|dream|love|alone|lonely|lost|secret|afraid|sorry|friend|animal|dog|cat|bird|horse|owl|insect|moth|beetle|spider|fish|photograph|letter|gift)/i;
-const NEUTRAL = /\b(name|address|live|job|work|occupation|weather|eat|ate|breakfast|travel|room|age|old are you|how are you)\b/i;
+const STRONG =
+  /\b(suffer|pain|hurt|cruel|bleed|wound|trap|drown|burn|starv|beat|whip|scream|cry|cries|crying|beg|retire|kill|dead|dying|die|death|betray|humiliat|asham|guilt|afraid|terrif|replicant|not human|lie to|lying)/i;
+const MILD =
+  /\b(remember|memory|mother|father|child|young|dream|love|alone|lonely|lost|secret|afraid|sorry|friend|animal|dog|cat|bird|horse|owl|insect|moth|beetle|spider|fish|photograph|letter|gift)/i;
+const NEUTRAL =
+  /\b(name|address|live|job|work|occupation|weather|eat|ate|breakfast|travel|room|age|old are you|how are you)\b/i;
 const CATEGORY: Array<[RegExp, QuestionCategory]> = [
   [/\b(animal|dog|cat|bird|horse|owl|insect|moth|beetle|spider|fish|butterfly|wasp|tortoise)\b/i, 'animal'],
   [/\b(remember|memory|mother|father|child|young|dream|grew up)\b/i, 'memory'],

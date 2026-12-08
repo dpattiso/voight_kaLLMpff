@@ -25,7 +25,7 @@ export function takeSentences(text: string, final: boolean, eager = false): { ch
   let match: RegExpExecArray | null;
   while ((match = boundary.exec(text)) !== null) {
     const end = match.index + match[0].length;
-    if (end - start < MIN_CHUNK) continue;      // too short: carry it into the next sentence
+    if (end - start < MIN_CHUNK) continue; // too short: carry it into the next sentence
     chunks.push(text.slice(start, end));
     start = end;
   }

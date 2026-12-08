@@ -4,7 +4,7 @@
 // of steady work.
 //   npm run voices
 const base = process.env.VK_URL ?? 'http://localhost:5173';
-const status = async () => (await (await fetch(`${base}/api/voice`)).json());
+const status = async () => await (await fetch(`${base}/api/voice`)).json();
 
 try {
   await fetch(`${base}/api/voice/precompute`, { method: 'POST' });
@@ -21,7 +21,9 @@ for (;;) {
   }
   const p = s.precompute;
   const elapsed = Math.round((Date.now() - started) / 1000);
-  process.stdout.write(`\r${s.state === 'loading' ? 'loading the voice model' : `${p.done} of ${p.total} questions`}  (${p.made} newly made, ${elapsed} s)   `);
+  process.stdout.write(
+    `\r${s.state === 'loading' ? 'loading the voice model' : `${p.done} of ${p.total} questions`}  (${p.made} newly made, ${elapsed} s)   `,
+  );
   if (!p.running && p.done >= p.total) break;
   await new Promise((r) => setTimeout(r, 1500));
 }

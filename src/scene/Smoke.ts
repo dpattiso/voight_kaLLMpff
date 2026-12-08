@@ -133,11 +133,13 @@ export class SmokeLayer {
     const aspect = o.width / o.height;
     const resY = o.resolution ?? 256;
     this.target = new THREE.WebGLRenderTarget(Math.round(resY * aspect), resY, {
-      depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter,
+      depthBuffer: false,
+      minFilter: THREE.LinearFilter,
+      magFilter: THREE.LinearFilter,
     });
     this.density = this.target.texture;
     // one set of values shared by the simulation and the sheet that shows it
-    const u = this.uniforms = {
+    const u = (this.uniforms = {
       uTime: { value: 0 },
       uNow: { value: 0 },
       uSpeed: { value: 1 },
@@ -151,24 +153,39 @@ export class SmokeLayer {
       uColShade: { value: new THREE.Color(0.07, 0.12, 0.14) },
       tMap: { value: this.density },
       uShift: { value: this.shift },
-    };
-    this.simScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
-      vertexShader: quadVertex,
-      fragmentShader: densityFragment,
-      depthTest: false,
-      depthWrite: false,
-      uniforms: { uTime: u.uTime, uSpeed: u.uSpeed, uScale: u.uScale, uAspect: u.uAspect, uOffset: u.uOffset },
-    })));
-    this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(o.width, o.height), new THREE.ShaderMaterial({
-      vertexShader: sheetVertex,
-      fragmentShader: sheetFragment,
-      transparent: true,
-      depthWrite: false,
-      uniforms: {
-        tMap: u.tMap, uShift: u.uShift, uNow: u.uNow, uDensity: u.uDensity, uShafts: u.uShafts,
-        uAspect: u.uAspect, uLightPos: u.uLightPos, uColLit: u.uColLit, uColShade: u.uColShade,
-      },
-    }));
+    });
+    this.simScene.add(
+      new THREE.Mesh(
+        new THREE.PlaneGeometry(2, 2),
+        new THREE.ShaderMaterial({
+          vertexShader: quadVertex,
+          fragmentShader: densityFragment,
+          depthTest: false,
+          depthWrite: false,
+          uniforms: { uTime: u.uTime, uSpeed: u.uSpeed, uScale: u.uScale, uAspect: u.uAspect, uOffset: u.uOffset },
+        }),
+      ),
+    );
+    this.mesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(o.width, o.height),
+      new THREE.ShaderMaterial({
+        vertexShader: sheetVertex,
+        fragmentShader: sheetFragment,
+        transparent: true,
+        depthWrite: false,
+        uniforms: {
+          tMap: u.tMap,
+          uShift: u.uShift,
+          uNow: u.uNow,
+          uDensity: u.uDensity,
+          uShafts: u.uShafts,
+          uAspect: u.uAspect,
+          uLightPos: u.uLightPos,
+          uColLit: u.uColLit,
+          uColShade: u.uColShade,
+        },
+      }),
+    );
     this.mesh.position.set(...o.position);
   }
 
@@ -218,14 +235,20 @@ export class SmokePuff {
   readonly mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
   private age = 99;
 
-  constructor(source: SmokeLayer, private readonly origin: [number, number, number]) {
-    this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(4.5, 4.5), new THREE.ShaderMaterial({
-      vertexShader: sheetVertex,
-      fragmentShader: puffFragment,
-      transparent: true,
-      depthWrite: false,
-      uniforms: { tMap: { value: source.density }, uAmount: { value: 0 }, uDrift: { value: 0 } },
-    }));
+  constructor(
+    source: SmokeLayer,
+    private readonly origin: [number, number, number],
+  ) {
+    this.mesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(4.5, 4.5),
+      new THREE.ShaderMaterial({
+        vertexShader: sheetVertex,
+        fragmentShader: puffFragment,
+        transparent: true,
+        depthWrite: false,
+        uniforms: { tMap: { value: source.density }, uAmount: { value: 0 }, uDrift: { value: 0 } },
+      }),
+    );
     this.mesh.position.set(...origin);
     this.mesh.visible = false;
   }

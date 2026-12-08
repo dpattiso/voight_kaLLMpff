@@ -17,9 +17,12 @@ export const HUMAN_NORM = { latency: 0.42, flush: 0.22 };
  */
 function normFor(temperament: Temperament): { latency: number; flush: number } {
   switch (temperament) {
-    case 'sedated': return { latency: HUMAN_NORM.latency + 0.24, flush: HUMAN_NORM.flush * 0.5 };
-    case 'guarded': return { latency: HUMAN_NORM.latency, flush: HUMAN_NORM.flush * 0.7 };
-    default: return HUMAN_NORM;
+    case 'sedated':
+      return { latency: HUMAN_NORM.latency + 0.24, flush: HUMAN_NORM.flush * 0.5 };
+    case 'guarded':
+      return { latency: HUMAN_NORM.latency, flush: HUMAN_NORM.flush * 0.7 };
+    default:
+      return HUMAN_NORM;
   }
 }
 
@@ -34,7 +37,7 @@ export function suspicion(s: ResponseSummary, temperament: Temperament = 'calm')
 export const SUSPICION_THRESHOLD = 0.5;
 
 export const referenceVerdict = (s: ResponseSummary, temperament: Temperament = 'calm'): Nature =>
-  (suspicion(s, temperament) > SUSPICION_THRESHOLD ? 'replicant' : 'human');
+  suspicion(s, temperament) > SUSPICION_THRESHOLD ? 'replicant' : 'human';
 
 /** The interview the reference examiner gives: calibrate twice, then provoke. */
 export function referenceScript(difficulty: number): ScriptStep[] {
@@ -43,7 +46,11 @@ export function referenceScript(difficulty: number): ScriptStep[] {
   return [
     { wait: 2, intensity: 0.05, label: 'calibration' },
     { wait: 7, intensity: 0.08, label: 'calibration' },
-    ...Array.from({ length: provoking }, (_, i) => ({ wait: 9, intensity: levels[i % levels.length], label: 'provoke' })),
+    ...Array.from({ length: provoking }, (_, i) => ({
+      wait: 9,
+      intensity: levels[i % levels.length],
+      label: 'provoke',
+    })),
   ];
 }
 

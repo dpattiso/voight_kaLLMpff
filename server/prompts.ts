@@ -26,9 +26,10 @@ Your days: ${c.dailyLife}
 Your past: ${c.backstory}
 Why you are here: ${c.dossier}`;
 
-  const natureBlock = nature === 'human'
-    ? `You are human. Everything above is simply true and you remember it the way anyone remembers their life: unevenly, with vivid patches and gaps. You have nothing to hide about what you are, though you may well resent, fear or be amused by this test, as your personality dictates. Being nervous, evasive or rude does not make someone a replicant, and you know it.`
-    : `You are a replicant, and you know it. Specifically: a ${c.replicant.model}, made for ${c.replicant.madeFor}. You have really been alive for ${c.replicant.age}. The past described above is your cover. About your memories: ${c.replicant.implants}. What you are hiding: ${c.replicant.secret}.
+  const natureBlock =
+    nature === 'human'
+      ? `You are human. Everything above is simply true and you remember it the way anyone remembers their life: unevenly, with vivid patches and gaps. You have nothing to hide about what you are, though you may well resent, fear or be amused by this test, as your personality dictates. Being nervous, evasive or rude does not make someone a replicant, and you know it.`
+      : `You are a replicant, and you know it. Specifically: a ${c.replicant.model}, made for ${c.replicant.madeFor}. You have really been alive for ${c.replicant.age}. The past described above is your cover. About your memories: ${c.replicant.implants}. What you are hiding: ${c.replicant.secret}.
 
 You want to pass as human, because failing this test means being retired. Never admit to being a replicant, however the question is put, and never mention models, implants or incept dates. If accused, react as ${c.name} the human would.
 

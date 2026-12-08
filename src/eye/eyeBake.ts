@@ -117,12 +117,18 @@ export function makeNoiseTexture(size = 256): THREE.DataTexture {
     for (let i = 0; i < values.length; i++) values[i] = rand();
     // value at texture coordinates (u, v) in 0..1, wrapping at the edges
     return (u: number, v: number) => {
-      const x = u * period, y = v * period;
-      const x0 = Math.floor(x), y0 = Math.floor(y);
-      let fx = x - x0, fy = y - y0;
+      const x = u * period,
+        y = v * period;
+      const x0 = Math.floor(x),
+        y0 = Math.floor(y);
+      let fx = x - x0,
+        fy = y - y0;
       fx = fx * fx * (3 - 2 * fx);
       fy = fy * fy * (3 - 2 * fy);
-      const xa = x0 % period, xb = (x0 + 1) % period, ya = (y0 % period) * period, yb = ((y0 + 1) % period) * period;
+      const xa = x0 % period,
+        xb = (x0 + 1) % period,
+        ya = (y0 % period) * period,
+        yb = ((y0 + 1) % period) * period;
       const top = values[ya + xa] + (values[ya + xb] - values[ya + xa]) * fx;
       const bottom = values[yb + xa] + (values[yb + xb] - values[yb + xa]) * fx;
       return top + (bottom - top) * fy;
@@ -138,7 +144,9 @@ export function makeNoiseTexture(size = 256): THREE.DataTexture {
   const data = new Uint8Array(size * size * 4);
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
-      const u = x / size, v = y / size, i = (y * size + x) * 4;
+      const u = x / size,
+        v = y / size,
+        i = (y * size + x) * 4;
       data[i] = smooth(u, v) * 255;
       data[i + 1] = layered(layersA, u, v) * 255;
       data[i + 2] = layered(layersB, u, v) * 255;

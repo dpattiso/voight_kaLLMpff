@@ -30,9 +30,14 @@ export const difficultyMultiplier = (difficulty: number) =>
 export function scoreVerdict({ truth, call, difficulty, asked, budget }: ScoreInput): ScoreResult {
   const mult = difficultyMultiplier(difficulty);
   const correct = truth === call;
-  const outcome: Outcome = truth === 'human'
-    ? (correct ? 'human-cleared' : 'human-retired')
-    : (correct ? 'replicant-retired' : 'replicant-escaped');
+  const outcome: Outcome =
+    truth === 'human'
+      ? correct
+        ? 'human-cleared'
+        : 'human-retired'
+      : correct
+        ? 'replicant-retired'
+        : 'replicant-escaped';
   const breakdown: ScoreResult['breakdown'] = [];
   if (correct) {
     breakdown.push({ label: 'Correct verdict', points: Math.round(100 * mult) });
@@ -58,7 +63,13 @@ export interface Career {
 }
 
 export const emptyCareer = (): Career => ({
-  cases: 0, correct: 0, score: 0, streak: 0, bestStreak: 0, humansRetired: 0, replicantsEscaped: 0,
+  cases: 0,
+  correct: 0,
+  score: 0,
+  streak: 0,
+  bestStreak: 0,
+  humansRetired: 0,
+  replicantsEscaped: 0,
 });
 
 export function applyResult(career: Career, result: ScoreResult): Career {

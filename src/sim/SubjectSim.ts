@@ -16,7 +16,7 @@ export interface Biometrics {
   blush: number;
   bpm: number;
   heartPhase: number;
-  breath: number;        // 0 exhaled .. 1 inhaled
+  breath: number; // 0 exhaled .. 1 inhaled
   respRate: number;
   /** Measured pupil response above resting level, 0..1. Drives the bar gauge. */
   response: number;
@@ -41,9 +41,9 @@ export interface StimulusRecord {
   done: boolean;
 }
 
-const ONSET_THRESHOLD = 0.03;   // dilation above resting level that counts as a response
-const ONSET_WINDOW = 3.5;       // seconds in which an onset is accepted
-const RECORD_WINDOW = 8;        // seconds until a record is closed
+const ONSET_THRESHOLD = 0.03; // dilation above resting level that counts as a response
+const ONSET_WINDOW = 3.5; // seconds in which an onset is accepted
+const RECORD_WINDOW = 8; // seconds until a record is closed
 
 const approach = (cur: number, target: number, tau: number, dt: number) =>
   cur + (target - cur) * (1 - Math.exp(-dt / tau));
@@ -75,12 +75,30 @@ export class SubjectSim {
   private constriction = 0;
   private glareHold = 0;
 
-  constructor(model?: ResponseModel, private readonly rng: Rng = Math.random) {
+  constructor(
+    model?: ResponseModel,
+    private readonly rng: Rng = Math.random,
+  ) {
     this.model = model ?? buildModel({ nature: 'human', sophistication: 0, temperament: 'calm' }, rng);
     const b = this.model.baseline;
     this.bio = {
-      pupil: b.pupil, gazeX: 0, gazeY: 0, headX: 0, headY: 0, headScale: 1, headRoll: 0, blink: 0, blush: b.blush, bpm: b.bpm,
-      heartPhase: 0, breath: 0, respRate: b.resp, response: 0, stimulusFlash: 0, tears: 0, glare: 0,
+      pupil: b.pupil,
+      gazeX: 0,
+      gazeY: 0,
+      headX: 0,
+      headY: 0,
+      headScale: 1,
+      headRoll: 0,
+      blink: 0,
+      blush: b.blush,
+      bpm: b.bpm,
+      heartPhase: 0,
+      breath: 0,
+      respRate: b.resp,
+      response: 0,
+      stimulusFlash: 0,
+      tears: 0,
+      glare: 0,
     };
     this.pupilSmooth = this.pupilRest = b.pupil;
     this.blushRest = b.blush;
@@ -124,7 +142,13 @@ export class SubjectSim {
     const prev = this.records[this.records.length - 1];
     if (prev) prev.done = true;
     const record: StimulusRecord = {
-      time: this.t, intensity: strength, latency: null, peakDilation: 0, blushDelta: 0, bpmDelta: 0, done: false,
+      time: this.t,
+      intensity: strength,
+      latency: null,
+      peakDilation: 0,
+      blushDelta: 0,
+      bpmDelta: 0,
+      done: false,
     };
     this.records.push(record);
     this.lastStimulus = this.t;
@@ -181,7 +205,11 @@ export class SubjectSim {
     b.glare = glare + gloom;
     const wanted = 0.062 * Math.min(glare, 1.6) - 0.04 * gloom;
     this.constriction = approach(this.constriction, wanted, wanted > this.constriction ? 0.2 : 1.1, dt);
-    b.pupil = clamp(m.baseline.pupil + m.dilationGain * this.pupilResp + m.flutter * hippus - this.constriction, 0.14, 0.82);
+    b.pupil = clamp(
+      m.baseline.pupil + m.dilationGain * this.pupilResp + m.flutter * hippus - this.constriction,
+      0.14,
+      0.82,
+    );
 
     // blush is slow, heart rate in between
     b.blush = approach(b.blush, clamp(m.baseline.blush + m.blushGain * this.blushDrive, 0, 1), m.blushTau, dt);
@@ -196,16 +224,20 @@ export class SubjectSim {
 
     b.stimulusFlash = Math.max(0, b.stimulusFlash - dt / 0.5);
     this.measure(dt);
-    this.motion.update(dt, {
-      gazeWander: m.gazeWander,
-      blinkRate: m.blinkRate,
-      restlessness: m.restlessness,
-      // pressure shows in the blinking only as far as this subject's blinking answers to it
-      stress: m.blinkReactivity * Math.min(1.5, this.heartDrive),
-      blinkJitter: 0.12 + 0.88 * m.blinkReactivity,
-      blinkFlutter: m.blinkFlutter,
-      blinkHeavy: m.blinkHeavy,
-    }, b.breath);
+    this.motion.update(
+      dt,
+      {
+        gazeWander: m.gazeWander,
+        blinkRate: m.blinkRate,
+        restlessness: m.restlessness,
+        // pressure shows in the blinking only as far as this subject's blinking answers to it
+        stress: m.blinkReactivity * Math.min(1.5, this.heartDrive),
+        blinkJitter: 0.12 + 0.88 * m.blinkReactivity,
+        blinkFlutter: m.blinkFlutter,
+        blinkHeavy: m.blinkHeavy,
+      },
+      b.breath,
+    );
     const pose = this.motion.pose;
     b.gazeX = pose.gazeX;
     b.gazeY = pose.gazeY;

@@ -71,14 +71,32 @@ export interface ResponseModel extends ResponseTraits {
 }
 
 export const HUMAN_TRAITS: ResponseTraits = {
-  latency: 0.3, latencyJitter: 0.05, dilationGain: 0.2, blushGain: 0.5, blushTau: 2.2,
-  bpmGain: 26, bpmRecovery: 4, flutter: 0.012, proportionality: 1, missChance: 0, blinkReactivity: 1,
+  latency: 0.3,
+  latencyJitter: 0.05,
+  dilationGain: 0.2,
+  blushGain: 0.5,
+  blushTau: 2.2,
+  bpmGain: 26,
+  bpmRecovery: 4,
+  flutter: 0.012,
+  proportionality: 1,
+  missChance: 0,
+  blinkReactivity: 1,
 };
 
 /** The crudest replicant: slow, flat and rigid. */
 export const BASIC_REPLICANT_TRAITS: ResponseTraits = {
-  latency: 1.35, latencyJitter: 0.25, dilationGain: 0.07, blushGain: 0.05, blushTau: 5.5,
-  bpmGain: 6, bpmRecovery: 14, flutter: 0.002, proportionality: 0.15, missChance: 0.3, blinkReactivity: 0.08,
+  latency: 1.35,
+  latencyJitter: 0.25,
+  dilationGain: 0.07,
+  blushGain: 0.05,
+  blushTau: 5.5,
+  bpmGain: 6,
+  bpmRecovery: 14,
+  flutter: 0.002,
+  proportionality: 0.15,
+  missChance: 0.3,
+  blinkReactivity: 0.08,
 };
 
 /**
@@ -97,7 +115,11 @@ export function replicantTraits(sophistication: number): ResponseTraits {
   return out;
 }
 
-export function buildModel(profile: SubjectProfile, rng: Rng = Math.random, blink: BlinkStyle = DEFAULT_BLINK): ResponseModel {
+export function buildModel(
+  profile: SubjectProfile,
+  rng: Rng = Math.random,
+  blink: BlinkStyle = DEFAULT_BLINK,
+): ResponseModel {
   const traits = profile.nature === 'human' ? { ...HUMAN_TRAITS } : replicantTraits(profile.sophistication);
   // No two people respond alike. This spread is what lets an advanced replicant
   // hide: its small remaining gap sits inside ordinary human variation.

@@ -16,7 +16,13 @@ export class Ambience {
   private lastHeartPhase = 0;
 
   constructor() {
-    const saved = (() => { try { return localStorage.getItem(STORAGE_KEY); } catch { return null; } })();
+    const saved = (() => {
+      try {
+        return localStorage.getItem(STORAGE_KEY);
+      } catch {
+        return null;
+      }
+    })();
     this.enabled = saved !== 'off';
   }
 
@@ -29,7 +35,11 @@ export class Ambience {
 
   setEnabled(enabled: boolean): void {
     this.enabled = enabled;
-    try { localStorage.setItem(STORAGE_KEY, enabled ? 'on' : 'off'); } catch { /* not persisted */ }
+    try {
+      localStorage.setItem(STORAGE_KEY, enabled ? 'on' : 'off');
+    } catch {
+      /* not persisted */
+    }
     this.applyEnabled();
   }
 
@@ -60,8 +70,8 @@ export class Ambience {
   }
 
   private build(): void {
-    const ctx = this.ctx = new AudioContext();
-    const master = this.master = ctx.createGain();
+    const ctx = (this.ctx = new AudioContext());
+    const master = (this.master = ctx.createGain());
     master.gain.value = 0;
     master.connect(ctx.destination);
     const filter = (type: BiquadFilterType, frequency: number, q = 0.7) => {
@@ -80,20 +90,31 @@ export class Ambience {
     // rain: hiss through the glass, swelling slowly
     // kept low and with the top rolled off: bright noise at any real level reads as tape hiss, not rain
     const rainGain = gain(0.011);
-    this.noise(4, false).connect(filter('highpass', 700)).connect(filter('lowpass', 2800)).connect(rainGain).connect(master);
+    this.noise(4, false)
+      .connect(filter('highpass', 700))
+      .connect(filter('lowpass', 2800))
+      .connect(rainGain)
+      .connect(master);
     const swell = ctx.createOscillator();
     swell.frequency.value = 0.07;
     const swellDepth = gain(0.004);
     swell.connect(swellDepth).connect(rainGain.gain);
     swell.start();
     // heavier drops on the sill
-    this.noise(3, false).connect(filter('bandpass', 320, 0.9)).connect(gain(0.014)).connect(master);
+    this.noise(3, false)
+      .connect(filter('bandpass', 320, 0.9))
+      .connect(gain(0.014))
+      .connect(master);
 
     // room tone: the building, the traffic far below
     this.noise(6, true).connect(filter('lowpass', 160)).connect(gain(0.5)).connect(master);
 
     // the machine: mains hum with a slow beat between two close tones
-    for (const [freq, level] of [[50, 0.022], [100.4, 0.01], [150.2, 0.004]] as const) {
+    for (const [freq, level] of [
+      [50, 0.022],
+      [100.4, 0.01],
+      [150.2, 0.004],
+    ] as const) {
       const osc = ctx.createOscillator();
       osc.type = 'sine';
       osc.frequency.value = freq;
@@ -103,7 +124,10 @@ export class Ambience {
 
     // bellows: air moving, driven by the subject's breathing in update()
     this.bellows = gain(0);
-    this.noise(3, false).connect(filter('bandpass', 520, 1.2)).connect(this.bellows).connect(master);
+    this.noise(3, false)
+      .connect(filter('bandpass', 520, 1.2))
+      .connect(this.bellows)
+      .connect(master);
   }
 
   /** A short tone or thump with a quick attack and exponential decay. */
@@ -127,9 +151,12 @@ export class Ambience {
     if (!this.ctx || !this.master || !this.enabled) return;
     const ctx = this.ctx;
     const t = ctx.currentTime;
-    const [freq, q, duration, level, peakAt] = kind === 'in' ? [1900, 0.9, 0.5, 0.05, 0.7]
-      : kind === 'out' ? [750, 0.7, 1.0, 0.06, 0.2]
-        : [3200, 0.6, 1.2, 0.045, 0.6];
+    const [freq, q, duration, level, peakAt] =
+      kind === 'in'
+        ? [1900, 0.9, 0.5, 0.05, 0.7]
+        : kind === 'out'
+          ? [750, 0.7, 1.0, 0.06, 0.2]
+          : [3200, 0.6, 1.2, 0.045, 0.6];
     const src = this.noise(2, false);
     const band = ctx.createBiquadFilter();
     band.type = 'bandpass';
@@ -142,7 +169,9 @@ export class Ambience {
     src.connect(band).connect(env).connect(this.master);
     src.stop(t + duration + 0.1);
     // burning paper crackles as the ember is drawn
-    if (kind === 'drag') for (let i = 0; i < 7; i++) this.blip(2400 + 2600 * Math.random(), 0.02, 0.012, 'square', 0.1 + Math.random() * 0.9);
+    if (kind === 'drag')
+      for (let i = 0; i < 7; i++)
+        this.blip(2400 + 2600 * Math.random(), 0.02, 0.012, 'square', 0.1 + Math.random() * 0.9);
   }
 
   /**
@@ -154,7 +183,7 @@ export class Ambience {
     if (!this.ctx || !this.master || !this.enabled) return;
     const ctx = this.ctx;
     const t = ctx.currentTime;
-    const lead = 0.5;                       // heard coming before it is seen
+    const lead = 0.5; // heard coming before it is seen
     const total = duration + 2 * lead;
     const mid = t + total / 2;
     const pan = ctx.createStereoPanner();
@@ -165,8 +194,12 @@ export class Ambience {
     env.gain.exponentialRampToValueAtTime(0.2, mid);
     env.gain.exponentialRampToValueAtTime(0.0001, t + total);
     env.connect(pan).connect(this.master);
-    const pitch = 0.85 + 0.4 * Math.random();     // no two sound quite alike
-    for (const [base, type, level] of [[168, 'sawtooth', 0.5], [251, 'square', 0.16], [84, 'sine', 0.6]] as const) {
+    const pitch = 0.85 + 0.4 * Math.random(); // no two sound quite alike
+    for (const [base, type, level] of [
+      [168, 'sawtooth', 0.5],
+      [251, 'square', 0.16],
+      [84, 'sine', 0.6],
+    ] as const) {
       const osc = ctx.createOscillator();
       osc.type = type;
       const f = base * pitch;
@@ -210,7 +243,10 @@ export class Ambience {
     env.gain.exponentialRampToValueAtTime(0.16, t + duration * 0.45);
     env.gain.exponentialRampToValueAtTime(0.0001, t + duration * 1.25);
     env.connect(pan);
-    for (const [start, end, type] of [[92, 58, 'sawtooth'], [138, 86, 'triangle']] as const) {
+    for (const [start, end, type] of [
+      [92, 58, 'sawtooth'],
+      [138, 86, 'triangle'],
+    ] as const) {
       const osc = ctx.createOscillator();
       osc.type = type;
       osc.frequency.setValueAtTime(start, t);

@@ -1,0 +1,3 @@
+# Before each commit: lint and format the files being committed, then type-check the project.
+npx lint-staged
+npm run typecheck

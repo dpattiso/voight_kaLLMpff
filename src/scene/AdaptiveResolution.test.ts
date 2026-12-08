@@ -15,7 +15,11 @@ function simulate(late: (ratio: number, seconds: number) => number, seconds: num
     return state / 4294967296;
   };
   const history: number[] = [];
-  const res = new AdaptiveResolution(maxRatio, () => {}, () => clock);
+  const res = new AdaptiveResolution(
+    maxRatio,
+    () => {},
+    () => clock,
+  );
   while (clock < seconds * 1000) {
     clock += rand() < late(res.ratio, clock / 1000) ? REFRESH * 2 : REFRESH;
     res.frame();

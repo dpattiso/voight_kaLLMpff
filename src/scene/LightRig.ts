@@ -46,7 +46,14 @@ const MAGENTA: [number, number, number] = [0.24, 0.1, 0.19];
  */
 export class LightRig {
   readonly state: LightState = {
-    key: 1, sweep: 0, sweepX: 0, blinds: 0, occlude: 0, occludeX: 0, ambient: [...TEAL], level: 1,
+    key: 1,
+    sweep: 0,
+    sweepX: 0,
+    blinds: 0,
+    occlude: 0,
+    occludeX: 0,
+    ambient: [...TEAL],
+    level: 1,
   };
   /** Called when a flyer starts its pass: how long it takes, and which side it comes from (-1 left, 1 right). */
   onFlyby: (duration: number, from: number) => void = () => {};

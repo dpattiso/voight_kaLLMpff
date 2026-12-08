@@ -141,7 +141,8 @@ export class EyeMotion {
   /** Look off to one side, or down, for a moment, then come back. */
   glance(kind: 'away' | 'down', hold = 1.1): void {
     const side = this.rng() < 0.5 ? -1 : 1;
-    const [x, y] = kind === 'away' ? [side * (0.09 + 0.04 * this.rng()), -0.015] : [side * 0.03, -0.085 - 0.03 * this.rng()];
+    const [x, y] =
+      kind === 'away' ? [side * (0.09 + 0.04 * this.rng()), -0.015] : [side * 0.03, -0.085 - 0.03 * this.rng()];
     this.startSaccade(x, y);
     this.away = true;
     this.nextSaccade = this.t + hold;
@@ -207,11 +208,12 @@ export class EyeMotion {
     // overshoot a little along the direction of travel; the settle afterwards corrects it
     const over = 1 + 0.06 * Math.min(1, dist / 0.05);
     this.saccade = {
-      fromX: this.eyeX, fromY: this.eyeY,
+      fromX: this.eyeX,
+      fromY: this.eyeY,
       toX: this.eyeX + (toX - this.eyeX) * over,
       toY: this.eyeY + (toY - this.eyeY) * over,
       elapsed: 0,
-      duration: 0.026 + 0.38 * dist,      // bigger jumps take longer
+      duration: 0.026 + 0.38 * dist, // bigger jumps take longer
     };
     this.fixX = toX;
     this.fixY = toY;
@@ -232,7 +234,7 @@ export class EyeMotion {
         this.away = false;
         tx = gaussian(rng) * 0.3 * w;
         ty = gaussian(rng) * 0.2 * w;
-        this.nextSaccade = this.t + 0.5 - 1.1 * Math.log(1 - rng()) / Math.sqrt(r);
+        this.nextSaccade = this.t + 0.5 - (1.1 * Math.log(1 - rng())) / Math.sqrt(r);
       } else if (rng() < Math.min(0.5, 0.2 * r)) {
         // glance away: more often down and to the side than up
         this.away = true;
@@ -245,12 +247,18 @@ export class EyeMotion {
         // small re-fixation near where they were looking
         tx = this.fixX * 0.3 + gaussian(rng) * 0.4 * w;
         ty = this.fixY * 0.3 + gaussian(rng) * 0.25 * w;
-        this.nextSaccade = this.t + 0.45 - 1.2 * Math.log(1 - rng()) / Math.sqrt(r);
+        this.nextSaccade = this.t + 0.45 - (1.2 * Math.log(1 - rng())) / Math.sqrt(r);
       }
       const dist = this.startSaccade(tx, ty);
       // people often blink as they make a large eye movement
       // (something only imitating a blink does not: its lids keep their own time)
-      if (dist > 0.05 && this.blinkT < 0 && this.autoBlink && this.t > this.blinkHoldUntil && rng() < 0.35 * p.blinkJitter) {
+      if (
+        dist > 0.05 &&
+        this.blinkT < 0 &&
+        this.autoBlink &&
+        this.t > this.blinkHoldUntil &&
+        rng() < 0.35 * p.blinkJitter
+      ) {
         this.startBlink(0.85 + 0.15 * rng());
         this.blinkUrge = 0;
       }
@@ -326,12 +334,12 @@ export class EyeMotion {
       const t = this.blinkT;
       if (t < this.blinkClose) {
         const u = t / this.blinkClose;
-        blink = u * u;                                   // the lid accelerates shut
+        blink = u * u; // the lid accelerates shut
       } else if (t < this.blinkClose + this.blinkHold) {
         blink = 1;
       } else if (t < this.blinkClose + this.blinkHold + this.blinkOpen) {
         const u = (t - this.blinkClose - this.blinkHold) / this.blinkOpen;
-        blink = 1 - minJerk(u);                          // and reopens more gently
+        blink = 1 - minJerk(u); // and reopens more gently
       } else {
         this.blinkT = -1;
         this.flurryIn = 0.1 + 0.12 * rng();

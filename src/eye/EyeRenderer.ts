@@ -44,8 +44,17 @@ export interface EyeLook {
 }
 
 export const DEFAULT_LOOK: EyeLook = {
-  skin: [0.62, 0.45, 0.37], age: 0.35, liner: 0, bloodshot: 0.1,
-  tilt: 0.04, openness: 1, roundness: 0, hooded: 0.2, shadow: 0, shadowColor: [0.1, 0.09, 0.1], lashes: 0.15,
+  skin: [0.62, 0.45, 0.37],
+  age: 0.35,
+  liner: 0,
+  bloodshot: 0.1,
+  tilt: 0.04,
+  openness: 1,
+  roundness: 0,
+  hooded: 0.2,
+  shadow: 0,
+  shadowColor: [0.1, 0.09, 0.1],
+  lashes: 0.15,
 };
 
 /** Renders the procedural eye into a texture that the CRT screen samples. */
@@ -56,19 +65,34 @@ export class EyeRenderer {
   private readonly camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   // Baked detail: redrawn only when the subject's iris or pattern changes.
   private readonly irisBake = new THREE.WebGLRenderTarget(2048, 384, {
-    type: THREE.HalfFloatType, depthBuffer: false,
-    minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter,
-    wrapS: THREE.RepeatWrapping, wrapT: THREE.ClampToEdgeWrapping,
+    type: THREE.HalfFloatType,
+    depthBuffer: false,
+    minFilter: THREE.LinearFilter,
+    magFilter: THREE.LinearFilter,
+    wrapS: THREE.RepeatWrapping,
+    wrapT: THREE.ClampToEdgeWrapping,
   });
   private readonly scleraBake = new THREE.WebGLRenderTarget(512, 512, {
-    depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter,
+    depthBuffer: false,
+    minFilter: THREE.LinearFilter,
+    magFilter: THREE.LinearFilter,
   });
   private readonly irisBakeMaterial = new THREE.ShaderMaterial({
-    vertexShader: bakeVertex, fragmentShader: irisBakeFragment, depthTest: false, depthWrite: false,
-    uniforms: { uSeed: { value: 1 }, uColInner: { value: new THREE.Vector3() }, uColOuter: { value: new THREE.Vector3() } },
+    vertexShader: bakeVertex,
+    fragmentShader: irisBakeFragment,
+    depthTest: false,
+    depthWrite: false,
+    uniforms: {
+      uSeed: { value: 1 },
+      uColInner: { value: new THREE.Vector3() },
+      uColOuter: { value: new THREE.Vector3() },
+    },
   });
   private readonly scleraBakeMaterial = new THREE.ShaderMaterial({
-    vertexShader: bakeVertex, fragmentShader: scleraBakeFragment, depthTest: false, depthWrite: false,
+    vertexShader: bakeVertex,
+    fragmentShader: scleraBakeFragment,
+    depthTest: false,
+    depthWrite: false,
     uniforms: { uSeed: { value: 1 } },
   });
   private readonly quad: THREE.Mesh;
@@ -170,7 +194,10 @@ export class EyeRenderer {
     (iu.uColInner.value as THREE.Vector3).copy(u.uColInner.value as THREE.Vector3);
     (iu.uColOuter.value as THREE.Vector3).copy(u.uColOuter.value as THREE.Vector3);
     this.scleraBakeMaterial.uniforms.uSeed.value = u.uSeed.value;
-    for (const [material, target] of [[this.irisBakeMaterial, this.irisBake], [this.scleraBakeMaterial, this.scleraBake]] as const) {
+    for (const [material, target] of [
+      [this.irisBakeMaterial, this.irisBake],
+      [this.scleraBakeMaterial, this.scleraBake],
+    ] as const) {
       this.quad.material = material;
       renderer.setRenderTarget(target);
       renderer.render(this.scene, this.camera);

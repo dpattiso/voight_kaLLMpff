@@ -20,7 +20,9 @@ function makeWearTexture(): THREE.CanvasTexture {
   ctx.fillStyle = '#b4b4b4';
   ctx.fillRect(0, 0, size, size);
   for (let i = 0; i < 260; i++) {
-    const x = Math.random() * size, y = Math.random() * size, r = 30 + Math.random() * 160;
+    const x = Math.random() * size,
+      y = Math.random() * size,
+      r = 30 + Math.random() * 160;
     const g = ctx.createRadialGradient(x, y, 0, x, y, r);
     const v = Math.random() > 0.5 ? 255 : 70;
     g.addColorStop(0, `rgba(${v},${v},${v},0.10)`);
@@ -30,8 +32,10 @@ function makeWearTexture(): THREE.CanvasTexture {
   }
   ctx.lineCap = 'round';
   for (let i = 0; i < 900; i++) {
-    const x = Math.random() * size, y = Math.random() * size;
-    const a = Math.random() * Math.PI, l = 4 + Math.random() * 60;
+    const x = Math.random() * size,
+      y = Math.random() * size;
+    const a = Math.random() * Math.PI,
+      l = 4 + Math.random() * 60;
     ctx.strokeStyle = `rgba(255,255,255,${0.04 + Math.random() * 0.14})`;
     ctx.lineWidth = 0.5 + Math.random();
     ctx.beginPath();
@@ -42,7 +46,9 @@ function makeWearTexture(): THREE.CanvasTexture {
   const img = ctx.getImageData(0, 0, size, size);
   for (let i = 0; i < img.data.length; i += 4) {
     const n = (Math.random() - 0.5) * 22;
-    img.data[i] += n; img.data[i + 1] += n; img.data[i + 2] += n;
+    img.data[i] += n;
+    img.data[i + 1] += n;
+    img.data[i + 2] += n;
   }
   ctx.putImageData(img, 0, 0);
   const tex = new THREE.CanvasTexture(c);
@@ -69,13 +75,24 @@ export class Machine {
     // Standard (not physical/clearcoat) materials: the casing covers half the
     // frame, so its per-pixel cost decides the frame rate on integrated GPUs.
     this.casing = new THREE.MeshStandardMaterial({
-      color: 0x2d3034, metalness: 0.9, roughness: 0.42, roughnessMap: wear,
+      color: 0x2d3034,
+      metalness: 0.9,
+      roughness: 0.42,
+      roughnessMap: wear,
     });
     this.casingDark = new THREE.MeshStandardMaterial({
-      color: 0x111214, metalness: 0.7, roughness: 0.5, roughnessMap: wear,
+      color: 0x111214,
+      metalness: 0.7,
+      roughness: 0.5,
+      roughnessMap: wear,
     });
     this.matte = new THREE.MeshStandardMaterial({ color: 0x050506, metalness: 0.2, roughness: 0.85 });
-    this.chrome = new THREE.MeshStandardMaterial({ color: 0x9aa0a6, metalness: 1, roughness: 0.22, roughnessMap: wear });
+    this.chrome = new THREE.MeshStandardMaterial({
+      color: 0x9aa0a6,
+      metalness: 1,
+      roughness: 0.22,
+      roughnessMap: wear,
+    });
 
     this.buildBody();
     this.buildMainScreen(tex.eye);
@@ -99,7 +116,16 @@ export class Machine {
   }
 
   // ---------- helpers ----------
-  private box(w: number, h: number, d: number, x: number, y: number, z: number, mat: THREE.Material, r = 0.04): THREE.Mesh {
+  private box(
+    w: number,
+    h: number,
+    d: number,
+    x: number,
+    y: number,
+    z: number,
+    mat: THREE.Material,
+    r = 0.04,
+  ): THREE.Mesh {
     const rr = Math.min(r, Math.min(w, h, d) * 0.49);
     // small parts get fewer facets on their rounded edges: nobody can see the difference
     const segments = Math.max(w, h, d) > 1.5 ? 4 : 2;
@@ -109,7 +135,15 @@ export class Machine {
     return mesh;
   }
 
-  private cyl(r: number, len: number, x: number, y: number, z: number, mat: THREE.Material, axis: 'x' | 'y' | 'z' = 'z'): THREE.Mesh {
+  private cyl(
+    r: number,
+    len: number,
+    x: number,
+    y: number,
+    z: number,
+    mat: THREE.Material,
+    axis: 'x' | 'y' | 'z' = 'z',
+  ): THREE.Mesh {
     const mesh = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, r > 0.1 ? 32 : 16), mat);
     if (axis === 'z') mesh.rotation.x = Math.PI / 2;
     if (axis === 'x') mesh.rotation.z = Math.PI / 2;
@@ -128,7 +162,16 @@ export class Machine {
   }
 
   /** Raised bezel made of four strips around a w x h opening. */
-  private frame(w: number, h: number, t: number, depth: number, x: number, y: number, z: number, mat: THREE.Material): void {
+  private frame(
+    w: number,
+    h: number,
+    t: number,
+    depth: number,
+    x: number,
+    y: number,
+    z: number,
+    mat: THREE.Material,
+  ): void {
     this.box(w + 2 * t, t, depth, x, y + h / 2 + t / 2, z, mat, 0.03);
     this.box(w + 2 * t, t, depth, x, y - h / 2 - t / 2, z, mat, 0.03);
     this.box(t, h, depth, x - w / 2 - t / 2, y, z, mat, 0.03);
@@ -141,7 +184,11 @@ export class Machine {
 
   private glow(color: number, intensity: number): THREE.MeshStandardMaterial {
     return new THREE.MeshStandardMaterial({
-      color: 0x0c0c0c, emissive: color, emissiveIntensity: intensity, roughness: 0.35, metalness: 0,
+      color: 0x0c0c0c,
+      emissive: color,
+      emissiveIntensity: intensity,
+      roughness: 0.35,
+      metalness: 0,
     });
   }
 
@@ -163,9 +210,11 @@ export class Machine {
     }
     for (const [material, meshes] of byMaterial) {
       // boxes come without an index and cylinders with one: merging needs them alike
-      const parts = meshes.map((m) => (m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone()).applyMatrix4(m.matrix));
+      const parts = meshes.map((m) =>
+        (m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone()).applyMatrix4(m.matrix),
+      );
       const merged = mergeGeometries(parts, false);
-      if (!merged) continue;   // incompatible parts: leave them as they are
+      if (!merged) continue; // incompatible parts: leave them as they are
       for (const m of meshes) {
         this.group.remove(m);
         m.geometry.dispose();
@@ -179,10 +228,10 @@ export class Machine {
   private buildBody(): void {
     // base slab
     this.box(6.4, 1.0, 4.4, 0, 0.5, -0.5, this.casing, 0.12);
-    this.box(6.46, 0.1, 4.46, 0, 0.07, -0.5, this.casingDark, 0.04);        // plinth
+    this.box(6.46, 0.1, 4.46, 0, 0.07, -0.5, this.casingDark, 0.04); // plinth
     // main housing
     this.box(3.85, 3.0, 2.65, 1.075, 1.5, 0.425, this.casing, 0.16);
-    this.box(3.3, 0.14, 2.1, 1.0, 3.05, 0.3, this.casingDark, 0.05);         // top plate
+    this.box(3.3, 0.14, 2.1, 1.0, 3.05, 0.3, this.casingDark, 0.05); // top plate
     this.box(1.5, 0.1, 0.9, 0.5, 3.15, 0.5, this.casing, 0.04);
     // ribs under the main screen
     for (let i = 0; i < 5; i++) this.box(2.5, 0.028, 0.05, 0.45, 0.14 + i * 0.058, 1.76, this.chrome, 0.012);
@@ -199,26 +248,54 @@ export class Machine {
   }
 
   private buildMainScreen(eye: THREE.Texture): void {
-    const x = 0.45, y = 1.38, w = 2.3, h = 1.725;
+    const x = 0.45,
+      y = 1.38,
+      w = 2.3,
+      h = 1.725;
     this.box(w + 0.34, h + 0.34, 0.1, x, y, 1.76, this.matte, 0.05);
     this.frame(w + 0.06, h + 0.06, 0.15, 0.2, x, y, 1.79, this.casingDark);
     const mat = createCrtMaterial(eye, {
-      lines: 330, gain: 1.5, curve: 0.075, noise: 0.055, tint: 0xf2ffe4, contrast: 1.22, bleach: 0.7, static: 0.85,
+      lines: 330,
+      gain: 1.5,
+      curve: 0.075,
+      noise: 0.055,
+      tint: 0xf2ffe4,
+      contrast: 1.22,
+      bleach: 0.7,
+      static: 0.85,
     });
     this.crts.push(mat);
     const screen = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
     screen.position.set(x, y, 1.815);
     this.group.add(screen);
-    this.screws([[x - 1.28, y + 1.0], [x + 1.28, y + 1.0], [x - 1.28, y - 1.0], [x + 1.28, y - 1.0]], 1.895);
+    this.screws(
+      [
+        [x - 1.28, y + 1.0],
+        [x + 1.28, y + 1.0],
+        [x - 1.28, y - 1.0],
+        [x + 1.28, y - 1.0],
+      ],
+      1.895,
+    );
   }
 
   private buildSmallMonitor(x: number, map: THREE.Texture): void {
-    const y = 1.525, front = 1.35;
+    const y = 1.525,
+      front = 1.35;
     this.box(1.12, 1.05, 1.9, x, y, front - 0.95, this.casingDark, 0.07);
-    const w = 0.84, h = 0.66;
+    const w = 0.84,
+      h = 0.66;
     this.box(w + 0.14, h + 0.14, 0.06, x, y + 0.02, front, this.matte, 0.03);
     this.frame(w + 0.03, h + 0.03, 0.075, 0.14, x, y + 0.02, front + 0.03, this.casingDark);
-    const mat = createCrtMaterial(map, { lines: 150, gain: 1.25, curve: 0.11, noise: 0.07, soft: 0.003, tint: 0xd8ffff, static: 0.35 });
+    const mat = createCrtMaterial(map, {
+      lines: 150,
+      gain: 1.25,
+      curve: 0.11,
+      noise: 0.07,
+      soft: 0.003,
+      tint: 0xd8ffff,
+      static: 0.35,
+    });
     this.crts.push(mat);
     const screen = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
     screen.position.set(x, y + 0.02, front + 0.034);
@@ -226,7 +303,9 @@ export class Machine {
   }
 
   private buildGauge(): void {
-    const cx = 0.5, y = 2.72, z = 1.76;
+    const cx = 0.5,
+      y = 2.72,
+      z = 1.76;
     this.box(1.62, 0.2, 0.05, cx, y, z, this.matte, 0.02);
     this.frame(1.5, 0.11, 0.03, 0.06, cx, y, z + 0.02, this.chrome);
     for (let i = 0; i < 16; i++) {
@@ -236,12 +315,19 @@ export class Machine {
     }
   }
 
-  private buildFrontPanel(led: THREE.Texture): { amber: THREE.MeshStandardMaterial; redBar: THREE.MeshStandardMaterial } {
+  private buildFrontPanel(led: THREE.Texture): {
+    amber: THREE.MeshStandardMaterial;
+    redBar: THREE.MeshStandardMaterial;
+  } {
     const z = 1.7;
     // left control panel on the base
     this.box(2.15, 0.74, 0.05, -2.02, 0.48, z, this.matte, 0.03);
     this.frame(2.12, 0.72, 0.03, 0.07, -2.02, 0.48, z + 0.01, this.chrome);
-    const dots: Array<[number, number]> = [[-2.9, 0x2a6cff], [-2.74, 0xff2a1a], [-2.58, 0xff2a1a]];
+    const dots: Array<[number, number]> = [
+      [-2.9, 0x2a6cff],
+      [-2.74, 0xff2a1a],
+      [-2.58, 0xff2a1a],
+    ];
     for (const [bx, col] of dots) {
       this.cyl(0.062, 0.03, bx, 0.7, z + 0.035, this.chrome);
       this.cyl(0.045, 0.05, bx, 0.7, z + 0.04, this.glow(col, 0.5));
@@ -265,14 +351,27 @@ export class Machine {
 
     // three square keys right of the main screen, with a speaker grille above
     const amber = this.glow(0xffb040, 2.6);
-    const white = new THREE.MeshStandardMaterial({ color: 0xd9d4c6, emissive: 0xfff3da, emissiveIntensity: 0.22, roughness: 0.5 });
+    const white = new THREE.MeshStandardMaterial({
+      color: 0xd9d4c6,
+      emissive: 0xfff3da,
+      emissiveIntensity: 0.22,
+      roughness: 0.5,
+    });
     const hz = 1.76;
     this.box(1.12, 0.42, 0.05, 2.38, 0.5, hz, this.matte, 0.02);
     this.box(0.28, 0.28, 0.07, 2.02, 0.5, hz + 0.03, amber, 0.03);
     this.box(0.28, 0.28, 0.07, 2.38, 0.5, hz + 0.03, white, 0.03);
     this.box(0.28, 0.28, 0.07, 2.74, 0.5, hz + 0.03, white, 0.03);
     for (let i = 0; i < 9; i++) this.box(1.0, 0.026, 0.04, 2.38, 0.86 + i * 0.062, hz, this.chrome, 0.01);
-    this.screws([[1.95, 2.6], [2.82, 2.6], [1.95, 1.6], [2.82, 1.6]], hz);
+    this.screws(
+      [
+        [1.95, 2.6],
+        [2.82, 2.6],
+        [1.95, 1.6],
+        [2.82, 1.6],
+      ],
+      hz,
+    );
     this.box(0.9, 0.9, 0.02, 2.385, 2.1, hz - 0.005, this.casingDark, 0.008);
     return { amber, redBar };
   }
@@ -299,7 +398,12 @@ export class Machine {
     const h = new THREE.Vector3(2.55, 4.0, -2.95);
     this.cyl(0.24, 0.3, a.x, a.y + 0.1, a.z, this.casingDark, 'y');
     this.rod(a, e, 0.085, this.chrome);
-    this.rod(a.clone().add(new THREE.Vector3(0.1, 0.4, 0.05)), e.clone().add(new THREE.Vector3(0.1, -0.5, 0.05)), 0.03, this.matte);
+    this.rod(
+      a.clone().add(new THREE.Vector3(0.1, 0.4, 0.05)),
+      e.clone().add(new THREE.Vector3(0.1, -0.5, 0.05)),
+      0.03,
+      this.matte,
+    );
     const elbow = new THREE.Mesh(new THREE.SphereGeometry(0.17, 32, 24), this.casingDark);
     elbow.position.copy(e);
     this.group.add(elbow);
@@ -334,7 +438,9 @@ export class Machine {
     for (const m of this.crts) m.uniforms.uTime.value = time;
     // bellows breathe with the subject
     const spread = 0.045 + 0.075 * bio.breath;
-    this.fins.forEach((f, i) => { f.rotation.z = -(i + 0.4) * spread; });
+    this.fins.forEach((f, i) => {
+      f.rotation.z = -(i + 0.4) * spread;
+    });
     // response gauge
     const level = bio.response * 16;
     this.gauge.forEach((m, i) => {

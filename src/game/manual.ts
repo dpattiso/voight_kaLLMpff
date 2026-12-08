@@ -12,7 +12,7 @@ export const MANUAL: ManualSection[] = [
   {
     title: '1. Calibrate',
     points: [
-      'Open with the subject\'s own file: their name, their work, an ordinary day. These should draw no response at all.',
+      "Open with the subject's own file: their name, their work, an ordinary day. These should draw no response at all.",
       'Listen to the answers anyway. They are on record, and a detail given easily now is one you can ask for again later.',
       'Note the resting pulse, pupil size and flush. A frightened human runs high and noisy from the start. That is temperament, not a tell.',
     ],
@@ -47,7 +47,7 @@ export const MANUAL: ManualSection[] = [
     points: [
       'One odd reading means nothing. The same sign across several kinds of question is a finding.',
       'Sedated subjects respond slowly and weakly whatever they are. Nervous ones spike without being asked. Allow for it.',
-      'Traffic passes the window. A speeder\'s shadow dims the room for a moment; a flyer\'s lights flood it. When a flyer passes the window its lights tighten the pupil. That is a reflex, not a feeling: everyone has it. With aids on, those moments are shaded on the strip charts.',
+      "Traffic passes the window. A speeder's shadow dims the room for a moment; a flyer's lights flood it. When a flyer passes the window its lights tighten the pupil. That is a reflex, not a feeling: everyone has it. With aids on, those moments are shaded on the strip charts.",
       'A subject who smokes will blink, squint and water as the smoke drifts past, and a drag buys them a second before answering. Note who reaches for it, and when.',
     ],
   },

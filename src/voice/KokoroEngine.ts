@@ -23,7 +23,7 @@ export class KokoroEngine implements VoiceEngine {
       for (;;) {
         const res = await fetch('/api/voice');
         if (!res.ok) throw new Error(`voice status ${res.status}`);
-        const status = await res.json() as { state: string; error: string };
+        const status = (await res.json()) as { state: string; error: string };
         if (status.state === 'ready') break;
         if (status.state === 'failed') throw new Error(status.error || 'the voice model failed to load');
         onWait((performance.now() - started) / 1000);
@@ -32,7 +32,9 @@ export class KokoroEngine implements VoiceEngine {
       await this.fetchSpeech('The quick test of a waiting voice.', 'af_heart', 1);
     })();
     // a failed load may be retried
-    this.loading.catch(() => { this.loading = undefined; });
+    this.loading.catch(() => {
+      this.loading = undefined;
+    });
     return this.loading;
   }
 
@@ -59,8 +61,10 @@ export class KokoroEngine implements VoiceEngine {
   prepare(text: string, spec: VoiceSpec): Clip {
     const spoken = text.trim();
     // the request goes out now, so the audio is usually back by the time it is played
-    const audio = spoken ? this.fetchSpeech(spoken, spec.kokoro, spec.rate) : Promise.reject(new Error('nothing to say'));
-    audio.catch(() => {});   // handled in play()
+    const audio = spoken
+      ? this.fetchSpeech(spoken, spec.kokoro, spec.rate)
+      : Promise.reject(new Error('nothing to say'));
+    audio.catch(() => {}); // handled in play()
 
     return {
       play: async (onProgress, signal) => {
@@ -98,7 +102,14 @@ export class KokoroEngine implements VoiceEngine {
             onProgress?.(1);
             resolve();
           };
-          const abort = () => { try { source.stop(); } catch { /* not started */ } finish(); };
+          const abort = () => {
+            try {
+              source.stop();
+            } catch {
+              /* not started */
+            }
+            finish();
+          };
           const startedAt = ctx.currentTime;
           const timer = setInterval(() => onProgress?.(Math.min(1, (ctx.currentTime - startedAt) / duration)), 40);
           source.onended = finish;
@@ -111,7 +122,13 @@ export class KokoroEngine implements VoiceEngine {
   }
 
   stop(): void {
-    for (const s of this.playing) { try { s.stop(); } catch { /* already stopped */ } }
+    for (const s of this.playing) {
+      try {
+        s.stop();
+      } catch {
+        /* already stopped */
+      }
+    }
     this.playing.clear();
   }
 }

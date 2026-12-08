@@ -23,7 +23,11 @@ export interface HudActions {
 
 type Child = Node | string;
 
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> = {}, ...children: Child[]): HTMLElementTagNameMap[K] {
+function el<K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  props: Partial<HTMLElementTagNameMap[K]> = {},
+  ...children: Child[]
+): HTMLElementTagNameMap[K] {
   const node = Object.assign(document.createElement(tag), props);
   node.append(...children);
   return node;
@@ -36,7 +40,6 @@ const OUTCOME_TITLE: Record<Outcome, string> = {
   'replicant-escaped': 'A replicant walked out.',
 };
 
-
 const signed = (n: number) => (n > 0 ? `+${n}` : String(n));
 
 /** The examiner's interface: dossier, question cards, transcript, verdict, and the modal screens. */
@@ -48,18 +51,31 @@ export class Hud {
   private readonly careerLine = el('span', { className: 'count' });
   private readonly cards = el('div', { id: 'cards', className: 'panel' });
   private readonly transcript = el('div', { id: 'transcript' });
-  private readonly input = el('input', { type: 'text', maxLength: MAX_QUESTION_LENGTH, placeholder: 'Ask anything…', ariaLabel: 'Your question' });
+  private readonly input = el('input', {
+    type: 'text',
+    maxLength: MAX_QUESTION_LENGTH,
+    placeholder: 'Ask anything…',
+    ariaLabel: 'Your question',
+  });
   private readonly askButton = el('button', { type: 'submit' }, 'Ask');
   private readonly humanButton = el('button', { type: 'button', className: 'verdict human' }, 'Human');
   private readonly replicantButton = el('button', { type: 'button', className: 'verdict replicant' }, 'Replicant');
-  private readonly micButton = el('button', { type: 'button', className: 'mic', ariaLabel: 'Ask by voice', title: 'Ask by voice' }, 'Mic');
-  private readonly voiceSelect = el('select', { ariaLabel: 'Voice' },
+  private readonly micButton = el(
+    'button',
+    { type: 'button', className: 'mic', ariaLabel: 'Ask by voice', title: 'Ask by voice' },
+    'Mic',
+  );
+  private readonly voiceSelect = el(
+    'select',
+    { ariaLabel: 'Voice' },
     el('option', { value: 'neural' }, 'Voice: neural'),
     el('option', { value: 'browser' }, 'Voice: browser'),
     el('option', { value: 'off' }, 'Voice: off'),
   );
   private readonly voiceStatus = el('span', { className: 'count' });
-  private readonly soundSelect = el('select', { ariaLabel: 'Sound' },
+  private readonly soundSelect = el(
+    'select',
+    { ariaLabel: 'Sound' },
     el('option', { value: 'on' }, 'Sound: on'),
     el('option', { value: 'off' }, 'Sound: off'),
   );
@@ -81,9 +97,13 @@ export class Hud {
     manual.addEventListener('click', () => this.showManual());
     this.nextButton.addEventListener('click', () => this.actions.newSubject(this.difficulty));
 
-    const dossier = el('section', { id: 'dossier', className: 'panel' },
+    const dossier = el(
+      'section',
+      { id: 'dossier', className: 'panel' },
       el('div', { className: 'label' }, 'Subject'),
-      this.name, this.meta, this.blurb,
+      this.name,
+      this.meta,
+      this.blurb,
       el('div', { className: 'label' }, 'Verdict'),
       el('div', { className: 'row verdicts' }, this.humanButton, this.replicantButton),
       el('div', { className: 'row spaced' }, this.count, manual),
@@ -168,8 +188,16 @@ export class Hud {
         nodes.push(el('div', { className: 'label' }, heading));
       }
       const used = round.asked.has(q.id);
-      const card = el('button', { type: 'button', className: used ? 'card used' : 'card', disabled: used || locked },
-        el('span', { className: 'tag' }, q.category === 'calibration' ? (q.id.startsWith('life-') ? 'their file' : 'record') : q.category), el('span', {}, q.text));
+      const card = el(
+        'button',
+        { type: 'button', className: used ? 'card used' : 'card', disabled: used || locked },
+        el(
+          'span',
+          { className: 'tag' },
+          q.category === 'calibration' ? (q.id.startsWith('life-') ? 'their file' : 'record') : q.category,
+        ),
+        el('span', {}, q.text),
+      );
       card.addEventListener('click', () => this.actions.askPreset(q.id));
       nodes.push(card);
     }
@@ -225,7 +253,9 @@ export class Hud {
     this.micButton.classList.add('live');
     this.micButton.textContent = 'Stop';
     this.dictation.start({
-      onText: (text) => { this.input.value = text.slice(0, MAX_QUESTION_LENGTH); },
+      onText: (text) => {
+        this.input.value = text.slice(0, MAX_QUESTION_LENGTH);
+      },
       onEnd: (finalText, error) => {
         this.micButton.classList.remove('live');
         this.micButton.textContent = 'Mic';
@@ -288,8 +318,12 @@ export class Hud {
     const value = el('strong', {}, String(this.difficulty));
     const hint = el('span', { className: 'hint' }, this.difficultyHint());
     const slider = el('input', {
-      type: 'range', min: String(MIN_DIFFICULTY), max: String(MAX_DIFFICULTY), step: '1',
-      value: String(this.difficulty), ariaLabel: 'Difficulty',
+      type: 'range',
+      min: String(MIN_DIFFICULTY),
+      max: String(MAX_DIFFICULTY),
+      step: '1',
+      value: String(this.difficulty),
+      ariaLabel: 'Difficulty',
     });
     slider.addEventListener('input', () => {
       this.difficulty = Number(slider.value);
@@ -323,12 +357,29 @@ export class Hud {
     });
     const manual = el('button', { type: 'button' }, 'Field manual');
     manual.addEventListener('click', () => this.showManual(() => this.showStart(career)));
-    this.openModal(false,
+    this.openModal(
+      false,
       el('div', { className: 'label' }, 'Rep-detect unit'),
-      el('h2', { className: 'title', ariaLabel: 'Voight-KaLLMpff' }, 'Voight-Ka', el('span', { className: 'llm' }, 'LLM'), 'pff'),
-      el('p', {}, 'A subject is waiting. Ask your questions, watch the eye, and decide what is sitting across from you.'),
+      el(
+        'h2',
+        { className: 'title', ariaLabel: 'Voight-KaLLMpff' },
+        'Voight-Ka',
+        el('span', { className: 'llm' }, 'LLM'),
+        'pff',
+      ),
+      el(
+        'p',
+        {},
+        'A subject is waiting. Ask your questions, watch the eye, and decide what is sitting across from you.',
+      ),
       this.difficultyControl(),
-      el('p', { className: 'hint' }, career.cases ? `${rankFor(career.score)} · ${career.score} pts · ${career.correct} of ${career.cases} correct` : 'No cases on file.'),
+      el(
+        'p',
+        { className: 'hint' },
+        career.cases
+          ? `${rankFor(career.score)} · ${career.score} pts · ${career.correct} of ${career.cases} correct`
+          : 'No cases on file.',
+      ),
       el('div', { className: 'row actions' }, manual, begin),
     );
   }
@@ -337,7 +388,8 @@ export class Hud {
     const close = el('button', { type: 'button', className: 'primary' }, 'Close');
     close.dataset.primary = '';
     close.addEventListener('click', () => (onClose ? onClose() : this.closeModal()));
-    this.openModal(!onClose,
+    this.openModal(
+      !onClose,
       el('div', { className: 'label' }, 'Field manual'),
       el('h2', {}, 'Reading the machine'),
       this.manualBody(),
@@ -356,21 +408,45 @@ export class Hud {
     review.addEventListener('click', () => this.closeModal());
 
     const latency = Number.isNaN(readings.meanLatency) ? 'no response' : `${readings.meanLatency.toFixed(2)} s`;
-    const table = el('table', { className: 'readings' },
+    const table = el(
+      'table',
+      { className: 'readings' },
       el('tr', {}, el('th', {}, 'Reading'), el('th', {}, 'Subject'), el('th', {}, 'Typical human')),
-      el('tr', {}, el('td', {}, 'Response latency'), el('td', {}, latency), el('td', {}, `${HUMAN_NORM.latency.toFixed(2)} s`)),
-      el('tr', {}, el('td', {}, 'Flush rise'), el('td', {}, Number.isNaN(readings.meanBlush) ? '–' : `+${readings.meanBlush.toFixed(2)}`), el('td', {}, `+${HUMAN_NORM.flush.toFixed(2)}`)),
-      el('tr', {}, el('td', {}, 'Questions with no response'), el('td', {}, `${Math.round(readings.missRate * 100)}%`), el('td', {}, '0%')),
+      el(
+        'tr',
+        {},
+        el('td', {}, 'Response latency'),
+        el('td', {}, latency),
+        el('td', {}, `${HUMAN_NORM.latency.toFixed(2)} s`),
+      ),
+      el(
+        'tr',
+        {},
+        el('td', {}, 'Flush rise'),
+        el('td', {}, Number.isNaN(readings.meanBlush) ? '–' : `+${readings.meanBlush.toFixed(2)}`),
+        el('td', {}, `+${HUMAN_NORM.flush.toFixed(2)}`),
+      ),
+      el(
+        'tr',
+        {},
+        el('td', {}, 'Questions with no response'),
+        el('td', {}, `${Math.round(readings.missRate * 100)}%`),
+        el('td', {}, '0%'),
+      ),
     );
-    const points = el('ul', { className: 'points' },
+    const points = el(
+      'ul',
+      { className: 'points' },
       ...v.score.breakdown.map((b) => el('li', {}, el('span', {}, b.label), el('strong', {}, signed(b.points)))),
       el('li', { className: 'total' }, el('span', {}, 'Career'), el('strong', {}, `${career.score} pts`)),
     );
-    const truth = v.truth.nature === 'replicant'
-      ? `Sophistication ${Math.round(v.truth.sophistication * 100)}% · ${v.truth.temperament} · difficulty ${v.difficulty}`
-      : `${v.truth.temperament} · difficulty ${v.difficulty}`;
+    const truth =
+      v.truth.nature === 'replicant'
+        ? `Sophistication ${Math.round(v.truth.sophistication * 100)}% · ${v.truth.temperament} · difficulty ${v.difficulty}`
+        : `${v.truth.temperament} · difficulty ${v.difficulty}`;
 
-    this.openModal(false,
+    this.openModal(
+      false,
       el('div', { className: 'label' }, `Case closed · you called ${v.call}`),
       el('h2', { className: v.score.correct ? 'good' : 'bad' }, OUTCOME_TITLE[v.score.outcome]),
       el('p', { className: 'headline' }, v.debrief.headline),
@@ -381,7 +457,11 @@ export class Hud {
         ? el('p', { className: 'hint' }, 'No provoking questions were asked.')
         : table,
       points,
-      el('p', { className: 'hint' }, `${rankFor(career.score)} · ${career.correct} of ${career.cases} correct · best streak ${career.bestStreak}`),
+      el(
+        'p',
+        { className: 'hint' },
+        `${rankFor(career.score)} · ${career.correct} of ${career.cases} correct · best streak ${career.bestStreak}`,
+      ),
       this.difficultyControl(),
       el('div', { className: 'row actions' }, review, next),
     );

@@ -9,7 +9,8 @@ import { heuristicRating } from './rate';
 
 // House rule from the project owner: no harm to children, nothing we would
 // not want quoted in a screenshot.
-const BANNED = /\b(kill\w*|murder\w*|dead|die[sd]?|dying|death|blood\w*|tortur\w*|suicid\w*|rape\w*|abus\w*|bab(y|ies)|infant\w*|toddler\w*|kids?|corpse\w*)\b/i;
+const BANNED =
+  /\b(kill\w*|murder\w*|dead|die[sd]?|dying|death|blood\w*|tortur\w*|suicid\w*|rape\w*|abus\w*|bab(y|ies)|infant\w*|toddler\w*|kids?|corpse\w*)\b/i;
 
 describe('characters', () => {
   it('each have three baseline questions about their own life, within the house rules', () => {
@@ -41,7 +42,9 @@ describe('characters', () => {
   });
 
   it('have eyes of different shapes, and heavier lashes where there is eye shadow', () => {
-    expect(new Set(CHARACTERS.map((c) => `${c.look.tilt}/${c.look.openness}/${c.look.roundness}/${c.look.hooded}`)).size).toBeGreaterThan(12);
+    expect(
+      new Set(CHARACTERS.map((c) => `${c.look.tilt}/${c.look.openness}/${c.look.roundness}/${c.look.hooded}`)).size,
+    ).toBeGreaterThan(12);
     const made = CHARACTERS.filter((c) => c.look.shadow >= 0.5);
     const bare = CHARACTERS.filter((c) => c.look.shadow === 0);
     expect(made.length).toBeGreaterThanOrEqual(3);
@@ -113,14 +116,13 @@ describe('debrief', () => {
 });
 
 describe('question bank', () => {
-
   it('contains no banned content', () => {
     for (const q of QUESTION_BANK) expect(q.text, q.id).not.toMatch(BANNED);
   });
 
   it('never puts a child in a harmful scenario', () => {
     const mentionsChild = QUESTION_BANK.filter((q) => /\bchild(ren)?\b/i.test(q.text));
-    for (const q of mentionsChild) expect(q.category, q.id).toBe('memory');   // only "when you were a child"
+    for (const q of mentionsChild) expect(q.category, q.id).toBe('memory'); // only "when you were a child"
   });
 
   it('keeps calibration questions neutral and the rest provoking', () => {
@@ -130,7 +132,7 @@ describe('question bank', () => {
     }
   });
 
-  it('deals a baseline first, from the subject\'s own file, then a varied hand without repeats', () => {
+  it("deals a baseline first, from the subject's own file, then a varied hand without repeats", () => {
     const personal = ['What time do you open?', 'Who are your regulars?', 'Where do you sleep?'];
     const hand = dealQuestions(seededRng(3), 10, personal);
     expect(hand).toHaveLength(10);

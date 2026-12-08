@@ -35,25 +35,37 @@ export class Telemetry {
       screen: `${window.screen.width}x${window.screen.height}`,
     });
     setInterval(() => this.heartbeat(), HEARTBEAT_MS);
-    window.addEventListener('error', (e) => this.event('error', { message: String(e.message), at: `${e.filename}:${e.lineno}` }));
-    window.addEventListener('unhandledrejection', (e) => this.event('unhandled-rejection', { message: String(e.reason?.message ?? e.reason) }));
+    window.addEventListener('error', (e) =>
+      this.event('error', { message: String(e.message), at: `${e.filename}:${e.lineno}` }),
+    );
+    window.addEventListener('unhandledrejection', (e) =>
+      this.event('unhandled-rejection', { message: String(e.reason?.message ?? e.reason) }),
+    );
     document.addEventListener('visibilitychange', () => this.event('visibility', { state: document.visibilityState }));
-    window.addEventListener('pagehide', () => { this.event('page-closing', {}); this.flush(true); });
+    window.addEventListener('pagehide', () => {
+      this.event('page-closing', {});
+      this.flush(true);
+    });
 
     const nav = navigator as Navigator & { getBattery?: () => Promise<BatteryLike> };
-    nav.getBattery?.().then((battery) => {
-      this.battery = battery;
-      const update = () => {
-        const was = this.onBattery;
-        this.onBattery = !battery.charging;
-        if (was !== this.onBattery) {
-          this.event('power', { onBattery: this.onBattery, level: Math.round(battery.level * 100) });
-          this.onPowerChange();
-        }
-      };
-      battery.addEventListener('chargingchange', update);
-      update();
-    }).catch(() => { /* not available: carry on without it */ });
+    nav
+      .getBattery?.()
+      .then((battery) => {
+        this.battery = battery;
+        const update = () => {
+          const was = this.onBattery;
+          this.onBattery = !battery.charging;
+          if (was !== this.onBattery) {
+            this.event('power', { onBattery: this.onBattery, level: Math.round(battery.level * 100) });
+            this.onPowerChange();
+          }
+        };
+        battery.addEventListener('chargingchange', update);
+        update();
+      })
+      .catch(() => {
+        /* not available: carry on without it */
+      });
   }
 
   /** Call once per animation frame. */
@@ -80,15 +92,16 @@ export class Telemetry {
 
   private heartbeat(): void {
     const gaps = this.gaps.splice(0).sort((a, b) => a - b);
-    const pick = (xs: number[], p: number) => (xs.length ? Math.round(xs[Math.min(xs.length - 1, Math.floor(xs.length * p))]) : 0);
+    const pick = (xs: number[], p: number) =>
+      xs.length ? Math.round(xs[Math.min(xs.length - 1, Math.floor(xs.length * p))]) : 0;
     const at = (p: number) => pick(gaps, p);
     const work = this.work.splice(0).sort((a, b) => a - b);
     const memory = (performance as Performance & { memory?: { usedJSHeapSize: number } }).memory;
     this.event('heartbeat', {
       fps: Math.round(gaps.length / (HEARTBEAT_MS / 1000)),
-      frameMs: [at(0.5), at(0.95), at(1)],          // median, 95th percentile, worst
-      workMs: [pick(work, 0.5), pick(work, 0.95), pick(work, 1)],   // the page's own code per frame
-      late: gaps.filter((g) => g > 25).length,      // frames that took more than a 60 Hz refresh and a half
+      frameMs: [at(0.5), at(0.95), at(1)], // median, 95th percentile, worst
+      workMs: [pick(work, 0.5), pick(work, 0.95), pick(work, 1)], // the page's own code per frame
+      late: gaps.filter((g) => g > 25).length, // frames that took more than a 60 Hz refresh and a half
       heapMb: memory ? Math.round(memory.usedJSHeapSize / 1048576) : -1,
       visible: document.visibilityState === 'visible',
       battery: this.battery ? Math.round(this.battery.level * 100) : -1,
@@ -106,7 +119,10 @@ export class Telemetry {
       navigator.sendBeacon('/api/log', new Blob([body], { type: 'application/json' }));
       return;
     }
-    fetch('/api/log', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, keepalive: true })
-      .catch(() => { /* the server is gone: nothing to be done from here */ });
+    fetch('/api/log', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, keepalive: true }).catch(
+      () => {
+        /* the server is gone: nothing to be done from here */
+      },
+    );
   }
 }

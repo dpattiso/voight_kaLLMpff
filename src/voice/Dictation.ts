@@ -45,7 +45,7 @@ export class Dictation {
   start(handlers: DictationHandlers): void {
     const Ctor = ctor();
     if (!Ctor || this.rec) return;
-    const rec = this.rec = new Ctor();
+    const rec = (this.rec = new Ctor());
     // The browser does not always say when listening has failed: a microphone
     // that is missing, muted or waiting on a permission prompt can leave it
     // silent for good. So this ends the session itself, once, however it ends.
@@ -61,7 +61,10 @@ export class Dictation {
     this.finishNow = () => finish('', 'cancelled');
     const armGiveUp = () => {
       clearTimeout(this.giveUp);
-      this.giveUp = setTimeout(() => { rec.abort(); finish(finalText.trim(), finalText ? undefined : 'no-speech'); }, 9000);
+      this.giveUp = setTimeout(() => {
+        rec.abort();
+        finish(finalText.trim(), finalText ? undefined : 'no-speech');
+      }, 9000);
     };
     rec.lang = 'en-US';
     rec.interimResults = true;
@@ -76,9 +79,11 @@ export class Dictation {
         else interim += r[0].transcript;
       }
       handlers.onText((finalText + interim).trim());
-      armGiveUp();   // still hearing something: keep going
+      armGiveUp(); // still hearing something: keep going
     };
-    rec.onerror = (e) => { error = e.error; };
+    rec.onerror = (e) => {
+      error = e.error;
+    };
     rec.onend = () => finish(finalText.trim(), error);
     armGiveUp();
     try {
@@ -97,6 +102,10 @@ export class Dictation {
   cancel(): void {
     const rec = this.rec;
     this.finishNow?.();
-    try { rec?.abort(); } catch { /* already gone */ }
+    try {
+      rec?.abort();
+    } catch {
+      /* already gone */
+    }
   }
 }

@@ -77,7 +77,12 @@ export const PREPARED_LINES: string[] = [
 const prepared = new Set(PREPARED_LINES);
 
 const cacheFile = (text: string, voice: string, speed: number) =>
-  path.join(CACHE_DIR, `${createHash('sha1').update(`${dtype()}|${voice}|${speed.toFixed(2)}|${text}`).digest('hex')}.wav`);
+  path.join(
+    CACHE_DIR,
+    `${createHash('sha1')
+      .update(`${dtype()}|${voice}|${speed.toFixed(2)}|${text}`)
+      .digest('hex')}.wav`,
+  );
 
 /** A saved line is worth keeping only if it will be asked for again: prepared questions in the examiner's voice. */
 const isKept = (text: string, voice: string) => prepared.has(text) && voice === EXAMINER_VOICE.kokoro;
@@ -97,7 +102,7 @@ export function loadVoice(): void {
   const threads = voiceThreads();
   const startedAt = performance.now();
   log('server', 'voice-loading', { dtype: dtype(), threads });
-  const w = worker = new Worker(path.resolve('server/tts-worker.mjs'), { workerData: { dtype: dtype(), threads } });
+  const w = (worker = new Worker(path.resolve('server/tts-worker.mjs'), { workerData: { dtype: dtype(), threads } }));
   const fail = (message: string) => {
     failure = message;
     state = 'failed';
@@ -107,42 +112,59 @@ export function loadVoice(): void {
     for (const job of [running, ...waiting.splice(0)]) job?.reject(new Error(message));
     running = undefined;
   };
-  w.on('message', (msg: { type: string; id?: number; voices?: string[]; message?: string; wav?: ArrayBuffer; seconds?: number; synthMs?: number }) => {
-    if (msg.type === 'ready') {
-      voices = new Set(msg.voices);
-      state = 'ready';
-      log('server', 'voice-ready', { seconds: Number(((performance.now() - startedAt) / 1000).toFixed(1)) });
-      pump();
-    } else if (msg.type === 'failed') {
-      fail(msg.message ?? 'the voice model failed to load');
-    } else if (running && msg.id === running.id) {
-      const job = running;
-      running = undefined;
-      if (msg.type === 'spoken' && msg.wav) {
-        const wav = Buffer.from(msg.wav);
-        const seconds = msg.seconds ?? wavSeconds(wav);
-        const synthMs = msg.synthMs ?? 0;
-        log('server', 'speak', {
-          voice: job.voice, chars: job.text.length, audioS: Number(seconds.toFixed(1)), synthMs: Math.round(synthMs),
-          urgent: job.urgent, waiting: waiting.length,
-        });
-        if (isKept(job.text, job.voice)) {
-          try {
-            mkdirSync(CACHE_DIR, { recursive: true });
-            writeFileSync(cacheFile(job.text, job.voice, job.speed), wav);
-          } catch (err) {
-            console.warn('[vk] could not save speech:', err);
+  w.on(
+    'message',
+    (msg: {
+      type: string;
+      id?: number;
+      voices?: string[];
+      message?: string;
+      wav?: ArrayBuffer;
+      seconds?: number;
+      synthMs?: number;
+    }) => {
+      if (msg.type === 'ready') {
+        voices = new Set(msg.voices);
+        state = 'ready';
+        log('server', 'voice-ready', { seconds: Number(((performance.now() - startedAt) / 1000).toFixed(1)) });
+        pump();
+      } else if (msg.type === 'failed') {
+        fail(msg.message ?? 'the voice model failed to load');
+      } else if (running && msg.id === running.id) {
+        const job = running;
+        running = undefined;
+        if (msg.type === 'spoken' && msg.wav) {
+          const wav = Buffer.from(msg.wav);
+          const seconds = msg.seconds ?? wavSeconds(wav);
+          const synthMs = msg.synthMs ?? 0;
+          log('server', 'speak', {
+            voice: job.voice,
+            chars: job.text.length,
+            audioS: Number(seconds.toFixed(1)),
+            synthMs: Math.round(synthMs),
+            urgent: job.urgent,
+            waiting: waiting.length,
+          });
+          if (isKept(job.text, job.voice)) {
+            try {
+              mkdirSync(CACHE_DIR, { recursive: true });
+              writeFileSync(cacheFile(job.text, job.voice, job.speed), wav);
+            } catch (err) {
+              console.warn('[vk] could not save speech:', err);
+            }
           }
+          job.resolve({ wav, seconds, synthMs, cached: false });
+        } else {
+          job.reject(new Error(msg.message ?? 'speech failed'));
         }
-        job.resolve({ wav, seconds, synthMs, cached: false });
-      } else {
-        job.reject(new Error(msg.message ?? 'speech failed'));
+        pump();
       }
-      pump();
-    }
-  });
+    },
+  );
   w.on('error', (err: Error) => fail(err.message));
-  w.on('exit', (code) => { if (state !== 'failed' && code !== 0) fail(`the voice thread stopped (code ${code})`); });
+  w.on('exit', (code) => {
+    if (state !== 'failed' && code !== 0) fail(`the voice thread stopped (code ${code})`);
+  });
 }
 
 function pump(): void {
@@ -200,6 +222,9 @@ export function precomputePrepared(): void {
       precompute.done++;
     }
     precompute.running = false;
-    log('server', 'precompute-done', { made: precompute.made, seconds: Math.round((performance.now() - startedAt) / 1000) });
+    log('server', 'precompute-done', {
+      made: precompute.made,
+      seconds: Math.round((performance.now() - startedAt) / 1000),
+    });
   })();
 }

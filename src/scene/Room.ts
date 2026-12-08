@@ -86,7 +86,8 @@ export function buildRoom(scene: THREE.Scene, renderer: THREE.WebGLRenderer): Ro
   const win = new THREE.Mesh(
     new THREE.PlaneGeometry(6.5, 6.5),
     new THREE.ShaderMaterial({
-      vertexShader: basicVertex, fragmentShader: windowFragment,
+      vertexShader: basicVertex,
+      fragmentShader: windowFragment,
       uniforms: { uSweep: { value: 0 }, uSweepX: { value: 0 }, uOcclude: { value: 0 }, uOccludeX: { value: 0 } },
     }),
   );
@@ -96,8 +97,13 @@ export function buildRoom(scene: THREE.Scene, renderer: THREE.WebGLRenderer): Ro
   const flare = new THREE.Mesh(
     new THREE.PlaneGeometry(26, 2.4),
     new THREE.ShaderMaterial({
-      vertexShader: basicVertex, fragmentShader: flareFragment, uniforms: { uLevel: { value: 0.3 } },
-      transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false,
+      vertexShader: basicVertex,
+      fragmentShader: flareFragment,
+      uniforms: { uLevel: { value: 0.3 } },
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      depthTest: false,
     }),
   );
   flare.position.set(6.4, 4.4, -3.0);
@@ -122,7 +128,7 @@ export function buildRoom(scene: THREE.Scene, renderer: THREE.WebGLRenderer): Ro
   const hemi = new THREE.HemisphereLight(0x29444b, 0x050505, 0.55);
   scene.add(hemi);
 
-  const fill = new THREE.DirectionalLight(0x7fb6c4, 0.5);     // cool front fill so the fascia reads
+  const fill = new THREE.DirectionalLight(0x7fb6c4, 0.5); // cool front fill so the fascia reads
   fill.position.set(-5, 5, 9);
   scene.add(fill);
 
@@ -132,18 +138,21 @@ export function buildRoom(scene: THREE.Scene, renderer: THREE.WebGLRenderer): Ro
     const mesh = new THREE.Mesh(
       new THREE.PlaneGeometry(w, d),
       new THREE.ShaderMaterial({
-        vertexShader: basicVertex, fragmentShader: glowFragment,
+        vertexShader: basicVertex,
+        fragmentShader: glowFragment,
         uniforms: { uColor: { value: new THREE.Color(color).multiplyScalar(level) } },
-        transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
+        transparent: true,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
       }),
     );
     mesh.rotation.x = -Math.PI / 2;
     mesh.position.set(x, 0.012, z);
     scene.add(mesh);
   };
-  glow(0xc8e89a, 0.26, 6.5, 4.6, 0.45, 3.2);   // main CRT
-  glow(0x8fe6ee, 0.18, 4.6, 3.6, -2.0, 2.9);   // small monitors
-  glow(0xffa838, 0.12, 1.8, 1.6, 2.05, 2.5);   // amber key
+  glow(0xc8e89a, 0.26, 6.5, 4.6, 0.45, 3.2); // main CRT
+  glow(0x8fe6ee, 0.18, 4.6, 3.6, -2.0, 2.9); // small monitors
+  glow(0xffa838, 0.12, 1.8, 1.6, 2.05, 2.5); // amber key
 
   return (light) => {
     // A passing flyer rides on the window light rather than adding a light of its

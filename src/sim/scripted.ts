@@ -36,7 +36,10 @@ export class ScriptRunner {
   private timer = 0;
   private active = false;
 
-  constructor(private readonly script: ScriptStep[], private readonly onStep: (step: ScriptStep, index: number) => void) {}
+  constructor(
+    private readonly script: ScriptStep[],
+    private readonly onStep: (step: ScriptStep, index: number) => void,
+  ) {}
 
   get running(): boolean {
     return this.active;
@@ -76,7 +79,7 @@ export function runHeadless(
   const advance = (seconds: number) => {
     for (let i = 0, n = Math.round(seconds / dt); i < n; i++) sim.update(dt);
   };
-  advance(12);   // let resting levels settle before the first question
+  advance(12); // let resting levels settle before the first question
   for (const step of script) {
     advance(step.wait);
     sim.stimulate(step.intensity);

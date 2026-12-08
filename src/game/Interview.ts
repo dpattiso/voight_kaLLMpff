@@ -49,7 +49,6 @@ export interface RoundState {
   smoker: boolean;
 }
 
-
 /**
  * Runs one interview: picks a subject, relays questions to the model, and
  * times the stimulus so the machine reacts as the question lands.
@@ -64,7 +63,10 @@ export class Interview {
   private lastCharacterId = '';
   private offlineNoticed = false;
 
-  constructor(private readonly hooks: InterviewHooks, private readonly voice: VoiceEngine) {}
+  constructor(
+    private readonly hooks: InterviewHooks,
+    private readonly voice: VoiceEngine,
+  ) {}
 
   get isBusy(): boolean {
     return this.busy;
@@ -129,11 +131,14 @@ export class Interview {
     round.count++;
     this.hooks.onRound(round);
     this.hooks.onQuestion(question);
-    const abort = this.abort = new AbortController();
+    const abort = (this.abort = new AbortController());
 
-    const rating = presetIntensity !== undefined
-      ? Promise.resolve(presetIntensity)
-      : rateQuestion(question).then((r) => r.intensity).catch(() => 0.4);
+    const rating =
+      presetIntensity !== undefined
+        ? Promise.resolve(presetIntensity)
+        : rateQuestion(question)
+            .then((r) => r.intensity)
+            .catch(() => 0.4);
 
     // Start the subject thinking now; hold the words until the question has been read.
     let answer = '';
@@ -171,7 +176,9 @@ export class Interview {
     const clips = spokenByPlayer ? [] : pieces.map((piece) => this.voice.prepare(piece, EXAMINER_VOICE));
     const heard = spokenByPlayer
       ? wait(400, abort.signal)
-      : (async () => { for (const clip of clips) await clip.play(undefined, abort.signal); })();
+      : (async () => {
+          for (const clip of clips) await clip.play(undefined, abort.signal);
+        })();
     const [intensity] = await Promise.all([rating, heard]);
     if (abort.signal.aborted) return;
     this.hooks.stimulate(intensity);
@@ -187,9 +194,14 @@ export class Interview {
     let consumed = 0;
     const feed = () => {
       // until the first words are out, take an opening clause rather than wait for a full sentence
-      const { segments, consumed: used } = takeSegments(answer.slice(consumed), finished, !items.some((i) => i.kind === 'speech'));
+      const { segments, consumed: used } = takeSegments(
+        answer.slice(consumed),
+        finished,
+        !items.some((i) => i.kind === 'speech'),
+      );
       for (const seg of segments) {
-        if (seg.kind === 'speech') items.push({ kind: 'speech', text: seg.text, clip: this.voice.prepare(seg.text, spec) });
+        if (seg.kind === 'speech')
+          items.push({ kind: 'speech', text: seg.text, clip: this.voice.prepare(seg.text, spec) });
         // cues the subject cannot perform are dropped; without a cigarette a drag is just a pause
         else if (seg.cue) items.push({ kind: 'cue', cue: seg.cue === 'drag' && !round.smoker ? 'pause' : seg.cue });
       }
@@ -204,7 +216,10 @@ export class Interview {
         const before = shown;
         if (item.kind === 'speech') {
           const { text, clip } = item;
-          await clip.play((f) => this.hooks.onAnswer(before + text.slice(0, Math.ceil(f * text.length)), false), abort.signal);
+          await clip.play(
+            (f) => this.hooks.onAnswer(before + text.slice(0, Math.ceil(f * text.length)), false),
+            abort.signal,
+          );
           shown += text;
         } else {
           shown += `${shown && !shown.endsWith(' ') ? ' ' : ''}${cueLabel(item.cue)} `;
@@ -243,15 +258,25 @@ export class Interview {
     this.hooks.onRound(round);
     const truth = this.profile;
     const score = scoreVerdict({
-      truth: truth.nature, call, difficulty: round.difficulty, asked: round.count, budget: round.budget,
+      truth: truth.nature,
+      call,
+      difficulty: round.difficulty,
+      asked: round.count,
+      budget: round.budget,
     });
     const debrief = await fetchDebrief(round.character.id, truth.nature).catch((): Debrief => ({
       headline: `${round.character.name} was ${truth.nature === 'human' ? 'human' : 'a replicant'}.`,
       detail: 'The case file could not be retrieved.',
     }));
     this.hooks.onVerdict({
-      call, truth, character: round.character, score, debrief,
-      asked: round.count, budget: round.budget, difficulty: round.difficulty,
+      call,
+      truth,
+      character: round.character,
+      score,
+      debrief,
+      asked: round.count,
+      budget: round.budget,
+      difficulty: round.difficulty,
     });
   }
 

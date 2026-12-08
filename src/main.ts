@@ -1,8 +1,16 @@
 import * as THREE from 'three';
 import GUI from 'lil-gui';
 import {
-  BloomEffect, ChromaticAberrationEffect, EffectComposer, EffectPass, NoiseEffect,
-  RenderPass, ToneMappingEffect, ToneMappingMode, VignetteEffect, BlendFunction,
+  BloomEffect,
+  ChromaticAberrationEffect,
+  EffectComposer,
+  EffectPass,
+  NoiseEffect,
+  RenderPass,
+  ToneMappingEffect,
+  ToneMappingMode,
+  VignetteEffect,
+  BlendFunction,
 } from 'postprocessing';
 import { DEFAULT_LOOK, EyeRenderer, IRIS_PRESETS } from './eye/EyeRenderer';
 import { Readouts } from './crt/Readouts';
@@ -15,8 +23,15 @@ import { SmokeLayer, SmokePuff } from './scene/Smoke';
 import { wait } from './voice/types';
 import type { Cue } from './game/cues';
 import {
-  MAX_DIFFICULTY, MIN_DIFFICULTY, TEMPERAMENTS, aidLevelForDifficulty, buildModel, generateSubject,
-  type Nature, type SubjectProfile, type Temperament,
+  MAX_DIFFICULTY,
+  MIN_DIFFICULTY,
+  TEMPERAMENTS,
+  aidLevelForDifficulty,
+  buildModel,
+  generateSubject,
+  type Nature,
+  type SubjectProfile,
+  type Temperament,
 } from './sim/model';
 import { SCRIPTED_SUBJECTS, STANDARD_SCRIPT, ScriptRunner, summarize } from './sim/scripted';
 import { SubjectSim } from './sim/SubjectSim';
@@ -29,7 +44,12 @@ import { Telemetry } from './telemetry';
 import type { PublicCharacter } from './game/types';
 
 const canvas = document.getElementById('scene') as HTMLCanvasElement;
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false });
+const renderer = new THREE.WebGLRenderer({
+  canvas,
+  antialias: false,
+  powerPreference: 'high-performance',
+  stencil: false,
+});
 // Sharpness is chosen at run time: as high as the GPU can hold at full frame
 // rate, up to a ceiling. The ceiling is there because 'as much as the GPU can
 // take' means running it flat out, and on a laptop that is heat. On battery
@@ -67,10 +87,26 @@ scene.add(machine.group);
 
 // Smoke: one bank behind the machine catching the window light, one thin veil in front.
 const smokeBack = new SmokeLayer({
-  width: 36, height: 17, position: [0, 3.5, -5], lightPos: [0.66, 0.5], density: 0.7, scale: 2.2, shafts: 0.62, offset: 0, resolution: 256,
+  width: 36,
+  height: 17,
+  position: [0, 3.5, -5],
+  lightPos: [0.66, 0.5],
+  density: 0.7,
+  scale: 2.2,
+  shafts: 0.62,
+  offset: 0,
+  resolution: 256,
 });
 const smokeFront = new SmokeLayer({
-  width: 16, height: 8, position: [0.3, 2, 4.5], lightPos: [0.62, 0.56], density: 0.07, scale: 1.3, shafts: 0.0, offset: 77.7, resolution: 224,
+  width: 16,
+  height: 8,
+  position: [0.3, 2, 4.5],
+  lightPos: [0.62, 0.56],
+  density: 0.07,
+  scale: 1.3,
+  shafts: 0.0,
+  offset: 77.7,
+  resolution: 224,
 });
 const smokeLayers = [smokeBack, smokeFront];
 const smokeBase = smokeLayers.map((l) => l.uniforms.uDensity.value as number);
@@ -85,9 +121,17 @@ scene.add(puff.mesh);
 // ---------- post-processing ----------
 const composer = new EffectComposer(renderer, { frameBufferType: THREE.HalfFloatType, multisampling: 0 });
 composer.addPass(new RenderPass(scene, camera));
-const bloom = new BloomEffect({ mipmapBlur: true, intensity: 1.15, luminanceThreshold: 0.7, luminanceSmoothing: 0.3, radius: 0.82 });
+const bloom = new BloomEffect({
+  mipmapBlur: true,
+  intensity: 1.15,
+  luminanceThreshold: 0.7,
+  luminanceSmoothing: 0.3,
+  radius: 0.82,
+});
 const chroma = new ChromaticAberrationEffect({
-  offset: new THREE.Vector2(0.0007, 0.0004), radialModulation: true, modulationOffset: 0.25,
+  offset: new THREE.Vector2(0.0007, 0.0004),
+  radialModulation: true,
+  modulationOffset: 0.25,
 });
 const vignette = new VignetteEffect({ offset: 0.32, darkness: 0.62 });
 const tone = new ToneMappingEffect({ mode: ToneMappingMode.ACES_FILMIC });
@@ -96,7 +140,8 @@ grain.blendMode.opacity.value = 0.09;
 composer.addPass(new EffectPass(camera, bloom, chroma, vignette, tone, grain));
 
 function resize(): void {
-  const w = window.innerWidth, h = window.innerHeight;
+  const w = window.innerWidth,
+    h = window.innerHeight;
   renderer.setPixelRatio(resolution.ratio);
   renderer.setSize(w, h, false);
   composer.setSize(w, h);
@@ -136,7 +181,10 @@ const ui = {
   identity: 'hidden',
   intensity: 0.7,
   newSubject: () => seatSubject(rollProfile()),
-  reveal: () => { ui.identity = describe(sim.model.profile); gui.controllersRecursive().forEach((c) => c.updateDisplay()); },
+  reveal: () => {
+    ui.identity = describe(sim.model.profile);
+    gui.controllersRecursive().forEach((c) => c.updateDisplay());
+  },
   stimulate: () => stimulate(ui.intensity),
   runScript: () => script.start(),
   // derived model, read-only
@@ -191,9 +239,12 @@ fSubject.add(ui, 'difficulty', MIN_DIFFICULTY, MAX_DIFFICULTY, 1);
 fSubject.add(ui, 'nature', ['random', 'human', 'replicant']);
 fSubject.add(ui, 'temperament', ['auto', ...TEMPERAMENTS]);
 fSubject.add(ui, 'newSubject').name('new subject');
-fSubject.add(ui, 'preset', ['none', ...Object.keys(SCRIPTED_SUBJECTS)]).name('scripted subject').onChange((v: string) => {
-  if (v !== 'none') seatSubject({ ...SCRIPTED_SUBJECTS[v] });
-});
+fSubject
+  .add(ui, 'preset', ['none', ...Object.keys(SCRIPTED_SUBJECTS)])
+  .name('scripted subject')
+  .onChange((v: string) => {
+    if (v !== 'none') seatSubject({ ...SCRIPTED_SUBJECTS[v] });
+  });
 fSubject.add(ui, 'identity').disable();
 fSubject.add(ui, 'reveal');
 
@@ -221,17 +272,29 @@ const fAtmo = gui.addFolder('Atmosphere');
 fAtmo.add(ui, 'smoke', 0, 3, 0.01);
 fAtmo.add(ui, 'smokeSpeed', 0, 4, 0.01);
 fAtmo.add(ui, 'shafts', 0, 3, 0.01);
-fAtmo.add(ui, 'bloom', 0, 3, 0.01).onChange((v: number) => { bloom.intensity = v; });
-fAtmo.add(ui, 'exposure', 0.3, 2.5, 0.01).onChange((v: number) => { renderer.toneMappingExposure = v; });
+fAtmo.add(ui, 'bloom', 0, 3, 0.01).onChange((v: number) => {
+  bloom.intensity = v;
+});
+fAtmo.add(ui, 'exposure', 0.3, 2.5, 0.01).onChange((v: number) => {
+  renderer.toneMappingExposure = v;
+});
 fAtmo.add({ flyer: () => lights.trigger() }, 'flyer').name('send a flyer past');
 fAtmo.add({ speeder: () => lights.passSpeeder() }, 'speeder').name('send a speeder past');
 fAtmo.add(lights, 'traffic', 0, 4, 0.1);
 fAtmo.add(resolution, 'enabled').name('autoResolution');
-fAtmo.add(resolution, 'ratio', 0.6, MAX_RATIO, 0.01).name('pixelRatio').listen().onChange((v: number) => resolution.set(v));
+fAtmo
+  .add(resolution, 'ratio', 0.6, MAX_RATIO, 0.01)
+  .name('pixelRatio')
+  .listen()
+  .onChange((v: number) => resolution.set(v));
 fAtmo.close();
 
 window.addEventListener('keydown', (e) => {
-  if (DEBUG && e.code === 'Space' && !(e.target instanceof HTMLElement && e.target.closest('input, button, select, textarea'))) {
+  if (
+    DEBUG &&
+    e.code === 'Space' &&
+    !(e.target instanceof HTMLElement && e.target.closest('input, button, select, textarea'))
+  ) {
     e.preventDefault();
     stimulate(ui.intensity);
   }
@@ -247,30 +310,36 @@ const hud = new Hud({
   askPreset: (id) => void interview.askPreset(id),
   askFree: (text, spoken) => void interview.ask(text, undefined, spoken),
   setVoiceMode: (mode) => voice.setMode(mode, true),
-  activateAudio: () => { voice.activate(); ambience.start(); },
+  activateAudio: () => {
+    voice.activate();
+    ambience.start();
+  },
   setSound: (on) => ambience.setEnabled(on),
   newSubject: (difficulty) => startRound(difficulty),
   verdict: (call) => void interview.callVerdict(call),
 });
-const interview = new Interview({
-  seat: (profile, character, smoker) => seatSubject(profile, character, smoker),
-  perform,
-  onAnswerStart: () => ambience.breath('in'),
-  stimulate,
-  onRound: (round) => hud.setRound(round),
-  onQuestion: (text) => hud.showQuestion(text),
-  onAnswer: (text, done) => hud.showAnswer(text, done),
-  onBusy: (busy) => hud.setBusy(busy),
-  onNotice: (message) => hud.showNotice(message),
-  onVerdict: (verdict) => {
-    career = applyResult(career, verdict.score);
-    saveCareer(career);
-    hud.setCareer(career);
-    ambience.verdictCue(verdict.score.correct);
-    hud.showResult(verdict, summarize(sim.records), career);
-    telemetry.event('verdict', { correct: verdict.score.correct, asked: verdict.asked });
+const interview = new Interview(
+  {
+    seat: (profile, character, smoker) => seatSubject(profile, character, smoker),
+    perform,
+    onAnswerStart: () => ambience.breath('in'),
+    stimulate,
+    onRound: (round) => hud.setRound(round),
+    onQuestion: (text) => hud.showQuestion(text),
+    onAnswer: (text, done) => hud.showAnswer(text, done),
+    onBusy: (busy) => hud.setBusy(busy),
+    onNotice: (message) => hud.showNotice(message),
+    onVerdict: (verdict) => {
+      career = applyResult(career, verdict.score);
+      saveCareer(career);
+      hud.setCareer(career);
+      ambience.verdictCue(verdict.score.correct);
+      hud.showResult(verdict, summarize(sim.records), career);
+      telemetry.event('verdict', { correct: verdict.score.correct, asked: verdict.asked });
+    },
   },
-}, voice);
+  voice,
+);
 voice.onStatus = (status) => hud.setVoice(voice.mode, status, voice.fallback);
 hud.setVoice(voice.mode, '');
 hud.setSound(ambience.enabled);
@@ -279,8 +348,10 @@ lights.onSpeeder = (duration, from) => ambience.speeder(duration, from);
 /** Act out a stage cue from the subject's answer. Resolves when speech may go on. */
 async function perform(cue: Cue, signal: AbortSignal): Promise<void> {
   switch (cue) {
-    case 'pause': return wait(750, signal);
-    case 'swallow': return wait(550, signal);
+    case 'pause':
+      return wait(750, signal);
+    case 'swallow':
+      return wait(550, signal);
     case 'breath':
       ambience.breath('in');
       return wait(800, signal);
@@ -317,7 +388,8 @@ function startRound(difficulty: number): void {
   telemetry.event('round', { difficulty });
 }
 hud.setCareer(career);
-interview.init()
+interview
+  .init()
   .then(() => hud.showStart(career))
   .catch((err: unknown) => hud.showNotice(`Could not load subjects: ${err instanceof Error ? err.message : err}`));
 
@@ -369,7 +441,8 @@ function frame(): void {
   lights.update(dt);
   lightRoom(lights.state);
   // the light is moving during a flyby, so shadows follow it more closely then
-  if (frameIndex % (lights.state.sweep > 0.02 || lights.state.occlude > 0 ? 2 : 4) === 0) renderer.shadowMap.needsUpdate = true;
+  if (frameIndex % (lights.state.sweep > 0.02 || lights.state.occlude > 0 ? 2 : 4) === 0)
+    renderer.shadowMap.needsUpdate = true;
   sim.setLight(lights.state.level);
   script.update(dt);
   sim.update(dt);
@@ -397,7 +470,10 @@ function frame(): void {
   // focus lags when the head moves toward or away from the lens.
   exposure += (lights.state.level - exposure) * (1 - Math.exp(-dt / 0.7));
   focus += (bio.headScale - focus) * (1 - Math.exp(-dt / 0.5));
-  machine.setEyeCamera(1.55 / (0.3 + 0.7 * exposure), 0.0012 + 0.4 * Math.abs(bio.headScale - focus) + 0.0015 * cigarette.smoke);
+  machine.setEyeCamera(
+    1.55 / (0.3 + 0.7 * exposure),
+    0.0012 + 0.4 * Math.abs(bio.headScale - focus) + 0.0015 * cigarette.smoke,
+  );
   eye.render(renderer);
 
   readouts.update(dt, bio, sim.records);
@@ -408,7 +484,8 @@ function frame(): void {
   smokeLayers.forEach((l, i) => {
     l.uniforms.uDensity.value = smokeBase[i] * ui.smoke;
     // a flyer's lights pour through the blinds; a speeder's shadow cuts the shafts off
-    l.uniforms.uShafts.value = shaftBase[i] * ui.shafts * (1 + 1.8 * lights.state.sweep) * (1 - 0.75 * (1 - lights.state.key) / 0.5);
+    l.uniforms.uShafts.value =
+      shaftBase[i] * ui.shafts * (1 + 1.8 * lights.state.sweep) * (1 - (0.75 * (1 - lights.state.key)) / 0.5);
   });
   // Smoke swirls slowly, so each sheet is recomputed on alternate frames and
   // glides in between.
@@ -428,4 +505,27 @@ function frame(): void {
 requestAnimationFrame(frame);
 
 // handles for console tuning during development
-Object.assign(window, { vk: { sim, eye, machine, camera, renderer, composer, smokeLayers, ui, resolution, gui, lights, cigarette, perform, readouts, seatSubject, stimulate, interview, hud, voice, ambience } });
+Object.assign(window, {
+  vk: {
+    sim,
+    eye,
+    machine,
+    camera,
+    renderer,
+    composer,
+    smokeLayers,
+    ui,
+    resolution,
+    gui,
+    lights,
+    cigarette,
+    perform,
+    readouts,
+    seatSubject,
+    stimulate,
+    interview,
+    hud,
+    voice,
+    ambience,
+  },
+});

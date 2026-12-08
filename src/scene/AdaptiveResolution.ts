@@ -1,5 +1,5 @@
 const STORAGE_KEY = 'vk-pixel-ratio';
-const WINDOW = 20;          // frames per measurement
+const WINDOW = 20; // frames per measurement
 const MIN_RATIO = 0.6;
 
 /**
@@ -23,9 +23,9 @@ export class AdaptiveResolution {
   ratio: number;
   private readonly gaps: number[] = [];
   private last: number;
-  private refresh = Infinity;       // ms between display refreshes, as far as we have seen
-  private settle = 3;               // windows to ignore after a change (resizing hitches)
-  private clean = 0;                // consecutive windows with no missed frames
+  private refresh = Infinity; // ms between display refreshes, as far as we have seen
+  private settle = 3; // windows to ignore after a change (resizing hitches)
+  private clean = 0; // consecutive windows with no missed frames
   private ceiling: number;
   private ceilingUntil = 0;
   private holdMs = 60_000;
@@ -48,7 +48,16 @@ export class AdaptiveResolution {
     this.last = now();
     this.ceiling = maxRatio;
     // start a little under what worked last time, or low if this is the first visit
-    const saved = Number((() => { try { return localStorage.getItem(STORAGE_KEY); } catch { return null; } })()) || 0;
+    const saved =
+      Number(
+        (() => {
+          try {
+            return localStorage.getItem(STORAGE_KEY);
+          } catch {
+            return null;
+          }
+        })(),
+      ) || 0;
     this.ratio = Math.min(maxRatio, saved > 0 ? Math.max(MIN_RATIO, saved * 0.85) : MIN_RATIO);
   }
 
@@ -78,7 +87,10 @@ export class AdaptiveResolution {
     if (this.gaps.length < WINDOW) return;
     const gaps = this.gaps.splice(0).sort((a, b) => a - b);
     if (!this.enabled || (typeof document !== 'undefined' && document.hidden)) return;
-    if (this.settle > 0) { this.settle--; return; }
+    if (this.settle > 0) {
+      this.settle--;
+      return;
+    }
 
     // the display's pace: the quickest frames we have managed (ignoring flukes)
     const quick = gaps[Math.floor(gaps.length * 0.2)];
@@ -93,17 +105,18 @@ export class AdaptiveResolution {
       if (now < this.leaveAloneUntil) {
         // already established that resolution is not what is making frames late
       } else if (
-        this.descentFrom > 0 && missed >= this.descentMissed * 0.7
+        this.descentFrom > 0 &&
+        missed >= this.descentMissed * 0.7 &&
         // A few late frames mean the GPU is at most just over its limit, so two steps down
         // (a third fewer pixels) must cure it if resolution is the cause. When most frames
         // are late the GPU may be far out of its depth, and only the floor settles it.
-        && (this.descentMissed > 0.5 ? this.ratio <= MIN_RATIO + 0.01 : this.ratio <= this.descentFrom * 0.82)
+        (this.descentMissed > 0.5 ? this.ratio <= MIN_RATIO + 0.01 : this.ratio <= this.descentFrom * 0.82)
       ) {
         // lower resolution and no better: something else is stalling the frames
         next = this.descentFrom;
         this.descentFrom = 0;
         this.leaveAloneUntil = now + this.stallHoldMs;
-        this.stallHoldMs = Math.min(this.stallHoldMs * 2, 600_000);   // check again later, less and less often
+        this.stallHoldMs = Math.min(this.stallHoldMs * 2, 600_000); // check again later, less and less often
         this.stalls++;
         this.lastMove = 0;
       } else {
@@ -132,7 +145,11 @@ export class AdaptiveResolution {
         this.lastMove = 1;
       } else if (this.clean >= 6) {
         this.lastMove = 0;
-        try { localStorage.setItem(STORAGE_KEY, this.ratio.toFixed(2)); } catch { /* not persisted */ }
+        try {
+          localStorage.setItem(STORAGE_KEY, this.ratio.toFixed(2));
+        } catch {
+          /* not persisted */
+        }
       }
     } else {
       this.clean = 0;

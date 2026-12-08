@@ -25,7 +25,10 @@ function open(): number | undefined {
     mkdirSync(DIR, { recursive: true });
     fd = openSync(path.join(DIR, `vk-${today}.log`), 'a');
     day = today;
-    for (const old of readdirSync(DIR).filter((f) => /^vk-\d{4}-\d\d-\d\d\.log$/.test(f)).sort().slice(0, -KEEP_DAYS)) {
+    for (const old of readdirSync(DIR)
+      .filter((f) => /^vk-\d{4}-\d\d-\d\d\.log$/.test(f))
+      .sort()
+      .slice(0, -KEEP_DAYS)) {
       unlinkSync(path.join(DIR, old));
     }
   } catch (err) {
@@ -55,11 +58,12 @@ let lastAt = performance.now();
 /** Share of all CPU capacity in use since the last call, 0..1, for the whole machine and for this process. */
 function cpuLoad(): { machine: number; process: number } {
   const now = os.cpus().map((c) => ({ ...c.times }));
-  let busy = 0, total = 0;
+  let busy = 0,
+    total = 0;
   now.forEach((t, i) => {
     const p = lastCpu[i] ?? t;
     const idle = t.idle - p.idle;
-    const all = (t.user - p.user) + (t.nice - p.nice) + (t.sys - p.sys) + (t.irq - p.irq) + idle;
+    const all = t.user - p.user + (t.nice - p.nice) + (t.sys - p.sys) + (t.irq - p.irq) + idle;
     busy += all - idle;
     total += all;
   });
@@ -82,21 +86,31 @@ export function startLogging(): void {
   if (started) return;
   started = true;
   log('server', 'start', {
-    node: process.version, pid: process.pid, cpus: os.cpus().length, cpu: os.cpus()[0]?.model.trim(),
-    ramGb: round(os.totalmem() / MB / 1024, 1), platform: `${os.platform()} ${os.release()}`,
+    node: process.version,
+    pid: process.pid,
+    cpus: os.cpus().length,
+    cpu: os.cpus()[0]?.model.trim(),
+    ramGb: round(os.totalmem() / MB / 1024, 1),
+    platform: `${os.platform()} ${os.release()}`,
   });
   const timer = setInterval(() => {
     const mem = process.memoryUsage();
     const cpu = cpuLoad();
     log('server', 'heartbeat', {
-      cpuMachine: round(cpu.machine), cpuServer: round(cpu.process),
-      rssMb: Math.round(mem.rss / MB), heapMb: Math.round(mem.heapUsed / MB), externalMb: Math.round(mem.external / MB),
+      cpuMachine: round(cpu.machine),
+      cpuServer: round(cpu.process),
+      rssMb: Math.round(mem.rss / MB),
+      heapMb: Math.round(mem.heapUsed / MB),
+      externalMb: Math.round(mem.external / MB),
       freeRamGb: round(os.freemem() / MB / 1024, 1),
     });
   }, HEARTBEAT_MS);
   timer.unref();
   process.on('uncaughtException', (err) => {
-    log('server', 'uncaught-exception', { message: err.message, stack: err.stack?.split('\n').slice(0, 6).join(' | ') });
+    log('server', 'uncaught-exception', {
+      message: err.message,
+      stack: err.stack?.split('\n').slice(0, 6).join(' | '),
+    });
     console.error('[vk] uncaught exception:', err);
   });
   process.on('unhandledRejection', (reason) => {
@@ -117,7 +131,8 @@ export function logClientEvents(events: unknown): number {
     for (const [key, value] of Object.entries(data).slice(0, 30)) {
       if (typeof value === 'number' || typeof value === 'boolean') clean[key] = value;
       else if (typeof value === 'string') clean[key] = value.slice(0, 300);
-      else if (Array.isArray(value)) clean[key] = value.slice(0, 8).map((v) => (typeof v === 'number' ? v : String(v).slice(0, 40)));
+      else if (Array.isArray(value))
+        clean[key] = value.slice(0, 8).map((v) => (typeof v === 'number' ? v : String(v).slice(0, 40)));
     }
     log('client', event, clean);
     n++;
