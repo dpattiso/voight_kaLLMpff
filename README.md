@@ -20,6 +20,19 @@ microphone depends on it.
 `node scripts/voice-sample.mjs` writes a few lines in the game's voices to
 `voice-samples/`, to hear them outside the game.
 
+### Prepare the examiner's voice (recommended)
+
+Speech is the heaviest thing the game does. With the server running, once:
+
+```
+npm run voices
+```
+
+This speaks and saves all the prepared questions (about 95, a few minutes,
+best on mains power) into `voice-cache/`. After that the examiner's prepared
+questions play instantly and cost nothing during play. Without it, each is
+saved the first time it is asked.
+
 ### Credentials
 
 The subject is played through the Claude API. Either sign in once with the

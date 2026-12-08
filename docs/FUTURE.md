@@ -53,10 +53,12 @@ Nothing here is scheduled.
 - More expressive voices: the neural voice is natural but even-tempered. It
   does not whisper, hesitate or crack. A hosted expressive voice (for example
   ElevenLabs) is the upgrade, at a cost per line.
-- Start speaking sooner: synthesise the first clause of an answer on its own.
-- Precompute the audio for the prepared questions (and any fixed responses)
-  as WAV files, so the examiner's voice starts instantly and costs no CPU
-  during play. Not needed yet: synthesis keeps up.
+- The subject's answers still have to be spoken live, and under the load of
+  the game the voice model can run slower than real time. Options: a hosted
+  voice, a GPU runtime that supports this model (DirectML does not), or a
+  second machine doing the speaking.
+- Precompute fixed responses too, if any are ever added (the examiner's
+  prepared questions already are: `npm run voices`).
 - A volume control, and separate levels for voice and room sound.
 
 - Voice treatment: a little room reverb on the subject, intercom filtering

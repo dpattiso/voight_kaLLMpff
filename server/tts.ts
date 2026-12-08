@@ -1,20 +1,28 @@
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
-import { AutoTokenizer, StyleTextToSpeech2Model } from '@huggingface/transformers';
-import { KokoroTTS } from 'kokoro-js';
+import path from 'node:path';
+import { Worker } from 'node:worker_threads';
+import { QUESTION_BANK } from '../src/game/questions';
+import { EXAMINER_VOICE } from '../src/voice/types';
+import { CHARACTERS } from './characters';
 import { log } from './log';
 
-// The neural voice runs here, in the game's own server process, not in the
-// browser. Natively the model speaks about four times faster than real time
-// on an ordinary laptop CPU; inside a browser tab the same model was several
-// times slower than real time, which is useless for conversation.
+// The neural voice runs in the game's server, not in the browser, on a worker
+// thread of its own (see tts-worker.mjs).
+//
+// Speech is the most expensive thing the game does, and on a laptop that is
+// also drawing the scene it can run slower than real time. So the lines that
+// never change, the examiner's prepared questions, are kept as audio files
+// once spoken and never synthesised again; `npm run voices` makes them all
+// ahead of time.
 
-const MODEL = 'onnx-community/Kokoro-82M-v1.0-ONNX';
 /**
  * Full precision by default (about 325 MB, downloaded once on first use). The
  * small quantised version, 'q8', is a quarter the download but ran over three
  * times slower when measured.
  */
-const dtype = () => (process.env.VK_VOICE_DTYPE || 'fp32') as 'fp32' | 'fp16' | 'q8' | 'q4' | 'q4f16';
+const dtype = () => process.env.VK_VOICE_DTYPE || 'fp32';
 
 /**
  * CPU threads the voice model may use. Left alone it takes every core, flat
@@ -30,12 +38,56 @@ export const voiceThreads = () => {
 
 export type VoiceState = 'idle' | 'loading' | 'ready' | 'failed';
 
+export interface Speech {
+  wav: Buffer;
+  /** Length of the speech. */
+  seconds: number;
+  /** How long it took to produce. 0 when it came from the saved files. */
+  synthMs: number;
+  cached: boolean;
+}
+
+interface Job {
+  id: number;
+  text: string;
+  voice: string;
+  speed: number;
+  /** Speech someone is waiting to hear goes ahead of speech being made in advance. */
+  urgent: boolean;
+  resolve: (s: Speech) => void;
+  reject: (e: Error) => void;
+}
+
 let state: VoiceState = 'idle';
 let failure = '';
-let tts: KokoroTTS | undefined;
-let queue: Promise<unknown> = Promise.resolve();
+let worker: Worker | undefined;
+let voices = new Set<string>();
+let nextId = 1;
+let running: Job | undefined;
+const waiting: Job[] = [];
 
-export const voiceStatus = () => ({ state, error: failure });
+// ---------- saved audio for the lines that never change ----------
+const CACHE_DIR = path.resolve('voice-cache');
+
+/** Every prepared question the examiner can ask: the bank, and each subject's own. */
+export const PREPARED_LINES: string[] = [
+  ...QUESTION_BANK.map((q) => q.text),
+  ...CHARACTERS.flatMap((c) => c.interview),
+];
+const prepared = new Set(PREPARED_LINES);
+
+const cacheFile = (text: string, voice: string, speed: number) =>
+  path.join(CACHE_DIR, `${createHash('sha1').update(`${dtype()}|${voice}|${speed.toFixed(2)}|${text}`).digest('hex')}.wav`);
+
+/** A saved line is worth keeping only if it will be asked for again: prepared questions in the examiner's voice. */
+const isKept = (text: string, voice: string) => prepared.has(text) && voice === EXAMINER_VOICE.kokoro;
+
+/** Length of a 16-bit mono WAV, from its header. */
+const wavSeconds = (wav: Buffer) => (wav.length - 44) / 2 / wav.readUInt32LE(24);
+
+// ---------- the worker ----------
+export const voiceStatus = () => ({ state, error: failure, precompute: { ...precompute } });
+export const isVoice = (voice: string): boolean => voices.has(voice);
 
 /** Start loading the model if it is not loaded already. Returns at once. */
 export function loadVoice(): void {
@@ -45,72 +97,109 @@ export function loadVoice(): void {
   const threads = voiceThreads();
   const startedAt = performance.now();
   log('server', 'voice-loading', { dtype: dtype(), threads });
-  // built by hand rather than with KokoroTTS.from_pretrained, which offers no way to limit threads
-  Promise.all([
-    StyleTextToSpeech2Model.from_pretrained(MODEL, {
-      dtype: dtype(), device: 'cpu', session_options: { intraOpNumThreads: threads, interOpNumThreads: 1 },
-    }),
-    AutoTokenizer.from_pretrained(MODEL),
-  ])
-    .then(async ([net, tokenizer]) => {
-      const model = new KokoroTTS(net as StyleTextToSpeech2Model, tokenizer);
-      await model.generate('Ready.', { voice: 'af_heart' });   // the first run is slow: get it out of the way
-      tts = model;
+  const w = worker = new Worker(path.resolve('server/tts-worker.mjs'), { workerData: { dtype: dtype(), threads } });
+  const fail = (message: string) => {
+    failure = message;
+    state = 'failed';
+    worker = undefined;
+    log('server', 'voice-failed', { message });
+    console.error('[vk] voice model failed:', message);
+    for (const job of [running, ...waiting.splice(0)]) job?.reject(new Error(message));
+    running = undefined;
+  };
+  w.on('message', (msg: { type: string; id?: number; voices?: string[]; message?: string; wav?: ArrayBuffer; seconds?: number; synthMs?: number }) => {
+    if (msg.type === 'ready') {
+      voices = new Set(msg.voices);
       state = 'ready';
       log('server', 'voice-ready', { seconds: Number(((performance.now() - startedAt) / 1000).toFixed(1)) });
-    })
-    .catch((err: unknown) => {
-      failure = err instanceof Error ? err.message : String(err);
-      state = 'failed';
-      log('server', 'voice-failed', { message: failure });
-      console.error('[vk] voice model failed to load:', err);
-    });
-}
-
-export interface Speech {
-  wav: Buffer;
-  /** Length of the speech. */
-  seconds: number;
-  /** How long it took to produce. */
-  synthMs: number;
-}
-
-/** 16-bit mono WAV. */
-function toWav(samples: Float32Array, rate: number): Buffer {
-  const out = Buffer.alloc(44 + samples.length * 2);
-  out.write('RIFF', 0);
-  out.writeUInt32LE(36 + samples.length * 2, 4);
-  out.write('WAVEfmt ', 8);
-  out.writeUInt32LE(16, 16);
-  out.writeUInt16LE(1, 20);          // PCM
-  out.writeUInt16LE(1, 22);          // mono
-  out.writeUInt32LE(rate, 24);
-  out.writeUInt32LE(rate * 2, 28);
-  out.writeUInt16LE(2, 32);
-  out.writeUInt16LE(16, 34);
-  out.write('data', 36);
-  out.writeUInt32LE(samples.length * 2, 40);
-  for (let i = 0; i < samples.length; i++) {
-    const v = Math.max(-1, Math.min(1, samples[i]));
-    out.writeInt16LE(Math.round(v * 32767), 44 + i * 2);
-  }
-  return out;
-}
-
-export const isVoice = (voice: string): boolean => !!tts && voice in tts.voices;
-
-/** Speak a line. Requests are answered one at a time, in the order they arrive. */
-export function synthesize(text: string, voice: string, speed: number): Promise<Speech> {
-  const job = queue.then(async () => {
-    if (!tts) throw new Error('voice model not loaded');
-    const started = performance.now();
-    const audio = await tts.generate(text, { voice: voice as never, speed });
-    const samples = audio.audio as Float32Array;
-    const seconds = samples.length / audio.sampling_rate;
-    const synthMs = performance.now() - started;
-    log('server', 'speak', { voice, chars: text.length, audioS: Number(seconds.toFixed(1)), synthMs: Math.round(synthMs) });
-    return { wav: toWav(samples, audio.sampling_rate), seconds, synthMs };
+      pump();
+    } else if (msg.type === 'failed') {
+      fail(msg.message ?? 'the voice model failed to load');
+    } else if (running && msg.id === running.id) {
+      const job = running;
+      running = undefined;
+      if (msg.type === 'spoken' && msg.wav) {
+        const wav = Buffer.from(msg.wav);
+        const seconds = msg.seconds ?? wavSeconds(wav);
+        const synthMs = msg.synthMs ?? 0;
+        log('server', 'speak', {
+          voice: job.voice, chars: job.text.length, audioS: Number(seconds.toFixed(1)), synthMs: Math.round(synthMs),
+          urgent: job.urgent, waiting: waiting.length,
+        });
+        if (isKept(job.text, job.voice)) {
+          try {
+            mkdirSync(CACHE_DIR, { recursive: true });
+            writeFileSync(cacheFile(job.text, job.voice, job.speed), wav);
+          } catch (err) {
+            console.warn('[vk] could not save speech:', err);
+          }
+        }
+        job.resolve({ wav, seconds, synthMs, cached: false });
+      } else {
+        job.reject(new Error(msg.message ?? 'speech failed'));
+      }
+      pump();
+    }
   });
-  queue = job.catch(() => {});
-  return job;
+  w.on('error', (err: Error) => fail(err.message));
+  w.on('exit', (code) => { if (state !== 'failed' && code !== 0) fail(`the voice thread stopped (code ${code})`); });
+}
+
+function pump(): void {
+  if (running || state !== 'ready' || !worker) return;
+  const next = waiting.findIndex((j) => j.urgent);
+  const job = waiting.splice(next >= 0 ? next : 0, 1)[0];
+  if (!job) return;
+  running = job;
+  worker.postMessage({ id: job.id, text: job.text, voice: job.voice, speed: job.speed });
+}
+
+/**
+ * Speak a line. A prepared question that has been spoken before comes straight
+ * from its saved file. Otherwise requests are answered one at a time, those
+ * someone is waiting for first.
+ */
+export function synthesize(text: string, voice: string, speed: number, urgent = true): Promise<Speech> {
+  if (isKept(text, voice)) {
+    const file = cacheFile(text, voice, speed);
+    if (existsSync(file)) {
+      const wav = readFileSync(file);
+      log('server', 'speak-saved', { voice, chars: text.length });
+      return Promise.resolve({ wav, seconds: wavSeconds(wav), synthMs: 0, cached: true });
+    }
+  }
+  return new Promise<Speech>((resolve, reject) => {
+    waiting.push({ id: nextId++, text, voice, speed, urgent, resolve, reject });
+    pump();
+  });
+}
+
+// ---------- making the prepared questions ahead of time ----------
+const precompute = { running: false, total: PREPARED_LINES.length, done: 0, made: 0 };
+
+/** Speak and save every prepared question not saved already. Yields to speech someone is waiting for. */
+export function precomputePrepared(): void {
+  if (precompute.running) return;
+  loadVoice();
+  precompute.running = true;
+  precompute.done = 0;
+  precompute.made = 0;
+  const startedAt = performance.now();
+  log('server', 'precompute-start', { lines: PREPARED_LINES.length });
+  (async () => {
+    // wait for the model
+    while (state === 'loading') await new Promise((r) => setTimeout(r, 300));
+    for (const text of PREPARED_LINES) {
+      if (state !== 'ready') break;
+      try {
+        const speech = await synthesize(text, EXAMINER_VOICE.kokoro, EXAMINER_VOICE.rate, false);
+        if (!speech.cached) precompute.made++;
+      } catch (err) {
+        console.warn('[vk] could not prepare a question:', err);
+      }
+      precompute.done++;
+    }
+    precompute.running = false;
+    log('server', 'precompute-done', { made: precompute.made, seconds: Math.round((performance.now() - startedAt) / 1000) });
+  })();
 }

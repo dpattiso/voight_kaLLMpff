@@ -27,6 +27,24 @@ describe('takeSentences', () => {
     }
   });
 
+  it('releases an opening clause when asked to be eager', () => {
+    const text = 'The 6:40 elevated, from Sepulveda Terminal, third car on the left';
+    expect(takeSentences(text, false).chunks).toEqual([]);
+    const r = takeSentences(text, false, true);
+    expect(r.chunks).toEqual(['The 6:40 elevated, from Sepulveda Terminal, ']);
+    expect(r.consumed).toBe(r.chunks[0].length);
+  });
+
+  it('does not split off a clause that is too short, or most of a short sentence', () => {
+    expect(takeSentences('Well, I suppose I would keep it for a while', false, true).chunks).toEqual([]);
+    expect(takeSentences('I would return it to the shop, I think', false, true).chunks).toEqual([]);
+  });
+
+  it('prefers whole sentences to clauses even when eager', () => {
+    expect(takeSentences('I kept a goldfish for eleven years. It waited, every evening', false, true).chunks)
+      .toEqual(['I kept a goldfish for eleven years. ']);
+  });
+
   it('returns nothing for an unfinished first sentence', () => {
     expect(takeSentences('Listen, I have told this story', false)).toEqual({ chunks: [], consumed: 0 });
   });

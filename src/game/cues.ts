@@ -44,14 +44,15 @@ const CUE_SHAPE = /^[a-z][a-z ']{1,30}$/i;
  * Speech before a cue is complete by definition; trailing speech is released
  * a sentence at a time, and an unfinished "[..." waits for its closing bracket.
  * consumed says how much of the text the segments cover.
+ * eager: nothing has been spoken yet, so release an opening clause rather than wait for a whole sentence.
  */
-export function takeSegments(text: string, final: boolean): { segments: Segment[]; consumed: number } {
+export function takeSegments(text: string, final: boolean, eager = false): { segments: Segment[]; consumed: number } {
   const segments: Segment[] = [];
   let pos = 0;
   for (;;) {
     const open = text.indexOf('[', pos);
     if (open === -1) {
-      const { chunks, consumed } = takeSentences(text.slice(pos), final);
+      const { chunks, consumed } = takeSentences(text.slice(pos), final, eager && !segments.some((s) => s.kind === 'speech'));
       for (const c of chunks) segments.push({ kind: 'speech', text: c });
       pos += consumed;
       break;

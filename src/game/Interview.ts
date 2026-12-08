@@ -4,6 +4,7 @@ import { scoreVerdict, type ScoreResult } from './scoring';
 import { dealQuestions, type PresetQuestion } from './questions';
 import type { Debrief, Exchange, PublicCharacter } from './types';
 import { cueLabel, takeSegments, type Cue } from './cues';
+import { takeSentences } from '../voice/sentences';
 import { EXAMINER_VOICE, wait, type Clip, type VoiceEngine } from '../voice/types';
 
 /** What the interview needs from the scene and the screen. */
@@ -163,9 +164,14 @@ export class Interview {
     })();
 
     // The stimulus lands when the question has been heard in full.
+    // A prepared question is sent whole: the server keeps those as audio, so it comes
+    // back at once. One the examiner typed is new, so it is spoken a sentence at a
+    // time and the first sentence can start while the rest is being made.
+    const pieces = presetIntensity !== undefined ? [question] : takeSentences(question, true).chunks;
+    const clips = spokenByPlayer ? [] : pieces.map((piece) => this.voice.prepare(piece, EXAMINER_VOICE));
     const heard = spokenByPlayer
       ? wait(400, abort.signal)
-      : this.voice.prepare(question, EXAMINER_VOICE).play(undefined, abort.signal);
+      : (async () => { for (const clip of clips) await clip.play(undefined, abort.signal); })();
     const [intensity] = await Promise.all([rating, heard]);
     if (abort.signal.aborted) return;
     this.hooks.stimulate(intensity);
@@ -180,7 +186,8 @@ export class Interview {
     const items: Item[] = [];
     let consumed = 0;
     const feed = () => {
-      const { segments, consumed: used } = takeSegments(answer.slice(consumed), finished);
+      // until the first words are out, take an opening clause rather than wait for a full sentence
+      const { segments, consumed: used } = takeSegments(answer.slice(consumed), finished, !items.some((i) => i.kind === 'speech'));
       for (const seg of segments) {
         if (seg.kind === 'speech') items.push({ kind: 'speech', text: seg.text, clip: this.voice.prepare(seg.text, spec) });
         // cues the subject cannot perform are dropped; without a cigarette a drag is just a pause

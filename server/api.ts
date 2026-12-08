@@ -10,7 +10,7 @@ import { CHARACTERS, findCharacter, toPublic, type Character } from './character
 import { log, logClientEvents, startLogging } from './log';
 import { buildSubjectPrompt, RATER_PROMPT } from './prompts';
 import { heuristicRating } from './rate';
-import { isVoice, loadVoice, synthesize, voiceStatus } from './tts';
+import { isVoice, loadVoice, precomputePrepared, synthesize, voiceStatus } from './tts';
 
 // Read at call time: the dev server loads .env after this module is imported.
 const subjectModel = () => process.env.VK_SUBJECT_MODEL || 'claude-opus-5-5';
@@ -218,6 +218,10 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse): Prom
       if (!question) return json(res, 400, { error: `question must be 1-${MAX_QUESTION_LENGTH} characters` });
       return json(res, 200, await rateQuestion(question));
     }
+    if (req.method === 'POST' && path === '/api/voice/precompute') {
+      precomputePrepared();
+      return json(res, 200, voiceStatus());
+    }
     if (path === '/api/voice' && (req.method === 'GET' || req.method === 'POST')) {
       if (req.method === 'POST') loadVoice();
       return json(res, 200, voiceStatus());
@@ -234,6 +238,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse): Prom
       res.setHeader('Content-Type', 'audio/wav');
       res.setHeader('X-Audio-Seconds', speech.seconds.toFixed(3));
       res.setHeader('X-Synth-Ms', speech.synthMs.toFixed(0));
+      res.setHeader('X-Speech-Saved', speech.cached ? '1' : '0');
       res.end(speech.wav);
       return;
     }
