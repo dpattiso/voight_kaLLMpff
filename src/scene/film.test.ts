@@ -192,3 +192,60 @@ describe('the smoke of the cigarette in the ashtray', () => {
     expect(gustAt(25)).toBeLessThan(0.01);
   });
 });
+
+describe('a picture that cannot be blacked out by one bad point', () => {
+  /** What each power in a shader is taken of. */
+  const powersOf = (shader: string): string[] => {
+    const bases: string[] = [];
+    for (let i = shader.indexOf('pow('); i >= 0; i = shader.indexOf('pow(', i + 1)) {
+      let depth = 0,
+        j = i + 4;
+      for (; j < shader.length; j++) {
+        const ch = shader[j];
+        if (ch === '(') depth++;
+        else if (ch === ')' && depth-- === 0) break;
+        else if (ch === ',' && depth === 0) break;
+      }
+      bases.push(shader.slice(i + 4, j).trim());
+    }
+    return bases;
+  };
+
+  it('takes no power of anything that could be below nothing, in whatever is drawn into the room', async () => {
+    // (With the picture's edges smoothed, a point at the very edge of a sheet is handed values from
+    // just outside it: a height of a hair less than nothing, say. A power of that is not a number,
+    // and the bloom spreads one such point over the whole picture. It happened: the thread of smoke.)
+    const room = await import('./Room');
+    const { ribbonFragment } = await import('./Ashtray');
+    const traffic = await import('./Traffic');
+    const { crtFragment } = await import('../crt/crtMaterial');
+    const drawn = {
+      window: room.windowFragment,
+      flare: room.flareFragment,
+      flood: room.floodFragment,
+      ribbon: ribbonFragment,
+      tube: crtFragment,
+      hull: traffic.hullFragment,
+      glare: traffic.glareFragment,
+      advert: traffic.screenFragment,
+    };
+    let checked = 0;
+    for (const [name, shader] of Object.entries(drawn))
+      for (const base of powersOf(shader)) {
+        checked++;
+        expect(base, `${name}: pow(${base}, …)`).toMatch(/^(max|abs|clamp|saturate|length)\(/);
+      }
+    expect(checked).toBeGreaterThan(4); // (the check is finding them)
+    expect(powersOf('x = pow(a - b, 2.0) + pow(max(c, 0.0), 1.5);')).toEqual(['a - b', 'max(c, 0.0)']);
+    // the thread of smoke keeps its height within the sheet
+    expect(ribbonFragment).toContain('float y = clamp(vUv.y, 0.0, 1.0);');
+  });
+
+  it('stops anything that is not a number at the first pass, before the lens and the bloom can spread it', async () => {
+    const { shadedFragment } = await import('./Occlusion');
+    expect(shadedFragment).toContain('if (any(isnan(seen)) || any(isinf(seen))) seen = vec3(0.0);');
+    // and it is the cleaned picture that goes on, not the one that came in
+    expect(shadedFragment).toMatch(/outputColor = vec4\(seen \* /);
+    expect(shadedFragment).not.toMatch(/outputColor = vec4\(inputColor/);
+  });
+});

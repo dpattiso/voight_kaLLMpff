@@ -9,7 +9,7 @@ import { Table } from './Table';
 
 // The blind. Its slats are solid; between them the outside shows through: the
 // glow of the city, and whatever is flying past in front of it (Traffic.ts).
-const windowFragment = /* glsl */ `
+export const windowFragment = /* glsl */ `
 precision highp float;
 varying vec2 vUv;
 uniform float uSweep;
@@ -53,7 +53,8 @@ void main() {
   float up = vUv.y * ${WINDOW_SLATS.toFixed(1)};
   float nearest = floor(up + 0.5);
   vec2 own = uBlind[int(clamp(nearest, 0.0, ${WINDOW_SLATS.toFixed(1)}))];
-  float hang = own.y * (1.0 - pow(abs(fract(c.x * 0.9 + 0.5) - 0.5) * 2.0, 2.0));
+  float span = abs(fract(c.x * 0.9 + 0.5) - 0.5) * 2.0;
+  float hang = own.y * (1.0 - span * span);
   float off = abs(up - nearest + hang);
   float slat = 1.0 - smoothstep(0.5 * own.x - 0.06, 0.5 * own.x + 0.06, off);
   // (and the cords it hangs by)
@@ -68,7 +69,8 @@ void main() {
   // a flyer's lights, or a searchlight, flooding the haze outside
   // Light from outside catches the slats' edges. (The light itself is not drawn here: it is
   // out there, behind or on whatever is flying past, and shows between the slats with the rest.)
-  float beam = exp(-pow((c.x - uSweepX) / 0.45, 2.0));
+  float fromBeam = (c.x - uSweepX) / 0.45;
+  float beam = exp(-fromBeam * fromBeam);
   col += vec3(0.75, 0.86, 1.0) * uSweep * beam * 0.4 * edge;
   // Rain on the glass. Against the glow of the street water shows dark: each
   // drop bends the light away. Only when a searchlight crosses does it blaze.
@@ -84,14 +86,14 @@ varying vec2 vUv;
 void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
 `;
 
-const flareFragment = /* glsl */ `
+export const flareFragment = /* glsl */ `
 precision highp float;
 varying vec2 vUv;
 uniform float uLevel;
 void main() {
   // the horizontal streak an anamorphic lens draws through a bright source
   vec2 c = vUv * 2.0 - 1.0;
-  float streak = exp(-pow(c.y * 5.0, 2.0)) * exp(-abs(c.x) * 2.6);
+  float streak = exp(-25.0 * c.y * c.y) * exp(-abs(c.x) * 2.6);
   float core = exp(-dot(c * vec2(6.0, 14.0), c * vec2(6.0, 14.0)));
   gl_FragColor = vec4(vec3(0.35, 0.55, 1.0) * (streak + 0.6 * core) * uLevel, 1.0);
 }
@@ -100,14 +102,15 @@ void main() {
 // A flyer's lights, flooding the haze a long way out: a band of lit air that crosses the
 // window as the flyer passes. It lies beyond everything that flies close, so a craft in
 // front of the window stands dark against it.
-const floodFragment = /* glsl */ `
+export const floodFragment = /* glsl */ `
 precision highp float;
 varying vec2 vUv;
 uniform float uFlood;
 uniform float uSweepX;
 void main() {
   vec2 c = (vUv * 2.0 - 1.0) * FLOOD_SPAN;                // the window's own coordinates, -1..1 at its edges
-  float beam = exp(-pow((c.x - uSweepX) / 0.45, 2.0));
+  float fromBeam = (c.x - uSweepX) / 0.45;
+  float beam = exp(-fromBeam * fromBeam);
   float within = smoothstep(FLOOD_SPAN, FLOOD_SPAN - 0.3, abs(c.y)) * smoothstep(FLOOD_SPAN, FLOOD_SPAN - 0.3, abs(c.x));
   gl_FragColor = vec4(vec3(0.75, 0.86, 1.0) * uFlood * beam * within * 9.0, 1.0);
 }

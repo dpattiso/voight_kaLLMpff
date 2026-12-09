@@ -59,16 +59,22 @@ void main() {
 }
 `;
 
-const shadedFragment = /* glsl */ `
+export const shadedFragment = /* glsl */ `
 uniform sampler2D tShade;
 uniform float uStrength;
 void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth, out vec4 outputColor) {
   float open = texture2D(tShade, uv).r;
+  // One point of the picture that is not a number at all (a shader somewhere having divided
+  // nothing by nothing) would be spread by the lens and the bloom until it had blacked the
+  // whole picture out. It is stopped here, at the first pass, as a black point and no more.
+  vec3 seen = inputColor.rgb;
+  if (any(isnan(seen)) || any(isinf(seen))) seen = vec3(0.0);
+  seen = max(seen, 0.0);
   // (what gives out light of its own is not shaded by its surroundings)
-  float lit = smoothstep(0.6, 2.2, max(inputColor.r, max(inputColor.g, inputColor.b)));
+  float lit = smoothstep(0.6, 2.2, max(seen.r, max(seen.g, seen.b)));
   float shade = mix(1.0, open, uStrength * (1.0 - lit));
   // shade is not grey: a corner is a shade warmer as well as darker, its light having come off what is round it
-  outputColor = vec4(inputColor.rgb * mix(vec3(shade), vec3(shade * shade, shade * shade * 0.98, shade * shade * 0.96), 0.35), inputColor.a);
+  outputColor = vec4(seen * mix(vec3(shade), vec3(shade * shade, shade * shade * 0.98, shade * shade * 0.96), 0.35), inputColor.a);
 }
 `;
 

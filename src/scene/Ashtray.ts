@@ -16,7 +16,7 @@ void main() {
 // Smoke off a resting cigarette: a thread as thin as a pencil line that
 // climbs straight for a hand's width, begins to waver, and then folds over on
 // itself and thins away.
-const ribbonFragment = /* glsl */ `
+export const ribbonFragment = /* glsl */ `
 precision highp float;
 varying vec2 vUv;
 uniform float uTime;
@@ -29,7 +29,11 @@ float noise(float x) {
   return mix(hash(i), hash(i + 1.0), f);
 }
 void main() {
-  float y = vUv.y;                          // 0 at the cigarette, 1 where it has gone
+  // 0 at the cigarette, 1 where it has gone. (Held to that range: at the sheet's own edges,
+  // with the picture's edges being smoothed, a point can be handed a place just outside the
+  // sheet, and a power of a number below nothing is no number at all. One such point is
+  // enough to black the whole picture out once the bloom has spread it.)
+  float y = clamp(vUv.y, 0.0, 1.0);
   float t = uTime;
   // the higher it has risen, the further the room's air has pushed it about
   float sway = (noise(y * 2.6 - t * 0.22) - 0.5) * 0.75 * y * smoothstep(0.1, 0.6, y)
@@ -38,7 +42,7 @@ void main() {
   // it leaves the cigarette, more the higher it has climbed. Smoke that is being carried does
   // not wander as much, and it is spread thinner.
   sway *= 1.0 - 0.45 * uGust;
-  float x = vUv.x - 0.5 - sway + uGust * 0.3 * pow(y, 1.5);
+  float x = vUv.x - 0.5 - sway + uGust * 0.3 * pow(max(y, 0.0), 1.5);
   float width = mix(0.007, 0.075, y * y) * (1.0 + 1.3 * uGust * y);
   float thread = exp(-x * x / (width * width));
   // where it folds, it separates into two or three strands

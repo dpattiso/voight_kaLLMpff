@@ -79,7 +79,7 @@ void main() {
   gl_Position = projectionMatrix * viewMatrix * world;
 }
 `;
-const hullFragment = /* glsl */ `
+export const hullFragment = /* glsl */ `
 precision highp float;
 uniform vec3 uColor;     // the hull in shadow, already paled by distance
 uniform vec3 uGlow;      // what there is to light it: the glow of the city
@@ -90,7 +90,7 @@ void main() {
   vec3 n = normalize(vNormal);
   float under = max(-n.y, 0.0);                                   // the street, from below
   float over = max(n.y, 0.0);                                     // the overcast, from above
-  float edge = pow(1.0 - abs(dot(n, normalize(vView))), 3.0);     // haze, where the surface turns away
+  float edge = pow(clamp(1.0 - abs(dot(n, normalize(vView))), 0.0, 1.0), 3.0);     // haze, where the surface turns away
   vec3 col = uColor + uGlow * (0.035 * under + 0.01 * over + 0.05 * edge);
   gl_FragColor = vec4(col, uOpacity);
 }
@@ -204,7 +204,7 @@ void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(
 `;
 // A searchlight turned on the window is seen as what it is: a lamp, on the craft, pointed
 // at you. A hard bright core and a wide halo round it, where the lamp is.
-const glareFragment = /* glsl */ `
+export const glareFragment = /* glsl */ `
 precision highp float;
 varying vec2 vUv;
 uniform float uLevel;
@@ -216,7 +216,7 @@ void main() {
 }
 `;
 const glareGeometry = new THREE.PlaneGeometry(1, 1);
-const screenFragment = /* glsl */ `
+export const screenFragment = /* glsl */ `
 precision highp float;
 varying vec2 vUv;
 uniform sampler2D tAds;

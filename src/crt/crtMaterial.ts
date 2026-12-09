@@ -93,7 +93,8 @@ void main() {
   float jit = (hash(vec2(line, floor(uTime * 30.0))) - 0.5) * 0.0012;
   float tear = smoothstep(0.985, 1.0, sin(uv.y * 2.3 + uTime * 0.9)) * 0.004;
   // interference: a band of trouble that rolls slowly up the picture, dragging lines sideways
-  float band = exp(-pow((fract(uv.y + uTime * 0.043) - 0.5) / 0.045, 2.0)) * uStatic;
+  float fromBand = (fract(uv.y + uTime * 0.043) - 0.5) / 0.045;
+  float band = exp(-fromBand * fromBand) * uStatic;
   float drag = (hash(vec2(line, floor(uTime * 60.0)) + 3.1) - 0.5) * 0.012 * band;
   vec2 o = vec2(jit + tear + drag, 0.0);
   float ab = 0.0016 + 0.002 * dot(c, c);
@@ -171,12 +172,12 @@ void main() {
   vec3 n = normalize(vNormal);
   vec3 v = normalize(-vViewPos);
   vec3 bulged = normalize(n + 0.32 * (c.x * normalize(dFdx(vViewPos)) + c.y * normalize(dFdy(vViewPos))));
-  float glance = 0.045 + 0.955 * pow(1.0 - max(dot(bulged, v), 0.0), 5.0);
+  float glance = 0.045 + 0.955 * pow(clamp(1.0 - dot(bulged, v), 0.0, 1.0), 5.0);
 #ifdef ENVMAP_TYPE_CUBE_UV
   vec3 into = (vec4(reflect(-v, bulged), 0.0) * viewMatrix).xyz;
   col += textureCubeUV(envMap, into, 0.07).rgb * uMirror * glance * mask;
 #endif
-  col += vec3(1.0, 0.93, 0.80) * 0.08 * pow(1.0 - max(dot(n, v), 0.0), 3.0);
+  col += vec3(1.0, 0.93, 0.80) * 0.08 * pow(clamp(1.0 - dot(n, v), 0.0, 1.0), 3.0);
 
   gl_FragColor = vec4(max(col, 0.0), 1.0);
 }
