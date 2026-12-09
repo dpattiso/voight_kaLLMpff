@@ -113,6 +113,9 @@ iris strand by strand, and lights the lids and skin as surfaces with pores
 and folds; _classic_ is the original painted eye. What the subject does, and what the instruments read, is
 identical in both.
 
+The subject's answers come over the internet. With no connection the question cards, the box and
+the microphone are shut until it is back; a verdict can still be given on what has been heard.
+
 **Picture** switches between _film_ and _plain_. Film photographs the room instead of only drawing
 it: the window's light comes in through the blind's slats and is traced through the smoke, so it
 falls in stripes and hangs in the air as shafts; a lens holds focus on the main screen and lets

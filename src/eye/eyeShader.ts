@@ -931,13 +931,31 @@ float pastTheFace(vec2 s, vec3 toLight) {
   return 1.0 - 0.5 * smoothstep(0.0, 1.0, blocked);
 }
 
-// How strongly the machine's lamp falls at a point of the face, for being nearer or further from
-// it. The lamp is close, and narrow: its light is strong on the corner of the picture it stands
-// at and has all but run out by the opposite one. That falling away is what makes it a lamp
-// and not daylight.
+// How strongly the machine's lamp falls at a point of the face. Its beam is narrow and it is
+// aimed at the eye: a pool of light on the eye itself, a little stronger on the side the lamp
+// is on, and all but gone by the edges of the picture. That is what makes it a lamp and not
+// daylight.
+const float LAMP_POOL = 1.2;                        // how wide the pool is: where it has fallen to about a third
 float lampReach(vec2 s) {
-  float off = dot(s - vec2(-1.2, -0.9), vec2(0.8, 0.6));
-  return 0.07 + 1.45 * smoothstep(3.3, -0.9, off);
+  vec2 off = s - vec2(-0.1, -0.18);
+  float pool = exp(-dot(off, off) / (LAMP_POOL * LAMP_POOL));
+  return 0.03 + 1.5 * pool * clamp(1.0 + 0.22 * dot(off, normalize(uLampDir.xy)), 0.6, 1.45);
+}
+
+// The lamp is low, and the face round the eye is not flat: the eye bulges under its lids, and
+// what lies beyond the crown of that bulge, as the lamp has it, is in its shadow. For a lamp
+// below and to the nose's side that is the upper lid, above the lashes, and most of all its
+// outer part. How much of the lamp is kept off a point of skin by the face nearer the lamp.
+float lampHorizon(vec2 s) {
+  vec2 toLamp = normalize(uLampDir.xy);
+  float climbs = uLampDir.z / max(length(uLampDir.xy), 1e-3);
+  float here = faceDepth(s);
+  float inWay = 0.0;
+  for (int i = 1; i <= 5; i++) {
+    float d = 0.12 * float(i) * (1.0 + 0.35 * float(i));       // 0.16, 0.41, 0.74, 1.15, 1.65
+    inWay = max(inWay, (faceDepth(s + toLamp * d) - here - climbs * d) / (0.3 * d + 0.03));
+  }
+  return 1.0 - 0.84 * smoothstep(0.0, 1.0, inWay);
 }
 
 // ---------- the eyebrow ----------
@@ -1178,7 +1196,8 @@ vec3 skinLit(vec2 s, vec2 fold, vec4 grain, float redness, float occlusion, floa
   float toLamp = dot(nSoft, uLampDir);
   vec3 under = vec3(0.30, 0.085, 0.04) * exp(-toLamp * toLamp / 0.10);
   under += thin * vec3(0.30, 0.08, 0.04) * clamp(0.8 - toLamp, 0.0, 1.0);
-  lit += mix(base, vec3(0.9, 0.55, 0.45), 0.35) * uLampCol * lampLit * under * (0.6 + 0.8 * g.a);
+  // (it is the lamp's own light that comes out again: where the lamp is kept off, so is this)
+  lit += mix(base, vec3(0.9, 0.55, 0.45), 0.35) * uLampCol * lampLit * under * (0.35 + 0.5 * g.a);
   // sweat lies as a film over the skin, and beads where the pores are
   float damp = uSweat * (1.3 + 2.2 * smoothstep(0.42, 0.2, g.r));
   lit += sheen * gloss * uSkinForm.y * (0.45 + 1.1 * g.r) * (1.0 + 1.2 * tint.a) * (1.0 + damp);
@@ -1250,16 +1269,18 @@ const LID_SHADOWS = /* glsl */ `
   // lid, and under that the shade of the lashes.
   // (first, what the brow and the nose keep off this part of the face)
   shade *= vec2(pastTheFace(s, uKeyDir), pastTheFace(s, uSweepDir));
-  // The lamp: nearer the bottom corner on the nose's side than the top corner on the other.
-  float lampOnSkin = lampReach(s) * pastTheFace(s, uLampDir);
-  lampLit = lampOnSkin;
+  // The lamp: a pool of light on the eye. On the skin the face's own roundness stands in its
+  // way as well (the eye itself is that roundness, and is shaded by how it faces the lamp).
+  float lampBase = lampReach(s) * pastTheFace(s, uLampDir);
+  float lampOnSkin = lampBase * lampHorizon(s);
+  lampLit = lampBase;
   // Shadows under the lamp. It is low and to one side, so whatever stands up off the face
   // throws its shadow up and away across it: a long way, for a thing of any height.
   vec2 lampThrown = uLampDir.xy / max(uLampDir.z, 0.2);       // how far across the picture the way to the lamp goes for each unit it comes forward
   const float LASH_STANDS = 1.7;                              // how far a lash stands off for each unit of its length (as for the window's shadows, above)
   if (onEye) {
     // (the lower lid's edge stands in its way: a soft shade on the eye just above that lid)
-    lampLit *= mix(0.6, 1.0, smoothstep(0.0, 0.16, dLo));
+    lampLit *= mix(0.45, 1.0, smoothstep(0.0, 0.3, dLo));
     // The lower lashes point down and out toward the lens. The lamp is below them: their
     // shadows are thrown up over the lid's wet edge and on to the bottom of the eye. Follow
     // the light back from this point to the lash that would be in its way.

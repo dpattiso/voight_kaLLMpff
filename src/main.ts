@@ -6,6 +6,7 @@ import { HalationEffect, PrintEffect } from './scene/Film';
 import { ShaftsEffect } from './scene/Shafts';
 import { OcclusionEffect } from './scene/Occlusion';
 import { loadGraphics, saveGraphics, type Graphics } from './scene/graphics';
+import { Connection } from './game/connection';
 import {
   BloomEffect,
   ChromaticAberrationEffect,
@@ -492,8 +493,9 @@ const ambience = new Ambience();
 // (the score: optional, and off until asked for)
 const music = new Music();
 const hud = new Hud({
-  askPreset: (id) => void interview.askPreset(id),
-  askFree: (text, spoken) => void interview.ask(text, undefined, spoken),
+  // (with no connection the panel's controls are shut; this is for anything that gets past them)
+  askPreset: (id) => void (connection.online && interview.askPreset(id)),
+  askFree: (text, spoken) => void (connection.online && interview.ask(text, undefined, spoken)),
   setVoiceMode: (mode) => voice.setMode(mode, true),
   activateAudio: () => {
     voice.activate();
@@ -573,6 +575,11 @@ hud.setSound(ambience.enabled);
 hud.setMusic(music.level);
 hud.setEye(eye.quality);
 hud.setTube(loadTubeStyle());
+// Questions go to the subject over the internet: with no connection there are none to put.
+const connection = new Connection((online) => {
+  hud.setOnline(online);
+  telemetry.event('connection', { online });
+});
 hud.setGraphics(graphics);
 hud.setView(view);
 clearArea = () => hud.clearArea;
@@ -730,6 +737,8 @@ async function perform(cue: Cue, signal: AbortSignal): Promise<void> {
 cigarette.onExhale = () => {
   ambience.breath('out');
   puff.emit();
+  // (and their breath, crossing the table, catches the smoke of the one in the ashtray)
+  ashtray.blow();
   // smoke in the eye: a couple of blinks as it drifts past
   setTimeout(() => sim.blinkNow(), 500);
   setTimeout(() => sim.blinkNow(), 1700);

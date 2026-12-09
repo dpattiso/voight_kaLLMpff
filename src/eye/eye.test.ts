@@ -172,9 +172,18 @@ describe('the face round the eye', () => {
   });
 
   it("is lit by the machine's own lamp, from the bottom left of the picture, in the cinematic eye only", () => {
-    expect(MACHINE_LAMP.x).toBeLessThan(-0.4); // the nose's side
-    expect(MACHINE_LAMP.y).toBeLessThan(-0.3); // from below
-    expect(MACHINE_LAMP.z).toBeGreaterThan(0.4); // and in front
+    expect(MACHINE_LAMP.x).toBeLessThan(-0.15); // a little to the nose's side
+    expect(MACHINE_LAMP.y).toBeLessThan(-0.7); // from below
+    expect(MACHINE_LAMP.z).toBeGreaterThan(0.25); // in front, but low: it rakes across the face
+    expect(MACHINE_LAMP.z).toBeLessThan(0.5);
+    // if the eye were a clock's face, the lamp is between six and seven
+    const hour = 6 + (Math.atan2(-MACHINE_LAMP.x, -MACHINE_LAMP.y) * 180) / Math.PI / 30;
+    expect(hour).toBeGreaterThan(6.2);
+    expect(hour).toBeLessThan(7);
+    // its beam is a pool on the eye, and the eye's own roundness shadows the lid above it
+    expect(cinematic).toContain('float lampHorizon(vec2 s)');
+    expect(cinematic).toContain('float lampOnSkin = lampBase * lampHorizon(s);');
+    expect(cinematic).toMatch(/float pool = exp\(-dot\(off, off\) \/ \(LAMP_POOL \* LAMP_POOL\)\);/);
     expect(MACHINE_LAMP.length()).toBeCloseTo(1, 6);
     expect(cinematic).toContain('#define MACHINE_LAMP');
     expect(eyeFragment).not.toContain('#define MACHINE_LAMP');

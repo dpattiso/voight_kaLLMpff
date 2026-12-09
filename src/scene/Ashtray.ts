@@ -21,6 +21,7 @@ precision highp float;
 varying vec2 vUv;
 uniform float uTime;
 uniform float uLight;
+uniform float uGust;     // 0 still air .. 1 a breath from the right, blowing it over to the left
 float hash(float n) { return fract(sin(n) * 43758.5453); }
 float noise(float x) {
   float i = floor(x), f = fract(x);
@@ -33,16 +34,34 @@ void main() {
   // the higher it has risen, the further the room's air has pushed it about
   float sway = (noise(y * 2.6 - t * 0.22) - 0.5) * 0.75 * y * smoothstep(0.1, 0.6, y)
              + (noise(y * 7.5 - t * 0.5 + 3.7) - 0.5) * 0.26 * smoothstep(0.18, 0.5, y);
-  float x = vUv.x - 0.5 - sway;
-  float width = mix(0.007, 0.075, y * y);
+  // A breath across the table from the right carries it over to the left: hardly at all where
+  // it leaves the cigarette, more the higher it has climbed. Smoke that is being carried does
+  // not wander as much, and it is spread thinner.
+  sway *= 1.0 - 0.45 * uGust;
+  float x = vUv.x - 0.5 - sway + uGust * 0.3 * pow(y, 1.5);
+  float width = mix(0.007, 0.075, y * y) * (1.0 + 1.3 * uGust * y);
   float thread = exp(-x * x / (width * width));
   // where it folds, it separates into two or three strands
   float strands = 0.55 + 0.45 * sin(x / width * 2.4 + noise(y * 9.0 - t * 0.7) * 6.0);
   thread *= mix(1.0, strands, smoothstep(0.3, 0.75, y));
-  float alpha = thread * smoothstep(0.0, 0.015, y) * (1.0 - smoothstep(0.55, 1.0, y)) * mix(0.6, 0.28, y);
+  float alpha = thread * smoothstep(0.0, 0.015, y) * (1.0 - smoothstep(0.55, 1.0, y)) * mix(0.6, 0.28, y) * (1.0 - 0.3 * uGust * y);
   gl_FragColor = vec4(vec3(0.86, 0.86, 0.84) * (0.3 + 1.0 * uLight), alpha);
 }
 `;
+
+/**
+ * A breath across the table: how long it takes to get to the ashtray (seconds), how long it
+ * takes to build once it is there, and how quickly it dies away.
+ */
+export const GUST = { arrives: 1.0, builds: 1.8, dies: 3.2 };
+
+/** How hard the thread of smoke is being blown aside, so long after the subject breathed out: 0 not at all .. 1. */
+export function gustAt(since: number): number {
+  if (!(since > GUST.arrives)) return 0;
+  const t = since - GUST.arrives;
+  const up = Math.min(1, t / GUST.builds);
+  return up * up * (3 - 2 * up) * Math.exp(-Math.max(0, t - GUST.builds) / GUST.dies);
+}
 
 const RADIUS = 0.36;
 /** How far the turned curve under the dish stands clear of a flat surface at its edge. */
@@ -186,7 +205,7 @@ export class Ashtray {
       new THREE.ShaderMaterial({
         vertexShader: ribbonVertex,
         fragmentShader: ribbonFragment,
-        uniforms: { uTime: { value: 0 }, uLight: { value: 1 } },
+        uniforms: { uTime: { value: 0 }, uLight: { value: 1 }, uGust: { value: 0 } },
         transparent: true,
         depthWrite: false,
       }),
@@ -197,7 +216,16 @@ export class Ashtray {
   }
 
   /** light: how bright the window light is at this moment (1 is usual). */
+  /** The subject has breathed out across the table: their breath will reach this smoke in a moment. */
+  blow(): void {
+    this.blownAt = this.now;
+  }
+  private now = 0;
+  private blownAt = -Infinity;
+
   update(time: number, light: number): void {
+    this.now = time;
+    this.smoke.material.uniforms.uGust.value = gustAt(time - this.blownAt);
     this.smoke.material.uniforms.uTime.value = time;
     this.smoke.material.uniforms.uLight.value = light;
     // the ember breathes, as a cigarette nobody is drawing on does

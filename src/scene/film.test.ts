@@ -161,3 +161,34 @@ describe('surfaces that have been used', () => {
     expect(crtFragment).not.toContain('a soft streak from the window on the right');
   });
 });
+
+describe('the smoke of the cigarette in the ashtray', () => {
+  it('is blown aside a moment after the subject breathes out, and comes back upright', async () => {
+    const { GUST, gustAt } = await import('./Ashtray');
+    // nothing until the breath has crossed the table
+    expect(gustAt(-5)).toBe(0);
+    expect(gustAt(0)).toBe(0);
+    expect(gustAt(GUST.arrives)).toBe(0);
+    expect(gustAt(-Infinity)).toBe(0);
+    expect(gustAt(Infinity)).toBe(0);
+    // it builds smoothly, is at its height when it has built, and dies away over some seconds
+    let last = 0,
+      most = 0,
+      at = 0;
+    for (let t = 0; t < 30; t += 0.05) {
+      const g = gustAt(t);
+      expect(g).toBeGreaterThanOrEqual(0);
+      expect(g).toBeLessThanOrEqual(1);
+      expect(Math.abs(g - last)).toBeLessThan(0.06); // no jolt
+      if (g > most) {
+        most = g;
+        at = t;
+      }
+      last = g;
+    }
+    expect(most).toBeGreaterThan(0.95);
+    expect(at).toBeCloseTo(GUST.arrives + GUST.builds, 0);
+    expect(gustAt(GUST.arrives + GUST.builds + 3 * GUST.dies)).toBeLessThan(0.06);
+    expect(gustAt(25)).toBeLessThan(0.01);
+  });
+});

@@ -18,6 +18,7 @@ import { MANNERS, type Manner } from '../src/game/manner';
 import { COMPOSURES, type Composure } from '../src/game/patience';
 import { buildSubjectPrompt, composureNote, leavingNote, RATER_PROMPT, stageNote } from './prompts';
 import { heuristicRating } from './rate';
+import { isOnline } from './online';
 import { isVoice, loadVoice, precomputePrepared, synthesize, voiceStatus } from './tts';
 
 // Read at call time: the dev server loads .env after this module is imported.
@@ -285,6 +286,10 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse): Prom
       const body = (await readBody(req, 32 * 1024)) as { events?: unknown };
       // (the reply carries the processor's real speed, so the game can ease off when the machine overheats)
       return json(res, 200, { logged: logClientEvents(body.events), clock: clockSpeed() });
+    }
+    if (req.method === 'GET' && path === '/api/online') {
+      // (whether there is an internet to put questions over: see online.ts)
+      return json(res, 200, { online: await isOnline() });
     }
     if (req.method === 'GET' && path === '/api/characters') {
       return json(res, 200, CHARACTERS.map(toPublic));

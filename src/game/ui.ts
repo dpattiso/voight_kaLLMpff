@@ -160,6 +160,8 @@ export class Hud {
   private readonly root: HTMLElement;
   private answerLine: HTMLElement | undefined;
   private busy = false;
+  /** Whether there is a connection to put questions over. */
+  private online = true;
   private round: RoundState | undefined;
   private difficulty = MIN_DIFFICULTY;
   private armed: Nature | undefined;
@@ -303,24 +305,28 @@ export class Hud {
     const over = this.round?.over ?? true;
     const gone = !!this.round?.walkedOut;
     const spent = gone || (!!this.round && this.round.count >= this.round.budget);
-    this.input.disabled = this.busy || over || spent;
-    this.askButton.disabled = this.busy || over || spent;
-    this.micButton.disabled = this.busy || over || spent;
+    // (with no connection a question would go nowhere: the box, the button and the microphone are shut)
+    const cut = !this.online;
+    this.input.disabled = this.busy || over || spent || cut;
+    this.askButton.disabled = this.busy || over || spent || cut;
+    this.micButton.disabled = this.busy || over || spent || cut;
     this.humanButton.disabled = over;
     this.replicantButton.disabled = over;
     this.nextButton.hidden = !this.round?.over;
     this.input.placeholder =
-      gone && !over
-        ? 'The chair is empty. Give your verdict.'
-        : spent && !over
-          ? 'No questions left. Give your verdict.'
-          : 'Ask anything…';
+      cut && !over && !spent
+        ? 'No connection. Questions are off until it is back.'
+        : gone && !over
+          ? 'The chair is empty. Give your verdict.'
+          : spent && !over
+            ? 'No questions left. Give your verdict.'
+            : 'Ask anything…';
   }
 
   private renderCards(): void {
     const round = this.round;
     if (!round) return;
-    const locked = this.busy || round.over || round.walkedOut || round.count >= round.budget;
+    const locked = this.busy || round.over || round.walkedOut || round.count >= round.budget || !this.online;
     // the cards follow the order of an interview: settle the subject and take a baseline, then press
     const nodes: Node[] = [];
     let section = '';
@@ -403,6 +409,7 @@ export class Hud {
     this.notesBox.hidden = this.notes.length === 0;
     const locked =
       this.busy ||
+      !this.online ||
       (this.round?.over ?? true) ||
       (!!this.round && (this.round.walkedOut || this.round.count >= this.round.budget));
     this.notesBox.replaceChildren(
@@ -461,6 +468,23 @@ export class Hud {
 
   setMusic(level: MusicLevel): void {
     this.musicSelect.value = level;
+  }
+
+  /**
+   * Say whether there is a connection to put questions over. Without one the cards, the box
+   * and the microphone are shut; a verdict can still be given on what has been heard.
+   */
+  setOnline(online: boolean): void {
+    if (online === this.online) return;
+    this.online = online;
+    this.refreshControls();
+    this.renderCards();
+    this.renderNotes();
+    this.showNotice(
+      online
+        ? 'Connection restored. Questions are open again.'
+        : 'No connection. Questions are off until it is back; you can still give your verdict.',
+    );
   }
 
   setGraphics(level: Graphics): void {

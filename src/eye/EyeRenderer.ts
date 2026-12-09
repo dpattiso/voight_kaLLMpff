@@ -73,9 +73,11 @@ export const WINDOW_LIGHT = new THREE.Vector3(-0.447, 0.616, 0.648);
 
 /**
  * The way to the machine's own lamp, in the eye's picture (as WINDOW_LIGHT): it stands beside
- * the lens, low and on the nose's side, and lights the eye from the bottom left of the picture.
+ * the lens, below it and a little to the nose's side: if the eye were a clock's face the lamp
+ * would be between six and seven. It is low enough to rake across the face, so that the eye's
+ * own roundness throws a shadow up the lid above it.
  */
-export const MACHINE_LAMP = new THREE.Vector3(-0.7, -0.5, 0.5).normalize();
+export const MACHINE_LAMP = new THREE.Vector3(-0.31, -0.95, 0.42).normalize();
 
 /**
  * How much the scope takes in at its widest (zoom 1): at most this much up and down (half the
@@ -759,13 +761,13 @@ export class EyeRenderer {
    * one depth only; bright points flare.
    */
   /** How bright the machine's own lamp is on the eye: 0 off, about 1 as built. Only the cinematic eye is lit by it. */
-  lamp = 1.6;
+  lamp = 1.85;
   /**
    * How much of the room's own light (the window's, and the glow of the room) falls on the
    * cinematic eye beside the lamp's: 1 as much as the room has, less to leave the lamp the
    * main light. A searchlight in the window is not held back: that floods everything.
    */
-  fill = 0.28;
+  fill = 0.14;
 
   /** How much of the pan last asked of the scope it could use. */
   readonly scopePan = { x: 0, y: 0 };
