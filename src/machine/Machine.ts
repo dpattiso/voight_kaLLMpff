@@ -417,7 +417,8 @@ export class Machine {
     const base = 1.7 + 0.004,
       housing = 1.75 + 0.004;
     // the maker's plate, on the dark panel above the grille
-    this.legend(['V-K ANALYSER', 'MODEL 4', 'SER 0472-B   24V 3A'], 2.385, 2.1, housing + 0.012, 0.74, 0.44, true);
+    // (its makers' name: two names joined, as such instruments' are, and nobody's that ever made one)
+    this.legend(['LINDQVIST-MORROW', 'MODEL 4', 'SER 0472-B   24V 3A'], 2.385, 2.1, housing + 0.012, 0.74, 0.44, true);
     // the three keys
     this.legend(['CAL'], 2.02, 0.255, housing + 0.03, 0.26, 0.07);
     this.legend(['HOLD'], 2.38, 0.255, housing + 0.03, 0.26, 0.07);
