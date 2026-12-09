@@ -216,6 +216,31 @@ Nothing here is scheduled.
   little as the eye turns to the window's light; a subject who looks at the
   examiner, off to their left, when challenged.
 
+## Picture
+
+The room is photographed in 'film' graphics (see README). Further:
+
+- The light in the air is traced for the window's hard light only. The
+  machine's screens and lamps, the cigarette's ember and a craft's lamps
+  outside light no smoke; craft outside throw no shadow into the room (their
+  dimming of it is still a single number); the table does not mirror the
+  shafts.
+- The lens: an anamorphic one would draw its out-of-focus points as ovals and
+  streak bright ones sideways; its focus could breathe, and be pulled to the
+  ashtray or the window. Motion blur for the room, as the scope has.
+- Corner shading is worked out from the picture's depth, so it knows nothing
+  of what is out of frame or hidden; a baked one for the machine would be
+  steadier.
+- Surfaces: the table's varnish has no scratches, rings or dust of its own;
+  the wall is a flat colour and the window has no frame or sill; the ashtray
+  is not refracting glass; the screens' glass does not mirror the room.
+- What the shiny things reflect is built once: it does not have the machine's
+  own lit screens in it, nor anything that moves.
+- The subject is never seen: a shoulder at the edge of frame, a hand at the
+  ashtray, a shadow thrown across the table by the window's light.
+- A third level between film and plain, chosen by measuring the card instead
+  of reading its name.
+
 ## Monitors
 
 - The tubes' phosphor stripes and scan lines have a pitch of their own and are

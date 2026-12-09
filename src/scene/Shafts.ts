@@ -153,6 +153,8 @@ function makeHazeNoise(size = 128): THREE.DataTexture {
 export class ShaftsEffect extends Effect {
   /** How thick the air is (the share of light scattered for each unit of the room it crosses). */
   haze = 0.016;
+  /** The window's light at its ordinary strength: above this the shafts brighten less than the light does. */
+  ordinary = 4.2;
   /** How strongly the window's light shows in it, beside what it does to a surface. */
   strength = 1.1;
   /** The room's own glow, as the haze scatters it: the colour the far wall is lifted toward. */
@@ -243,7 +245,9 @@ export class ShaftsEffect extends Effect {
     (u.uCamPos.value as THREE.Vector3).setFromMatrixPosition(camera.matrixWorld);
     this.toLight.copy(this.light.position).sub(this.light.target.position).normalize();
     (u.uToLight.value as THREE.Vector3).copy(this.toLight);
-    const k = this.light.intensity * this.strength;
+    // (a searchlight is many times the window's own light on a surface; in the air it reads as
+    // beams, not as a white-out, because the eye and the film both give way to it)
+    const k = this.strength * this.ordinary * Math.pow(this.light.intensity / this.ordinary, 0.3);
     (u.uLight.value as THREE.Vector3).set(this.light.color.r * k, this.light.color.g * k, this.light.color.b * k);
     (u.uAmbient.value as THREE.Vector3).set(this.ambient.r, this.ambient.g, this.ambient.b);
     u.tShadow.value = shadow.texture;

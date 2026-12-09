@@ -113,6 +113,13 @@ iris strand by strand, and lights the lids and skin as surfaces with pores
 and folds; _classic_ is the original painted eye. What the subject does, and what the instruments read, is
 identical in both.
 
+**Picture** switches between _film_ and _plain_. Film photographs the room instead of only drawing
+it: the window's light comes in through the blind's slats and is traced through the smoke, so it
+falls in stripes and hangs in the air as shafts; a lens holds focus on the main screen and lets
+the rest go soft; corners and recesses are shaded; metal and glass reflect this room; the casing
+has wrinkle paint, dust and lettering; and the result is printed as film, with grain. Plain leaves
+that out for a graphics card that cannot keep up, and is what an integrated card starts on.
+
 **Screens** switches the monitors between _CRT_ (the default: a 576-line broadcast picture on
 staggered stripes of red, green and blue phosphor, with the noise under the mask) and _sharp_. The
 stripes belong to the tube, so they beat against the display's own pixels as the view closes in.

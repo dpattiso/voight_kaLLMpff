@@ -2,7 +2,9 @@ import * as THREE from 'three';
 import { makeSurroundings } from './Surroundings';
 import type { LightState } from './LightRig';
 import { EYE, SKY } from './Traffic';
-import { OUTSIDE_LAYER, WINDOW, WINDOW_SLATS } from './windowPattern';
+import { BLIND, CORDS, OUTSIDE_LAYER, SLAT_SOLID, WINDOW, WINDOW_SLATS } from './windowPattern';
+
+export { SLAT_SOLID };
 import { Table } from './Table';
 
 // The blind. Its slats are solid; between them the outside shows through: the
@@ -13,6 +15,7 @@ varying vec2 vUv;
 uniform float uSweep;
 uniform float uSweepX;
 uniform float uTime;
+uniform vec2 uBlind[${WINDOW_SLATS + 1}];   // each slat, from the bottom: how much of its pitch it covers, and how far it sags
 float hash1(float n) { return fract(sin(n * 127.1) * 43758.5453); }
 // Rain on the glass. The pane is divided into narrow columns; down each one a
 // drop runs in fits and starts, leaving a trail that thins out behind it, and
@@ -44,8 +47,20 @@ float rain(vec2 uv, float t) {
   return lit;
 }
 void main() {
-  float slat = smoothstep(0.30, 0.42, abs(fract(vUv.y * ${WINDOW_SLATS.toFixed(1)}) - 0.5));
   vec2 c = vUv * 2.0 - 1.0;
+  // The blind as it hangs (windowPattern.ts): which slat is nearest, how far this point is
+  // from its middle line (which sags between the cords), and whether that is within it.
+  float up = vUv.y * ${WINDOW_SLATS.toFixed(1)};
+  float nearest = floor(up + 0.5);
+  vec2 own = uBlind[int(clamp(nearest, 0.0, ${WINDOW_SLATS.toFixed(1)}))];
+  float hang = own.y * (1.0 - pow(abs(fract(c.x * 0.9 + 0.5) - 0.5) * 2.0, 2.0));
+  float off = abs(up - nearest + hang);
+  float slat = 1.0 - smoothstep(0.5 * own.x - 0.06, 0.5 * own.x + 0.06, off);
+  // (and the cords it hangs by)
+  float cord = max(
+    smoothstep(${(CORDS.width * 1.6).toFixed(4)}, ${(CORDS.width * 0.6).toFixed(4)}, abs(c.x - ${CORDS.at[0].toFixed(2)})),
+    smoothstep(${(CORDS.width * 1.6).toFixed(4)}, ${(CORDS.width * 0.6).toFixed(4)}, abs(c.x - ${CORDS.at[1].toFixed(2)})));
+  slat = max(slat, cord);
   // the glass is clearest in the middle and dirty toward its frame
   float edge = smoothstep(1.0, 0.75, abs(c.x)) * smoothstep(1.0, 0.8, abs(c.y));
   float open = (1.0 - slat) * edge;                      // how much of the outside shows at this point
@@ -99,9 +114,6 @@ void main() {
 `;
 /** How strongly the room shows in the things that mirror it, in ordinary light. */
 const SURROUNDINGS = 1;
-
-/** How much of the blind is slat, and not the gap between one slat and the next. */
-export const SLAT_SOLID = 0.3;
 
 /** How far beyond the glass that lit haze lies, and how much more than the window it spans. */
 export const FLOOD = { beyond: 55, span: 1.7 };
@@ -168,12 +180,18 @@ export function buildRoom(scene: THREE.Scene, renderer: THREE.WebGLRenderer): Ro
   // light comes into the room in stripes.
   const unseen = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
   const pitch = (2 * WINDOW.half) / WINDOW_SLATS;
-  const slatShape = new THREE.BoxGeometry(2 * WINDOW.half, SLAT_SOLID * pitch, 0.03);
-  for (let k = 0; k <= WINDOW_SLATS; k++) {
-    const slat = new THREE.Mesh(slatShape, unseen);
-    slat.position.set(WINDOW.x, WINDOW.y - WINDOW.half + k * pitch, WINDOW.z);
+  BLIND.forEach((hangs, k) => {
+    // (each is as much shut as that slat is, and hangs as low as it does on the whole)
+    const slat = new THREE.Mesh(new THREE.BoxGeometry(2 * WINDOW.half, hangs.solid * pitch, 0.03), unseen);
+    slat.position.set(WINDOW.x, WINDOW.y - WINDOW.half + (k - 0.6 * hangs.sag) * pitch, WINDOW.z);
     slat.castShadow = true;
     scene.add(slat);
+  });
+  for (const at of CORDS.at) {
+    const cord = new THREE.Mesh(new THREE.BoxGeometry(2 * CORDS.width * WINDOW.half, 2 * WINDOW.half, 0.03), unseen);
+    cord.position.set(WINDOW.x + at * WINDOW.half, WINDOW.y, WINDOW.z + 0.02);
+    cord.castShadow = true;
+    scene.add(cord);
   }
 
   // Outside: the glow of the city, a long way behind anything that flies past.
@@ -204,7 +222,12 @@ export function buildRoom(scene: THREE.Scene, renderer: THREE.WebGLRenderer): Ro
     new THREE.ShaderMaterial({
       vertexShader: basicVertex,
       fragmentShader: windowFragment,
-      uniforms: { uSweep: { value: 0 }, uSweepX: { value: 0 }, uTime: { value: 0 } },
+      uniforms: {
+        uSweep: { value: 0 },
+        uSweepX: { value: 0 },
+        uTime: { value: 0 },
+        uBlind: { value: BLIND.map((slat) => new THREE.Vector2(slat.solid, slat.sag)) },
+      },
       transparent: true,
       premultipliedAlpha: true,
       depthWrite: false,
@@ -258,7 +281,7 @@ export function buildRoom(scene: THREE.Scene, renderer: THREE.WebGLRenderer): Ro
     // A passing flyer rides on the window light rather than adding a light of its
     // own: brighter, cooler, and coming from wherever the flyer is.
     const near = Math.min(1, light.sweep * 1.5);
-    key.intensity = 4.2 * (light.key + 2.2 * light.sweep);
+    key.intensity = 4.2 * (light.key + 1.3 * light.sweep);
     key.color.copy(WARM).lerp(COOL, near);
     // a searchlight is somewhere off to one side out there, and its light comes in from that side
     toLight.set(KEY.across + KEY.swing * light.sweepX * near, KEY.down, -1).normalize();

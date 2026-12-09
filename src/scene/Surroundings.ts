@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { KEY, SLAT_SOLID } from './Room';
-import { WINDOW, WINDOW_SLATS } from './windowPattern';
+import { KEY } from './Room';
+import { SLAT_SOLID, WINDOW, WINDOW_SLATS } from './windowPattern';
 
 // What the room's shiny things have to reflect.
 //

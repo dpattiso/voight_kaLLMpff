@@ -72,6 +72,9 @@ const LIGHTING = /* glsl */ `
     // (what the varnish mirrors is the room as drawn, below: not the rough picture of it that
     // the other shiny things in the room make do with, which would be the same thing twice)
     reflectedLight.indirectSpecular = vec3(0.0);
+    // (and the window's light, glancing off the varnish toward the lens, is the glare of a source
+    // the mirror already shows as the window: left whole it burns a hole in the picture)
+    reflectedLight.directSpecular *= 0.3;
     // the lamps' light on the wood itself
     reflectedLight.directDiffuse += lampLight(vTablePos) * material.diffuseColor;
     // Close in under the machine's edge the table sees little but the machine: the room's
@@ -87,7 +90,9 @@ const LIGHTING = /* glsl */ `
     // on a line of light.)
     vec4 seen = uMirrorMatrix * vec4(vTablePos, 1.0);
     float blur = mix(0.4, 0.8 + material.roughness * 8.0, smoothstep(0.0, 1.6, away));
-    vec3 mirrored = textureLod(tMirror, seen.xy / seen.w, blur).rgb;
+    // (a searchlight flooding the window is many times brighter than anything else in the room:
+    // its picture in the varnish is held down, as varnish that is not a true mirror holds it)
+    vec3 mirrored = min(textureLod(tMirror, seen.xy / seen.w, blur).rgb, vec3(4.0));
     float smoothness = 1.0 - material.roughness;
     float glance = 0.045 + 0.955 * pow(1.0 - saturate(dot(geometryNormal, geometryViewDir)), 5.0);
     reflectedLight.indirectSpecular += mirrored * glance * smoothness * smoothness * 1.2;
