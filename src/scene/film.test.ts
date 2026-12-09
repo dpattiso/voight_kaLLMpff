@@ -83,3 +83,29 @@ describe('how much is asked of the graphics card', () => {
     expect(loadGraphics('NVIDIA RTX', undefined)).toBe('film');
   });
 });
+
+describe('the surface of the machine', () => {
+  it('is only worked on while the material is marked as weathered', async () => {
+    const { weather, weathered } = await import('../machine/finish');
+    const material = new THREE.MeshStandardMaterial();
+    weather(material, { grain: 0.5, dust: 0.5 });
+    expect(material.defines?.WEATHERED).toBeUndefined();
+    weathered(material, true);
+    expect(material.defines).toHaveProperty('WEATHERED');
+    const version = material.version;
+    weathered(material, true); // (asking twice does not build it twice)
+    expect(material.version).toBe(version);
+    weathered(material, false);
+    expect(material.defines).not.toHaveProperty('WEATHERED');
+    // the paint's pebbling and the dust are laid on by where a point is in the room
+    const shader = {
+      uniforms: {},
+      vertexShader: '#include <common>\n#include <project_vertex>',
+      fragmentShader: '#include <common>\n#include <normal_fragment_maps>',
+    };
+    material.onBeforeCompile(shader as never, undefined as never);
+    expect(shader.fragmentShader).toContain('#ifdef WEATHERED');
+    expect(shader.fragmentShader).toContain('smoothstep(0.3, 0.92, facing.y)'); // dust lies on what faces up
+    expect(shader.vertexShader).toContain('vFinishAt = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+  });
+});

@@ -69,6 +69,9 @@ vec3 lampLight(vec3 at) {
 
 const LIGHTING = /* glsl */ `
   {
+    // (what the varnish mirrors is the room as drawn, below: not the rough picture of it that
+    // the other shiny things in the room make do with, which would be the same thing twice)
+    reflectedLight.indirectSpecular = vec3(0.0);
     // the lamps' light on the wood itself
     reflectedLight.directDiffuse += lampLight(vTablePos) * material.diffuseColor;
     // Close in under the machine's edge the table sees little but the machine: the room's

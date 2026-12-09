@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { makeSurroundings } from './Surroundings';
 import type { LightState } from './LightRig';
 import { EYE, SKY } from './Traffic';
 import { OUTSIDE_LAYER, WINDOW, WINDOW_SLATS } from './windowPattern';
@@ -97,6 +97,9 @@ void main() {
   gl_FragColor = vec4(vec3(0.75, 0.86, 1.0) * uFlood * beam * within * 9.0, 1.0);
 }
 `;
+/** How strongly the room shows in the things that mirror it, in ordinary light. */
+const SURROUNDINGS = 1;
+
 /** How much of the blind is slat, and not the gap between one slat and the next. */
 export const SLAT_SOLID = 0.3;
 
@@ -130,10 +133,9 @@ export interface Room {
 /** Table, back wall, window and lighting for the interview room. */
 export function buildRoom(scene: THREE.Scene, renderer: THREE.WebGLRenderer): Room {
   scene.background = new THREE.Color(0x020405);
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-  scene.environmentIntensity = 0.22;
-  pmrem.dispose();
+  // what the room's shiny things reflect is this room (Surroundings.ts)
+  scene.environment = makeSurroundings(renderer);
+  scene.environmentIntensity = SURROUNDINGS;
 
   // The table: polished mahogany, the grain running across the room (see Table.ts).
   const table = new Table(renderer);
@@ -273,6 +275,8 @@ export function buildRoom(scene: THREE.Scene, renderer: THREE.WebGLRenderer): Ro
     fu.uSweepX.value = light.sweepX;
     flood.visible = light.flood > 0.002;
     (flare.material as THREE.ShaderMaterial).uniforms.uLevel.value = (0.22 + 1.5 * light.sweep) * light.key;
+    // the window is most of what the room's shiny things mirror: as its light goes, so do they
+    scene.environmentIntensity = SURROUNDINGS * (0.25 + 0.75 * light.key + 1.2 * light.sweep);
   };
   const opening = [-1, 1].flatMap((sx) =>
     [-1, 1].map((sy) => new THREE.Vector3(WINDOW.x + sx * gap, WINDOW.y + sy * gap, WINDOW.z)),

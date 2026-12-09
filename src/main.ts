@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import GUI from 'lil-gui';
 import { HalationEffect, PrintEffect } from './scene/Film';
 import { ShaftsEffect } from './scene/Shafts';
+import { OcclusionEffect } from './scene/Occlusion';
 import { loadGraphics, saveGraphics, type Graphics } from './scene/graphics';
 import {
   BloomEffect,
@@ -203,13 +204,16 @@ const puff = new SmokePuff(smokeBack, [SUBJECT.x + 0.6, SUBJECT.y - 0.9, ASHTRAY
 scene.add(puff.mesh);
 
 // ---------- post-processing ----------
-// The room is photographed, not just drawn. In order: the light in the smoky air is laid over
-// the picture; a lens with a depth of field looks at it, focused on the machine's main
-// screen; then the film takes it: bright points bloom and are ringed warm, the lens's edges
+// The room is photographed, not just drawn. In order: the corners and recesses are shaded; a
+// lens with a depth of field looks at the room, focused on the machine's main screen; the
+// light in the smoky air is laid over the picture; then the film takes it: bright points bloom and are ringed warm, the lens's edges
 // fringe and darken, the stock's response is applied, and its grain. ('plain' graphics stop
 // at the picture as drawn, with a little noise.)
 const composer = new EffectComposer(renderer, { frameBufferType: THREE.HalfFloatType, multisampling: 0 });
 composer.addPass(new RenderPass(scene, camera));
+const occlusion = new OcclusionEffect(camera);
+const occlusionPass = new EffectPass(camera, occlusion);
+composer.addPass(occlusionPass);
 const shafts = new ShaftsEffect(camera, room.key, -11.9, room.opening);
 const shaftsPass = new EffectPass(camera, shafts);
 const lens = new DepthOfFieldEffect(camera, {
@@ -252,6 +256,8 @@ function applyGraphics(level: Graphics): void {
   graphics = level;
   const film = level === 'film';
   shaftsPass.enabled = film;
+  occlusionPass.enabled = film;
+  machine.setWeathered(film);
   lensPass.enabled = film;
   halation.blendMode.opacity.value = film ? 1 : 0;
   print.blendMode.opacity.value = film ? 1 : 0;
@@ -451,6 +457,7 @@ fFilm.add(shafts, 'strength', 0, 2, 0.01).name('shafts');
 fFilm.add(lens, 'bokehScale', 0, 8, 0.1);
 fFilm.add(lens.cocMaterial, 'focusRange', 1, 40, 0.5);
 fFilm.add(print, 'grain', 0, 0.15, 0.001);
+fFilm.add(occlusion, 'strength', 0, 1, 0.01).name('corner shade');
 fFilm.close();
 fAtmo.add(resolution, 'enabled').name('autoResolution');
 fAtmo
@@ -983,6 +990,18 @@ Object.assign(window, {
     music,
     windowView,
     room,
-    film: { shafts, shaftsPass, lens, lensPass, print, halation, bloom, apply: applyGraphics },
+    scene,
+    film: {
+      shafts,
+      shaftsPass,
+      lens,
+      lensPass,
+      occlusion,
+      occlusionPass,
+      print,
+      halation,
+      bloom,
+      apply: applyGraphics,
+    },
   },
 });

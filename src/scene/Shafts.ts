@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { BlendFunction, Effect, EffectAttribute } from 'postprocessing';
+import { Smoother, Stage, fullscreenVertex } from './screen';
 
 // Light in the air.
 //
@@ -18,11 +19,6 @@ import { BlendFunction, Effect, EffectAttribute } from 'postprocessing';
 //
 // It is worked out at half size, smoothed without letting it spill across
 // edges, and laid over the picture before the lens gets it.
-
-const fullscreenVertex = /* glsl */ `
-varying vec2 vUv;
-void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }
-`;
 
 const marchFragment = /* glsl */ `
 #include <common>
@@ -102,34 +98,6 @@ void main() {
 }
 `;
 
-// Smoothing: along one direction at a time, and never across an edge (a point is only
-// averaged with points at much the same distance from the lens).
-const smoothFragment = /* glsl */ `
-#include <common>
-#include <packing>
-uniform sampler2D tInput;
-uniform highp sampler2D tDepth;
-uniform vec2 uStep;
-uniform float uNear;
-uniform float uFar;
-varying vec2 vUv;
-float distanceAt(vec2 uv) {
-  return -perspectiveDepthToViewZ(texture2D(tDepth, uv).r, uNear, uFar);
-}
-void main() {
-  float here = distanceAt(vUv);
-  vec4 sum = vec4(0.0);
-  float weight = 0.0;
-  for (int i = -2; i <= 2; i++) {
-    vec2 at = vUv + uStep * float(i);
-    float w = exp(-float(i * i) / 2.5) * max(0.0, 1.0 - abs(distanceAt(at) - here) / (0.06 * here + 0.25));
-    sum += texture2D(tInput, at) * w;
-    weight += w;
-  }
-  gl_FragColor = weight > 0.0 ? sum / weight : texture2D(tInput, vUv);
-}
-`;
-
 const laidOverFragment = /* glsl */ `
 uniform sampler2D tShafts;
 void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth, out vec4 outputColor) {
@@ -192,10 +160,8 @@ export class ShaftsEffect extends Effect {
 
   private readonly targets: [THREE.WebGLRenderTarget, THREE.WebGLRenderTarget];
   private readonly march: THREE.ShaderMaterial;
-  private readonly smooth: THREE.ShaderMaterial;
-  private readonly quad: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
-  private readonly stage = new THREE.Scene();
-  private readonly flat = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  private readonly stage = new Stage();
+  private readonly smoother = new Smoother();
   private readonly toLight = new THREE.Vector3();
   private readonly seen = new THREE.Vector3();
   private frame = 0;
@@ -243,28 +209,12 @@ export class ShaftsEffect extends Effect {
         uPrism: { value: new THREE.Vector4(0, 0, 1, 1) },
       },
     });
-    this.smooth = new THREE.ShaderMaterial({
-      vertexShader: fullscreenVertex,
-      fragmentShader: smoothFragment,
-      depthTest: false,
-      depthWrite: false,
-      uniforms: {
-        tInput: { value: null },
-        tDepth: { value: null },
-        uStep: { value: new THREE.Vector2() },
-        uNear: { value: camera.near },
-        uFar: { value: camera.far },
-      },
-    });
-    this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.march);
-    this.quad.frustumCulled = false;
-    this.stage.add(this.quad);
     this.uniforms.get('tShafts')!.value = this.targets[0].texture;
   }
 
   override setDepthTexture(depthTexture: THREE.Texture): void {
     this.march.uniforms.tDepth.value = depthTexture;
-    this.smooth.uniforms.tDepth.value = depthTexture;
+    this.smoother.depth = depthTexture;
   }
 
   override setSize(width: number, height: number): void {
@@ -313,21 +263,8 @@ export class ShaftsEffect extends Effect {
     u.uTime.value = this.clock;
     u.uFrame.value = this.frame = (this.frame + 1) % 64;
 
-    this.quad.material = this.march;
-    renderer.setRenderTarget(a);
-    renderer.render(this.stage, this.flat);
-    const s = this.smooth.uniforms;
-    s.uNear.value = camera.near;
-    s.uFar.value = camera.far;
-    this.quad.material = this.smooth;
-    s.tInput.value = a.texture;
-    (s.uStep.value as THREE.Vector2).set(1 / a.width, 0);
-    renderer.setRenderTarget(b);
-    renderer.render(this.stage, this.flat);
-    s.tInput.value = b.texture;
-    (s.uStep.value as THREE.Vector2).set(0, 1 / a.height);
-    renderer.setRenderTarget(a);
-    renderer.render(this.stage, this.flat);
+    this.stage.draw(renderer, this.march, a);
+    this.smoother.run(renderer, this.stage, camera, a, b);
     renderer.setRenderTarget(previous);
   }
 }

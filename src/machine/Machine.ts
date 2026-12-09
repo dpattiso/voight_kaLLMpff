@@ -1,4 +1,5 @@
 import { LENS, MACHINE, SUBJECT } from '../scene/layout';
+import { weather, weathered } from './finish';
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -260,6 +261,12 @@ export class Machine {
       roughnessMap: wear,
     });
 
+    // the surface of things that have stood in a room for years: wrinkle paint, and dust on what faces up
+    weather(this.casing, { grain: 0.5, dust: 0.55 });
+    weather(this.casingDark, { grain: 0.6, dust: 0.6 });
+    weather(this.matte, { grain: 0.25, dust: 0.5 });
+    weather(this.chrome, { grain: 0, dust: 0.32 });
+
     this.buildBody();
     this.buildMainScreen(tex.eye);
     this.buildSmallMonitor(-2.58, tex.pulse);
@@ -271,6 +278,7 @@ export class Machine {
     this.buildBellows();
     this.sensorLed = this.buildArm();
     this.mergeStatic();
+    this.buildLegends();
 
     this.group.traverse((o) => {
       const m = o as THREE.Mesh;
@@ -279,6 +287,11 @@ export class Machine {
         m.receiveShadow = true;
       }
     });
+  }
+
+  /** Draw the casing as an old, used thing (pebbled paint, dust), or as plain painted metal: the first costs more. */
+  setWeathered(on: boolean): void {
+    for (const material of [this.casing, this.casingDark, this.matte, this.chrome]) weathered(material, on);
   }
 
   // ---------- helpers ----------
@@ -342,6 +355,78 @@ export class Machine {
     this.box(w + 2 * t, t, depth, x, y - h / 2 - t / 2, z, mat, 0.03);
     this.box(t, h, depth, x - w / 2 - t / 2, y, z, mat, 0.03);
     this.box(t, h, depth, x + w / 2 + t / 2, y, z, mat, 0.03);
+  }
+
+  /**
+   * Lettering silk-screened on the casing: pale, a little worn, and no larger than it would
+   * be. lines: what it says. w, h: the size of the patch it is printed on.
+   */
+  private legend(lines: string[], x: number, y: number, z: number, w: number, h: number, bold = false): void {
+    const canvas = document.createElement('canvas');
+    const scale = 512 / Math.max(w, h);
+    canvas.width = Math.max(8, Math.round(w * scale));
+    canvas.height = Math.max(8, Math.round(h * scale));
+    const g = canvas.getContext('2d')!;
+    g.clearRect(0, 0, canvas.width, canvas.height);
+    const size = (canvas.height / lines.length) * 0.7;
+    g.font = `${bold ? '700' : '500'} ${size}px "Helvetica Neue", Arial, sans-serif`;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillStyle = '#d6cfbb';
+    lines.forEach((line, i) => {
+      const spaced = line.split('').join('\u200a');
+      g.fillText(spaced, canvas.width / 2, ((i + 0.5) * canvas.height) / lines.length, canvas.width * 0.96);
+    });
+    // worn: rubbed thin in places
+    g.globalCompositeOperation = 'destination-out';
+    for (let i = 0; i < 26; i++) {
+      g.globalAlpha = 0.12 + 0.3 * Math.random();
+      g.beginPath();
+      g.arc(
+        Math.random() * canvas.width,
+        Math.random() * canvas.height,
+        (0.01 + 0.05 * Math.random()) * canvas.width,
+        0,
+        7,
+      );
+      g.fill();
+    }
+    const map = new THREE.CanvasTexture(canvas);
+    map.colorSpace = THREE.SRGBColorSpace;
+    map.anisotropy = 8;
+    const mesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(w, h),
+      new THREE.MeshStandardMaterial({
+        map,
+        transparent: true,
+        opacity: 0.8,
+        roughness: 0.7,
+        metalness: 0,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+      }),
+    );
+    mesh.position.set(x, y, z);
+    this.group.add(mesh);
+  }
+
+  /** The words on the machine: its maker's plate, and what each control is. */
+  private buildLegends(): void {
+    if (typeof document === 'undefined') return; // (nothing to draw lettering with)
+    const base = 1.7 + 0.004,
+      housing = 1.75 + 0.004;
+    // the maker's plate, on the dark panel above the grille
+    this.legend(['V-K ANALYSER', 'MODEL 4', 'SER 0472-B   24V 3A'], 2.385, 2.1, housing + 0.012, 0.74, 0.44, true);
+    // the three keys
+    this.legend(['CAL'], 2.02, 0.255, housing + 0.03, 0.26, 0.07);
+    this.legend(['HOLD'], 2.38, 0.255, housing + 0.03, 0.26, 0.07);
+    this.legend(['MARK'], 2.74, 0.255, housing + 0.03, 0.26, 0.07);
+    // the deck on the left
+    this.legend(['PWR  REC  ERR'], -2.74, 0.585, base + 0.03, 0.5, 0.05);
+    this.legend(['TAPE'], -2.86, 0.52, base + 0.03, 0.2, 0.045);
+    this.legend(['GAIN'], -1.78, 0.14, base + 0.03, 0.2, 0.045);
+    this.legend(['BPM'], -1.42, 0.275, base + 0.03, 0.2, 0.045);
   }
 
   private screws(points: Array<[number, number]>, z: number): void {
