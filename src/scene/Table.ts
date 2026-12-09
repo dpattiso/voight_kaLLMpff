@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { WOOD_TILE, makeMahogany } from './wood';
+import { WORN, makeWear } from './wear';
 
 // The table top: dark polished mahogany, lit the way a polished top is.
 //
@@ -44,6 +45,9 @@ uniform vec3 uLampLight[${MAX_LAMPS}];
 uniform float uLampSize[${MAX_LAMPS}];
 uniform vec4 uFoot;         // where the machine stands on the table: its least x and z, then its greatest (as the machine has them)
 uniform vec4 uFootTurn;     // how it is turned on the table: the cosine and sine of the turn, and the point it is turned about (x, z)
+uniform sampler2D tWear;    // the marks of use on the table top: r scratches, g dust and smears, b rings (wear.ts)
+uniform vec4 uWearFrame;    // the part of the table that picture covers: from x, z, and how far each way
+uniform float uWear;        // how much of it shows
 varying vec3 vTablePos;
 // How far a point on the table is from the foot of the machine (0 at its edge and under it).
 float fromFoot(vec3 at) {
@@ -65,6 +69,17 @@ vec3 lampLight(vec3 at) {
   }
   return sum;
 }
+`;
+
+// The marks of use (wear.ts). A scratch has cut the varnish: it is pale and does not shine. Dust
+// and smears are a dull film over it. A ring is where the varnish bloomed under something wet.
+// All of them show mostly as places where the room is no longer mirrored.
+const WEAR = /* glsl */ `
+  {
+    vec3 worn = uWear * texture2D(tWear, (vTablePos.xz - uWearFrame.xy) / uWearFrame.zw).rgb;
+    roughnessFactor = clamp(roughnessFactor + 0.45 * worn.r + 0.42 * worn.g + 0.3 * worn.b, 0.03, 1.0);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.50, 0.47, 0.42), clamp(0.28 * worn.r + 0.2 * worn.g + 0.22 * worn.b, 0.0, 0.7));
+  }
 `;
 
 const LIGHTING = /* glsl */ `
@@ -111,6 +126,9 @@ export class Table {
     uLampSize: { value: new Array<number>(MAX_LAMPS).fill(1) },
     uFoot: { value: new THREE.Vector4(-1e3, -1e3, -1e3, -1e3) },
     uFootTurn: { value: new THREE.Vector4(1, 0, 0, 0) },
+    tWear: { value: null as THREE.Texture | null },
+    uWearFrame: { value: new THREE.Vector4(WORN.x, WORN.z, WORN.span, WORN.span) },
+    uWear: { value: 1 },
   };
   private readonly looking = new THREE.Vector3();
   private readonly cut = new THREE.Vector4();
@@ -129,6 +147,10 @@ export class Table {
       generateMipmaps: true,
     });
     this.uniforms.tMirror.value = this.mirror.texture;
+    const wear = makeWear();
+    // (the table is seen at a low angle: its marks have to hold up seen nearly edge-on)
+    wear.anisotropy = renderer.capabilities.getMaxAnisotropy();
+    this.uniforms.tWear.value = wear;
     const material = new THREE.MeshStandardMaterial({
       map: wood.map,
       roughnessMap: wood.roughnessMap,
@@ -148,6 +170,7 @@ export class Table {
         );
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', `#include <common>\n${DECLARATIONS}`)
+        .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${WEAR}`)
         .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>\n${LIGHTING}`);
     };
     this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(60, 40), material);
@@ -165,6 +188,11 @@ export class Table {
   setFoot(minX: number, minZ: number, maxX: number, maxZ: number, turn = 0, pivotX = 0, pivotZ = 0): void {
     this.uniforms.uFoot.value.set(minX, minZ, maxX, maxZ);
     this.uniforms.uFootTurn.value.set(Math.cos(turn), Math.sin(turn), pivotX, pivotZ);
+  }
+
+  /** How much the marks of use on the table top show: 0 a new table .. 1 this one. */
+  set wear(amount: number) {
+    this.uniforms.uWear.value = amount;
   }
 
   /** Tell the table what is lighting it this frame. */

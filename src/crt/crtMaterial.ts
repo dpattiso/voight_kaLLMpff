@@ -31,6 +31,9 @@ uniform float uStatic;   // 0 clean .. 1 snow, rolling interference and line dro
 uniform float uSignal;   // 1 a picture .. 0 nothing coming down the cable: snow only
 uniform float uRoll;     // 0 a steady picture .. 1 the scan seen crawling down it, as a tube looks to a camera
 uniform vec3 uTint;
+uniform sampler2D envMap; // the room, as the machine's shiny parts see it (set when the room has been built)
+uniform float uMirror;   // how strongly the glass mirrors it
+#include <cube_uv_reflection_fragment>
 uniform float uPhosphor; // 0 an ideal picture .. 1 a real tube: a broadcast picture drawn on stripes of coloured phosphor
 uniform float uTriads;   // how many groups of three stripes the tube has across its width
 
@@ -161,12 +164,19 @@ void main() {
   col = col * uTint * uGain + vec3(0.010, 0.016, 0.018);
   col *= mask;
 
-  // glass: fresnel sheen and a soft streak from the window on the right
+  // The glass. A tube's face is a mirror, weakly: it shows the room in front of it, which here
+  // is the dim wall behind the examiner and the table with the window's light lying on it. And
+  // the face bulges, so toward each edge it is turned a little outward and shows the room off
+  // to that side: the reflection is of more of the room than a flat pane would hold.
   vec3 n = normalize(vNormal);
   vec3 v = normalize(-vViewPos);
-  float fres = pow(1.0 - max(dot(n, v), 0.0), 3.0);
-  float streak = smoothstep(0.35, 0.0, abs(c.x * 0.8 - c.y * 0.35 - 0.72)) * smoothstep(-1.0, 0.6, c.y);
-  col += vec3(1.0, 0.93, 0.80) * (0.035 * streak + 0.25 * fres);
+  vec3 bulged = normalize(n + 0.32 * (c.x * normalize(dFdx(vViewPos)) + c.y * normalize(dFdy(vViewPos))));
+  float glance = 0.045 + 0.955 * pow(1.0 - max(dot(bulged, v), 0.0), 5.0);
+#ifdef ENVMAP_TYPE_CUBE_UV
+  vec3 into = (vec4(reflect(-v, bulged), 0.0) * viewMatrix).xyz;
+  col += textureCubeUV(envMap, into, 0.07).rgb * uMirror * glance * mask;
+#endif
+  col += vec3(1.0, 0.93, 0.80) * 0.08 * pow(1.0 - max(dot(n, v), 0.0), 3.0);
 
   gl_FragColor = vec4(max(col, 0.0), 1.0);
 }
@@ -211,6 +221,21 @@ export function saveTubeStyle(
   }
 }
 
+/**
+ * Give a tube's glass the room to mirror. room: the room as the machine's shiny parts see it
+ * (the scene's own surroundings); strength: how bright it is just now.
+ */
+export function mirrorRoom(material: THREE.ShaderMaterial, room: THREE.Texture | null, strength: number): void {
+  const glass = material as THREE.ShaderMaterial & { envMap?: THREE.Texture | null };
+  if (glass.envMap !== room) {
+    // (the renderer builds the means of reading this kind of picture into the shader only when it is told there is one)
+    glass.envMap = room;
+    glass.uniforms.envMap.value = room;
+    glass.needsUpdate = true;
+  }
+  glass.uniforms.uMirror.value = room ? strength : 0;
+}
+
 export function createCrtMaterial(map: THREE.Texture, opts: CrtOptions = {}): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     vertexShader: vertex,
@@ -230,6 +255,8 @@ export function createCrtMaterial(map: THREE.Texture, opts: CrtOptions = {}): TH
       uRoll: { value: opts.roll ?? 0 },
       uTint: { value: new THREE.Color(opts.tint ?? 0xffffff) },
       uPhosphor: { value: 1 },
+      envMap: { value: null },
+      uMirror: { value: 0 },
       uTriads: { value: opts.triads ?? 420 },
     },
   });

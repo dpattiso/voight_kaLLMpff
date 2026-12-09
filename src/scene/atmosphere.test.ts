@@ -226,7 +226,8 @@ describe('the tubes', () => {
     const mask = crtFragment.indexOf('if (uPhosphor > 0.0)');
     expect(mask).toBeGreaterThan(crtFragment.indexOf('float grain'));
     expect(mask).toBeGreaterThan(crtFragment.indexOf('float drop'));
-    expect(mask).toBeLessThan(crtFragment.indexOf('// glass:'));
+    expect(crtFragment).toContain('// The glass.');
+    expect(mask).toBeLessThan(crtFragment.indexOf('// The glass.'));
   });
 
   it('have a phosphor pitch of their own, whatever they are seen from or drawn at', () => {

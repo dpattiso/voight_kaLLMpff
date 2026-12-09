@@ -260,6 +260,8 @@ function applyGraphics(level: Graphics): void {
   shaftsPass.enabled = film;
   occlusionPass.enabled = film;
   machine.setWeathered(film);
+  ashtray.setClear(film);
+  room.table.wear = film ? 1 : 0;
   lensPass.enabled = film;
   halation.blendMode.opacity.value = film ? 1 : 0;
   print.blendMode.opacity.value = film ? 1 : 0;
@@ -839,6 +841,7 @@ function frame(): void {
   lights.update(dt);
   room.light(lights.state, t);
   ashtray.update(t, lights.state.key + lights.state.sweep);
+  machine.setSurroundings(scene.environment, scene.environmentIntensity);
   dust.update(
     t,
     lights.state.key + 2 * lights.state.sweep,

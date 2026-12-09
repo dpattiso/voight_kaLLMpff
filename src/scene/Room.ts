@@ -112,6 +112,82 @@ void main() {
   gl_FragColor = vec4(vec3(0.75, 0.86, 1.0) * uFlood * beam * within * 9.0, 1.0);
 }
 `;
+/**
+ * How the window is made: how thick the wall it is set in is (deep), how wide the frame round
+ * it, how far the sill comes into the room, how thick its glazing bars are, and where they
+ * cross the opening (-1..1 across it and up it).
+ */
+export const WINDOW_FIT = { deep: 0.7, frame: 0.34, sill: 0.72, bar: 0.11, upright: 0.08, across: 0.3 };
+
+/**
+ * The far wall's paint, which is years old: uneven, darker in drifts, streaked where water has
+ * run down from the corners of the window, cracked here and there.
+ */
+function wallPicture(): THREE.Texture | null {
+  if (typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = 1024;
+  canvas.height = 512;
+  const g = canvas.getContext('2d')!;
+  // the wall runs from x -40 to 40 and y -10 to 30: so many pixels to a unit
+  const unit = 1024 / 80;
+  const px = (x: number) => (x + 40) * unit,
+    py = (y: number) => (30 - y) * unit;
+  let seed = 811;
+  const random = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  g.fillStyle = '#9a9a9a';
+  g.fillRect(0, 0, 1024, 512);
+  // drifts of darker and lighter
+  for (let i = 0; i < 260; i++) {
+    const x = random() * 1024,
+      y = random() * 512,
+      r = 20 + 90 * random();
+    const tone = random() < 0.6 ? 0 : 255;
+    const drift = g.createRadialGradient(x, y, 0, x, y, r);
+    drift.addColorStop(0, `rgba(${tone},${tone},${tone},${(0.05 + 0.1 * random()).toFixed(3)})`);
+    drift.addColorStop(1, `rgba(${tone},${tone},${tone},0)`);
+    g.fillStyle = drift;
+    g.fillRect(x - r, y - r, 2 * r, 2 * r);
+  }
+  // water has run down the wall from the window's sill and its corners
+  const edge = WINDOW.half - 0.2;
+  for (let i = 0; i < 46; i++) {
+    const x = WINDOW.x + (random() < 0.5 ? -1 : 1) * edge * (0.75 + 0.4 * random()) + (random() - 0.5) * 2;
+    const top = WINDOW.y - edge - 0.2 * random();
+    const run = 1.5 + 6 * random();
+    const stain = g.createLinearGradient(0, py(top), 0, py(top - run));
+    stain.addColorStop(0, `rgba(0,0,0,${(0.12 + 0.25 * random()).toFixed(2)})`);
+    stain.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = stain;
+    g.fillRect(px(x), py(top), (0.04 + 0.22 * random()) * unit, run * unit);
+  }
+  // cracks in the plaster
+  g.strokeStyle = 'rgba(0,0,0,0.35)';
+  g.lineWidth = 0.7;
+  for (let i = 0; i < 14; i++) {
+    let x = px(-12 + 30 * random()),
+      y = py(1 + 9 * random());
+    g.beginPath();
+    g.moveTo(x, y);
+    for (let step = 0; step < 14; step++) {
+      x += (random() - 0.5) * 9;
+      y += 2 + random() * 7;
+      g.lineTo(x, y);
+    }
+    g.stroke();
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  // (the wall's own measure runs in the room's units, not from 0 to 1)
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  texture.repeat.set(1 / 80, 1 / 40);
+  texture.offset.set(0.5, 0.25);
+  return texture;
+}
+
 /** How strongly the room shows in the things that mirror it, in ordinary light. */
 const SURROUNDINGS = 1;
 
@@ -168,7 +244,7 @@ export function buildRoom(scene: THREE.Scene, renderer: THREE.WebGLRenderer): Ro
   );
   const wall = new THREE.Mesh(
     new THREE.ShapeGeometry(wallShape),
-    new THREE.MeshStandardMaterial({ color: 0x0a1113, roughness: 0.95 }),
+    new THREE.MeshStandardMaterial({ color: 0x131f22, roughness: 0.95, map: wallPicture() }),
   );
   wall.position.set(0, 0, -12);
   // (the wall is what keeps the window's light to the window)
@@ -187,6 +263,35 @@ export function buildRoom(scene: THREE.Scene, renderer: THREE.WebGLRenderer): Ro
     slat.castShadow = true;
     scene.add(slat);
   });
+  // The window as a made thing: an opening through a thick wall, lined; a frame round it on
+  // the room's side; a sill; glazing bars; and the rail the blind hangs from. All of it stands
+  // in the window's light where it comes in, and throws its own shadows into the room: the
+  // bars' most of all, a cross laid over the stripes.
+  const joinery = new THREE.MeshStandardMaterial({ color: 0x1b2224, roughness: 0.5, metalness: 0.05 });
+  const fitted = (w: number, h: number, d: number, x: number, y: number, z: number) => {
+    const part = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), joinery);
+    part.position.set(x, y, z);
+    part.castShadow = part.receiveShadow = true;
+    scene.add(part);
+  };
+  const wallAt = -12;
+  const { deep, frame, sill, bar } = WINDOW_FIT;
+  // the lining of the opening, through the wall's thickness
+  for (const side of [-1, 1]) {
+    fitted(2 * gap + 0.2, 0.1, deep, WINDOW.x, WINDOW.y + side * (gap + 0.05), wallAt - deep / 2);
+    fitted(0.1, 2 * gap, deep, WINDOW.x + side * (gap + 0.05), WINDOW.y, wallAt - deep / 2);
+    // the frame round it, standing a little proud of the wall
+    fitted(2 * gap + 2 * frame, frame, 0.16, WINDOW.x, WINDOW.y + side * (gap + frame / 2), wallAt + 0.08);
+    fitted(frame, 2 * gap, 0.16, WINDOW.x + side * (gap + frame / 2), WINDOW.y, wallAt + 0.08);
+  }
+  // the sill, out into the room under the blind
+  fitted(2 * gap + 2 * frame + 0.5, 0.16, sill, WINDOW.x, WINDOW.y - gap - 0.08, wallAt + sill / 2 - 0.02);
+  // glazing bars, set back in the opening: one upright, one across, above the middle
+  fitted(bar, 2 * gap, 0.1, WINDOW.x + WINDOW_FIT.upright * gap, WINDOW.y, wallAt - deep * 0.55);
+  fitted(2 * gap, bar, 0.1, WINDOW.x, WINDOW.y + WINDOW_FIT.across * gap, wallAt - deep * 0.55);
+  // the rail the blind hangs from
+  fitted(2 * WINDOW.half + 0.25, 0.24, 0.3, WINDOW.x, WINDOW.y + WINDOW.half + 0.04, WINDOW.z);
+
   for (const at of CORDS.at) {
     const cord = new THREE.Mesh(new THREE.BoxGeometry(2 * CORDS.width * WINDOW.half, 2 * WINDOW.half, 0.03), unseen);
     cord.position.set(WINDOW.x + at * WINDOW.half, WINDOW.y, WINDOW.z + 0.02);

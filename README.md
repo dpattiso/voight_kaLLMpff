@@ -117,7 +117,8 @@ identical in both.
 it: the window's light comes in through the blind's slats and is traced through the smoke, so it
 falls in stripes and hangs in the air as shafts; a lens holds focus on the main screen and lets
 the rest go soft; corners and recesses are shaded; metal and glass reflect this room; the casing
-has wrinkle paint, dust and lettering; and the result is printed as film, with grain. Plain leaves
+has wrinkle paint, dust and lettering; the table is scratched, ringed and dusty; the window has a
+frame, a sill and glazing bars that throw their own shadows; and the result is printed as film, with grain. Plain leaves
 that out for a graphics card that cannot keep up, and is what an integrated card starts on.
 
 **Screens** switches the monitors between _CRT_ (the default: a 576-line broadcast picture on

@@ -231,9 +231,13 @@ The room is photographed in 'film' graphics (see README). Further:
 - Corner shading is worked out from the picture's depth, so it knows nothing
   of what is out of frame or hidden; a baked one for the machine would be
   steadier.
-- Surfaces: the table's varnish has no scratches, rings or dust of its own;
-  the wall is a flat colour and the window has no frame or sill; the ashtray
-  is not refracting glass; the screens' glass does not mirror the room.
+- Surfaces. In: the table's marks of use (scratches, rings, smears, dust),
+  a wall whose paint has aged, the window's frame, sill, glazing bars and
+  blind rail, an ashtray of clear amber glass, and tube faces that mirror
+  the room. Further: the table's marks are one picture, the same every
+  session; the wall's are flat paint with no relief; the window's glass has
+  no reflection of the room in it; the tubes mirror the rough picture of
+  the room, not the room as drawn (no examiner in them, nothing moving).
 - What the shiny things reflect is built once: it does not have the machine's
   own lit screens in it, nor anything that moves.
 - The subject is never seen: a shoulder at the edge of frame, a hand at the

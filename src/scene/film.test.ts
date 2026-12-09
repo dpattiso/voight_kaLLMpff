@@ -109,3 +109,55 @@ describe('the surface of the machine', () => {
     expect(shader.vertexShader).toContain('vFinishAt = (modelMatrix * vec4(transformed, 1.0)).xyz;');
   });
 });
+
+describe('surfaces that have been used', () => {
+  it('marks the table where it is worked at, and the picture of the marks covers all of it that is seen', async () => {
+    const { WORN } = await import('./wear');
+    const { ASHTRAY, EXAMINER } = await import('./layout');
+    // the ashtray, the table in front of the machine, and the table out to the edges of the examiner's view
+    for (const [x, z] of [
+      [ASHTRAY.x, ASHTRAY.z],
+      [0.5, 5],
+      [-5.5, 2],
+      [5.5, 2],
+      [0, 8],
+    ]) {
+      expect(x).toBeGreaterThan(WORN.x);
+      expect(x).toBeLessThan(WORN.x + WORN.span);
+      expect(z).toBeGreaterThan(WORN.z);
+      expect(z).toBeLessThan(WORN.z + WORN.span);
+    }
+    expect(WORN.z + WORN.span).toBeLessThan(EXAMINER.z); // (it stops short of the examiner's own edge of the table)
+  });
+
+  it('makes the window a made thing: a sill that comes in under the blind, and bars that stand in the light', async () => {
+    const { WINDOW_FIT } = await import('./Room');
+    // the sill reaches into the room past where the blind hangs
+    expect(-12 + WINDOW_FIT.sill).toBeGreaterThan(WINDOW.z);
+    // the bars are inside the opening, and thin beside a slat's pitch
+    expect(Math.abs(WINDOW_FIT.upright)).toBeLessThan(1);
+    expect(Math.abs(WINDOW_FIT.across)).toBeLessThan(1);
+    expect(WINDOW_FIT.bar).toBeLessThan((2 * WINDOW.half) / WINDOW_SLATS);
+    expect(WINDOW_FIT.deep).toBeGreaterThan(0.3); // a wall with some thickness to it
+  });
+
+  it("gives a tube's glass the room to mirror once, and its brightness every time", async () => {
+    const { createCrtMaterial, mirrorRoom, crtFragment } = await import('../crt/crtMaterial');
+    const tube = createCrtMaterial(new THREE.Texture());
+    const room = new THREE.Texture();
+    const built = tube.version;
+    mirrorRoom(tube, room, 0.8);
+    expect(tube.uniforms.envMap.value).toBe(room);
+    expect(tube.uniforms.uMirror.value).toBe(0.8);
+    expect(tube.version).toBeGreaterThan(built); // (the shader is rebuilt to read it)
+    const rebuilt = tube.version;
+    mirrorRoom(tube, room, 0.3);
+    expect(tube.version).toBe(rebuilt);
+    expect(tube.uniforms.uMirror.value).toBe(0.3);
+    mirrorRoom(tube, null, 0.3);
+    expect(tube.uniforms.uMirror.value).toBe(0);
+    // the reflection is of the room in front of the glass, bent by the bulge of the tube's face
+    expect(crtFragment).toContain('textureCubeUV(envMap, into');
+    expect(crtFragment).not.toContain('a soft streak from the window on the right');
+  });
+});

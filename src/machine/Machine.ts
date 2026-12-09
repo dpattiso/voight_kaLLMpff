@@ -3,7 +3,7 @@ import { weather, weathered } from './finish';
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { createCrtMaterial, type TubeStyle } from '../crt/crtMaterial';
+import { createCrtMaterial, type TubeStyle, mirrorRoom } from '../crt/crtMaterial';
 import type { Lamp } from '../scene/Table';
 import type { Biometrics } from '../sim/SubjectSim';
 
@@ -693,6 +693,11 @@ export class Machine {
   /** Whether there is an eye in front of the lens. Without one the main screen shows snow. */
   setSignal(on: boolean): void {
     this.signalTarget = on ? 1 : 0;
+  }
+
+  /** Give the tubes' glass the room to mirror, at its present brightness. */
+  setSurroundings(room: THREE.Texture | null, strength: number): void {
+    for (const m of this.crts) mirrorRoom(m, room, strength);
   }
 
   /** Draw the tubes as real ones (a broadcast picture on stripes of phosphor) or as ideal screens. */

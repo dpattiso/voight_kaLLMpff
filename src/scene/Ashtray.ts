@@ -58,6 +58,26 @@ export class Ashtray {
   /** The dark where it sits: the light that cannot get in under its edge. */
   readonly contact: THREE.Mesh<THREE.CircleGeometry, THREE.ShaderMaterial>;
 
+  private readonly glass: THREE.MeshPhysicalMaterial;
+
+  /**
+   * Draw the dish as glass that light goes through (the table is seen through it, bent and
+   * stained amber, darker where the glass is thick), or as dark glass that only shines. The
+   * first has the room drawn an extra time for it to look through.
+   */
+  setClear(on: boolean): void {
+    const glass = this.glass;
+    if (on === glass.transmission > 0) return;
+    glass.transmission = on ? 1 : 0;
+    glass.thickness = on ? 0.28 : 0;
+    glass.ior = 1.52;
+    glass.color.set(on ? 0xd9b27c : 0x3a2412);
+    glass.attenuationColor.set(0x6b3a12);
+    glass.attenuationDistance = on ? 0.16 : Infinity;
+    glass.roughness = on ? 0.06 : 0.12;
+    glass.needsUpdate = true;
+  }
+
   /** y: the height of the surface it stands on. */
   constructor(x: number, z: number, y = 0) {
     const g = this.group;
@@ -84,6 +104,7 @@ export class Ashtray {
       clearcoatRoughness: 0.08,
       envMapIntensity: 3,
     });
+    this.glass = glass;
     const dish = new THREE.Mesh(new THREE.LatheGeometry(profile, 40), glass);
     dish.castShadow = dish.receiveShadow = true;
     g.add(dish);
