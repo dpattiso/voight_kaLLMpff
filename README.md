@@ -67,8 +67,8 @@ The in-game **Manual** button explains how to read the machine. In short:
    an answer to keep it under the transcript, then have the subject retell
    it (_Ask again_) or put their own words back to them (_Quote_).
 5. Use the scope for what the screen is too coarse to show: the flicker of
-   expression a person cannot hold back, a trembling lid, sweat. **Replay**
-   (or F4) runs the last response back there at a quarter speed.
+   expression a person cannot hold back, a trembling lid, sweat. It is shown
+   once: be at the scope before you ask.
 6. Call it: Human or Replicant. Fewer questions score higher; a wrong call
    costs more than a right one earns. The case file then goes through the
    interview question by question and says what could have been caught.
@@ -78,16 +78,22 @@ ask for a lawyer, some go quiet or start to get up. That is their manner,
 drawn from temperament and chance, and it says nothing about what they are.
 Some replicants do not know they are replicants.
 
+The pupil answers to light as well as to questions, and more strongly: a
+searchlight through the blind closes it by a third in half a second, and
+something standing in front of the window lets it creep wider. It is a reflex
+that people and replicants share, so it tells you nothing, but it can hide a
+response or fake one. Ask when the window is clear; the machine discards a
+pupil reading the light has spoiled, and the question is still spent.
+
 Nobody sits through it for ever. Hard questions one after another wear a
 subject down (the dossier shows them _settled_, _restless_, _on edge_), and a
 plain question lets them settle. Press an on-edge subject once more and they
 walk out: the chair is empty, you call it on what you have, and it costs you.
 
-Difficulty was retuned for the scope and the replay. People now differ in
-their own flicker of expression as they do in everything else, so an advanced
-replicant's sits inside the human range: an examiner who times every replay
-is right about three times in four at level 10, against two in three from
-the machine alone, and at the hardest levels the replay loses its counter.
+Difficulty was retuned for the scope. People differ in their own flicker of
+expression as they do in everything else, so an advanced replicant's sits
+inside the human range: an examiner who times every flicker is right about
+three times in four at level 10, against two in three from the machine alone.
 
 Difficulty (1 to 10) sets how advanced the replicants are. The more advanced
 the model, the closer its responses sit to a human's. Higher levels also take
@@ -101,10 +107,28 @@ front of and behind it, a darting eye or a blink is blurred by the shutter,
 and bright points flare. Scroll to close in on the iris, Esc to return to
 the room. The **Eye**
 setting chooses how the eye is drawn: _cinematic_ ray-traces the eyeball
-(light bends through the cornea, and the room is mirrored in it), grows the
+(light bends through the cornea, and the room is mirrored in it, with the
+traffic passing the window exactly as it is outside), grows the
 iris strand by strand, and lights the lids and skin as surfaces with pores
 and folds; _classic_ is the original painted eye. What the subject does, and what the instruments read, is
 identical in both.
+
+**Screens** switches the monitors between _CRT_ (the default: a 576-line broadcast picture on
+staggered stripes of red, green and blue phosphor, with the noise under the mask) and _sharp_. The
+stripes belong to the tube, so they beat against the display's own pixels as the view closes in.
+
+In the scope and at the monitor the wheel closes in and dragging moves the picture about, never
+out past what the plain view shows. The room is set out in `src/scene/layout.ts`: the subject sits
+at the right-hand end of the table, just out of view, looking into the lens the machine's arm holds
+out to them, with the window ahead and to their right. They can see out of it, and now and then
+something passing takes their eye.
+
+No two subjects have the same eye. Their file gives what belongs to who they
+are (complexion, age, the cut of the lids, what they have painted on), and
+everything else is settled from their own number: the colour and thickness of
+the lashes, the flesh of the inner corner, the grain and oil of the skin,
+freckles, the shadow under the eye, the cast of the white. The old go grey
+and their whites yellow; the tired are dark under the eye.
 
 Each panel (the subject's file, the questions, the interview) has a **–**
 button in its title bar that folds it down out of the way of the scene; **+**
@@ -124,16 +148,16 @@ address starts with it showing.
 
 ## How it works
 
-| Part        | Where                                            | Notes                                                                                                                                                                                                                                                                         |
-| ----------- | ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Scene       | `src/machine`, `src/eye`, `src/crt`, `src/scene` | three.js. The eye is a procedural shader shown through a CRT pass, with a ray-traced eyeball (`eyeShader.ts`), an iris grown strand by strand (`irisFibres.ts`) and a direct scope view filmed through a lens (`scopeShader.ts`, `shutter.ts`). Resolution adapts to the GPU. |
-| Biometrics  | `src/sim`                                        | A response model per subject drives pupil, flush, pulse, and the small involuntary movements of the face (`MicroExpressions.ts`). The machine measures from the signals alone. `examiner.ts` is the reference examiner used to tune the difficulty curve.                     |
-| Subject     | `server`                                         | Characters, prompts and the API, served by the Vite dev server under `/api`. The hidden parts of a character never reach the browser.                                                                                                                                         |
-| Game        | `src/game`                                       | Interview flow, question bank, scoring, career and interface.                                                                                                                                                                                                                 |
-| Voice       | `src/voice`, `server/tts.ts`                     | A neural voice (Kokoro) synthesised by the local server, about four times faster than real time on a laptop CPU, with each character's own voice. Falls back to the browser's speech synthesis, and says so, if the model cannot load. First use downloads about 325 MB.      |
-| Sound       | `src/audio`                                      | Rain, room tone, machine sounds, breath and passing flyers, synthesised in the browser.                                                                                                                                                                                       |
-| Light       | `src/scene/LightRig.ts`                          | Traffic outside the window (`Traffic.ts`: speeders on spline paths, far lanes, a rare hauler with searchlights), flyers overhead and drifting neon. One lighting state drives the room and the subject's eye, and the pupil reacts to it.                                     |
-| Performance | `src/game/cues.ts`                               | The subject's answer can carry stage cues (`[pause]`, `[look away]`, `[drag]`…) that the game acts out on the eye, the breath and the cigarette rather than speaking.                                                                                                         |
+| Part        | Where                                            | Notes                                                                                                                                                                                                                                                                                                                                                    |
+| ----------- | ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Scene       | `src/machine`, `src/eye`, `src/crt`, `src/scene` | three.js. The eye is a procedural shader shown through a CRT pass, with a ray-traced eyeball (`eyeShader.ts`), an iris grown strand by strand (`irisFibres.ts`) and a direct scope view filmed through a lens (`scopeShader.ts`, `shutter.ts`). Resolution adapts to the GPU.                                                                            |
+| Biometrics  | `src/sim`                                        | A response model per subject drives pupil, flush, pulse, and the small involuntary movements of the face (`MicroExpressions.ts`). The machine measures from the signals alone. `examiner.ts` is the reference examiner used to tune the difficulty curve.                                                                                                |
+| Subject     | `server`                                         | Characters, prompts and the API, served by the Vite dev server under `/api`. The hidden parts of a character never reach the browser.                                                                                                                                                                                                                    |
+| Game        | `src/game`                                       | Interview flow, question bank, scoring, career and interface.                                                                                                                                                                                                                                                                                            |
+| Voice       | `src/voice`, `server/tts.ts`                     | A neural voice (Kokoro) synthesised by the local server, about four times faster than real time on a laptop CPU, with each character's own voice. Falls back to the browser's speech synthesis, and says so, if the model cannot load. First use downloads about 325 MB.                                                                                 |
+| Sound       | `src/audio`                                      | Rain, room tone, machine sounds, breath and passing flyers, synthesised in the browser.                                                                                                                                                                                                                                                                  |
+| Light       | `src/scene/LightRig.ts`                          | Traffic outside the window (`Traffic.ts`, `craft.ts`: rounded speeders that bank along spline paths and keep clear of one another, far lanes, a rare hauler that hovers and scans with its searchlights, an advertising barge), flyers overhead and drifting neon. One lighting state drives the room and the subject's eye, and the pupil reacts to it. |
+| Performance | `src/game/cues.ts`                               | The subject's answer can carry stage cues (`[pause]`, `[look away]`, `[drag]`…) that the game acts out on the eye, the breath and the cigarette rather than speaking.                                                                                                                                                                                    |
 
 ## If something goes wrong
 

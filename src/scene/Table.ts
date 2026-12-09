@@ -24,6 +24,15 @@ export interface Lamp {
   size: number;
 }
 
+/**
+ * How high the table top is. Everything that stands on it is built from the
+ * floor of the scene (y = 0) with rounded lower edges, and seen from as low as
+ * the examiner sits, light showed under those edges: things looked as if they
+ * were floating. The top is a little above the floor, so that they stand in it
+ * by the depth of that rounding and meet it squarely.
+ */
+export const TABLE_TOP = 0.06;
+
 /** How many lamps the table can be lit by. */
 export const MAX_LAMPS = 8;
 
@@ -33,7 +42,16 @@ uniform mat4 uMirrorMatrix;
 uniform vec3 uLampPos[${MAX_LAMPS}];
 uniform vec3 uLampLight[${MAX_LAMPS}];
 uniform float uLampSize[${MAX_LAMPS}];
+uniform vec4 uFoot;         // where the machine stands on the table: its least x and z, then its greatest (as the machine has them)
+uniform vec4 uFootTurn;     // how it is turned on the table: the cosine and sine of the turn, and the point it is turned about (x, z)
 varying vec3 vTablePos;
+// How far a point on the table is from the foot of the machine (0 at its edge and under it).
+float fromFoot(vec3 at) {
+  // (the machine stands a little off square: the point is looked at as the machine has it)
+  vec2 off = at.xz - uFootTurn.zw;
+  vec2 p = vec2(uFootTurn.x * off.x - uFootTurn.y * off.y, uFootTurn.y * off.x + uFootTurn.x * off.y) + uFootTurn.zw;
+  return length(max(max(uFoot.xy - p, p - uFoot.zw), 0.0));
+}
 // Light arriving on the table top at a point from the machine's lamps. They are
 // all on its front, facing out over the table, so each lights what lies in
 // front of it and nothing behind.
@@ -53,9 +71,20 @@ const LIGHTING = /* glsl */ `
   {
     // the lamps' light on the wood itself
     reflectedLight.directDiffuse += lampLight(vTablePos) * material.diffuseColor;
-    // the room, mirrored in the varnish: blurred where the surface is rough, strongest at a glancing angle
+    // Close in under the machine's edge the table sees little but the machine: the room's
+    // light does not get in there, and that dark is what seats the machine on the wood.
+    float away = fromFoot(vTablePos);
+    float open = mix(0.3, 1.0, smoothstep(0.0, 0.55, away));
+    reflectedLight.directDiffuse *= open;
+    reflectedLight.indirectDiffuse *= open;
+    // The room, mirrored in the varnish: strongest at a glancing angle, and blurred where the
+    // surface is rough. But a reflection blurs with distance: what stands on the table is
+    // mirrored sharp where it touches, and only softens further out. (Blurred all alike, the
+    // bright room beside the machine smears in under its edge, and the machine seems to float
+    // on a line of light.)
     vec4 seen = uMirrorMatrix * vec4(vTablePos, 1.0);
-    vec3 mirrored = textureLod(tMirror, seen.xy / seen.w, 0.8 + material.roughness * 8.0).rgb;
+    float blur = mix(0.4, 0.8 + material.roughness * 8.0, smoothstep(0.0, 1.6, away));
+    vec3 mirrored = textureLod(tMirror, seen.xy / seen.w, blur).rgb;
     float smoothness = 1.0 - material.roughness;
     float glance = 0.045 + 0.955 * pow(1.0 - saturate(dot(geometryNormal, geometryViewDir)), 5.0);
     reflectedLight.indirectSpecular += mirrored * glance * smoothness * smoothness * 1.2;
@@ -72,8 +101,13 @@ export class Table {
     uLampPos: { value: Array.from({ length: MAX_LAMPS }, () => new THREE.Vector3()) },
     uLampLight: { value: Array.from({ length: MAX_LAMPS }, () => new THREE.Vector3()) },
     uLampSize: { value: new Array<number>(MAX_LAMPS).fill(1) },
+    uFoot: { value: new THREE.Vector4(-1e3, -1e3, -1e3, -1e3) },
+    uFootTurn: { value: new THREE.Vector4(1, 0, 0, 0) },
   };
   private readonly looking = new THREE.Vector3();
+  private readonly cut = new THREE.Vector4();
+  private readonly corner = new THREE.Vector4();
+  private readonly toView = new THREE.Matrix4();
   /** Things that must not appear in the reflection (a lens effect, smoke in front of the lens). */
   readonly unreflected: THREE.Object3D[] = [];
 
@@ -110,12 +144,19 @@ export class Table {
     };
     this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(60, 40), material);
     this.mesh.rotation.x = -Math.PI / 2;
+    this.mesh.position.y = TABLE_TOP;
     this.mesh.receiveShadow = true;
   }
 
   /** Match the reflection to the size of the picture. It is soft, so half size is plenty. */
   setSize(width: number, height: number): void {
     this.mirror.setSize(Math.max(16, Math.round(width / 2)), Math.max(16, Math.round(height / 2)));
+  }
+
+  /** Tell the table where the machine stands on it: the least and greatest x and z of its foot. */
+  setFoot(minX: number, minZ: number, maxX: number, maxZ: number, turn = 0, pivotX = 0, pivotZ = 0): void {
+    this.uniforms.uFoot.value.set(minX, minZ, maxX, maxZ);
+    this.uniforms.uFootTurn.value.set(Math.cos(turn), Math.sin(turn), pivotX, pivotZ);
   }
 
   /** Tell the table what is lighting it this frame. */
@@ -140,7 +181,7 @@ export class Table {
   reflect(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera): void {
     const m = this.mirrorCamera;
     camera.getWorldDirection(this.looking);
-    m.position.set(camera.position.x, -camera.position.y, camera.position.z);
+    m.position.set(camera.position.x, 2 * TABLE_TOP - camera.position.y, camera.position.z);
     m.up.set(0, -1, 0);
     m.lookAt(m.position.x + this.looking.x, m.position.y - this.looking.y, m.position.z + this.looking.z);
     m.projectionMatrix.copy(camera.projectionMatrix);
@@ -151,6 +192,25 @@ export class Table {
       .set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1)
       .multiply(m.projectionMatrix)
       .multiply(m.matrixWorldInverse);
+
+    // Nothing below the table top belongs in the reflection. Things stand a little way into
+    // the table, and without this the mirror would look up at their undersides and show those
+    // where they meet it, which makes them seem to hover. The view is cut off at the table top
+    // itself (by slanting its near limit to lie along it), so each thing's reflection starts
+    // exactly where the thing meets the wood.
+    this.cut.set(0, 1, 0, -TABLE_TOP).applyMatrix4(this.toView.copy(m.matrixWorldInverse).invert().transpose());
+    const e = m.projectionMatrix.elements;
+    this.corner.set(
+      (Math.sign(this.cut.x) + e[8]) / e[0],
+      (Math.sign(this.cut.y) + e[9]) / e[5],
+      -1,
+      (1 + e[10]) / e[14],
+    );
+    this.cut.multiplyScalar(2 / this.cut.dot(this.corner));
+    e[2] = this.cut.x;
+    e[6] = this.cut.y;
+    e[10] = this.cut.z + 1;
+    e[14] = this.cut.w;
 
     const hidden = [this.mesh, ...this.unreflected].filter((o) => o.visible);
     for (const o of hidden) o.visible = false;

@@ -5,10 +5,45 @@ Nothing here is scheduled.
 
 ## Eye
 
-- Eyelid, further: lid thickness seen at an angle, skin that bunches at the
-  corners, deeper subsurface scattering.
+- Eyelid, further: lid thickness seen at an angle, deeper subsurface scattering.
+- The face round the eye, further (a brow of the subject's own, loose hair
+  by the temple, the side of the nose, and the shadows the brow and nose
+  throw across the eye are in, though the scope does not draw back far
+  enough to show the brow, having no whole face to show round it): the
+  brow said in the subject's file instead of drawn from their number; fine
+  down on the skin; loose hair that throws a shadow, moves, or falls across
+  the eye itself; a second eye; the brow and nose as true depth for the
+  scope's focus rather than a plain stand-in for their shadows.
+- The upper lid's skin now folds: the crease travels with the lid once it is
+  out from under the fold, and the loose skin above gathers and pulls out.
+  Still to do: the same for the lower lid, which only rises a little; skin
+  that bunches at the corners.
+- Skin relief is carried at three sizes from one baked tile. A second tile
+  with a different pattern, and pores that differ by place on the face
+  beyond the coarser nose, would hide the kinship between the sizes.
 - Lashes that curl in depth and cast a soft shadow on the eye.
 - A tear that actually forms and runs, rather than only a brighter tear line.
+- An eye of the subject's own, further (lash colour, thickness and length,
+  the lower lashes, the size, colour and grain of the caruncle and its fold,
+  the skin's grain, oil, freckles and exact tone, the shadow under the eye
+  and the cast of the white are now each subject's own: settled from their
+  number, leaning the way their file points, with the file's own values
+  kept): the same for the Classic eye, which takes only the skin's tone;
+  the brow; the lid shape's finer proportions said in the file instead of
+  drawn from the number; more make-up (coloured mascara and liner on the
+  lower lid are in; coloured liner on the upper lid, glitter, a painted
+  mark at the corner are not); something that changes from one day to the next
+  (a bad night, a cold) on top of what never does.
+- The eye as a ball, further. The white now ends where the ball turns out of
+  sight, short of both corners. In the inner corner the fold (plica: a
+  narrow crescent, hollow toward the iris) and the small caruncle beyond the
+  ball's edge are a surface of their own in front of it, lit by their own
+  slope; the tear duct opens on the lower lid's rim. Still to do: the outer
+  corner, where past the ball's edge there is only a shaded pocket of pink
+  (the lids there should wrap round the ball, which means giving the lids
+  real depth instead of an outline); the lids rounding off about the
+  caruncle; the fold stretching and gathering as the eye turns; the Classic
+  eye, which keeps its painted corner.
 - Eyebrows, for the wider shots, and brow movement as expression.
 - Pupil shape that goes slightly irregular at small sizes.
 - Micro-expressions, further (flickers of expression, lid tremor and sweat
@@ -17,10 +52,21 @@ Nothing here is scheduled.
   not been retuned for a player who also uses the scope; crow's feet at the
   outer corner on a flinch; flickers that differ by kind of question;
   blur on the flicker itself.
-- A true reflection in the cornea. The window in the eye is drawn to the
-  same pattern as the room's and driven by the same lighting, but it is not
-  the room's window: that one is behind the subject. A real one would mean
-  giving the room a wall and a window on the examiner's side.
+- A true reflection in the cornea, further. What shows through the window in
+  the eye is now the real view out, drawn every frame and mirrored: every
+  craft in its own shape, where it is. The window's frame, blind and rain in
+  the reflection are still the eye's own drawing of them.
+- Under the lamp the lashes throw their shadows up the lid and up the eye, and
+  the caruncle and its fold across the white. Not done: the lid's fold and
+  the bag under the eye (at the lamp's angle they are too shallow to throw
+  any: they show by how they face it); the light that crosses the front of
+  the eye and gathers at the far edge of the iris; the same shadows for the
+  searchlight.
+- The machine's lamp lights the eye from the bottom left, with a glow under
+  the skin and in the white where its light scatters. Further: scattering
+  for the window's light too, by the same means; light let through the thin
+  edge of the iris; the lamp seen lit on the machine from the examiner's
+  seat as more than a small bright face; a larger, softer lamp in the cornea.
 - Scope camera, further: a focus the examiner can pull by hand; out-of-focus
   highlights with the shape of the lens's iris; motion blur without the
   faint stepping a very fast eye movement shows close in; a cheaper lens
@@ -43,13 +89,26 @@ Nothing here is scheduled.
 ## Machine and room
 
 - Traffic, further (craft now fly spline paths in three dimensions outside
-  the window: near lanes, the middle air, far lanes, a rare slow hauler with
-  searchlights, and a rarer advertising barge with a lit screen, a jingle
+  the window: near lanes, the middle air, far lanes, a rare slow hauler that
+  comes to the window, hovers there with its searchlights and leaves another
+  way, and a rarer advertising barge with a lit screen, a jingle
   and an announcer, recorded ahead and heard as if through a wall, who names
   each advert as it comes up, one of them in Mandarin): more adverts, and
-  moving ones; more languages; craft that bank into their turns.
+  moving ones; more languages; middle-air craft standing dark against a
+  flyer's light as the close ones now do (its lit haze is drawn at one depth,
+  beyond the close traffic and in front of the far); a searchlight's beam seen as a shaft in the
+  room's smoke (the beams are cut off at the outside wall for now); more
+  designs, now that a hull is a few lines (`craft.ts`); windows that are lit
+  from inside; craft that give way to each other in flight (for now each
+  flight is checked against the others before it sets out, and one that
+  would come too close is not flown).
 
 - Hand-modelled machine (Blender, GLB) to replace the code-built geometry.
+- The table's reflection, further: it is now sharp at the machine's foot and
+  blurs with distance from it, and the wood is dark there, which is what
+  seats the machine. It does this from where the machine stands, not from
+  how far away each reflected thing really is: a proper version would keep
+  the depth of the mirrored view and blur by that.
 - Make the sensor arm and lens a visible feature rather than tucked behind
   the housing.
 - A visible table surface with reflections of the screens.
@@ -67,6 +126,11 @@ Nothing here is scheduled.
 - The small monitors are hard to read at their on-screen size: add a way to
   enlarge one, or a zoomed inset.
 - Remove the constant offset in measured latency (detection lag).
+- The light reflex, further (the pupil now answers to all the light in the
+  room, with a real delay and a slow recovery, and the machine marks the
+  readings it spoils): the reference examiners interview in a steady light,
+  so the difficulty curve does not yet account for it; a readout of the
+  room's light level beside the pupil trace; the lids narrowing in a beam.
 
 ## Performance
 
@@ -118,9 +182,10 @@ Nothing here is scheduled.
 - Roll the subject's nature on the server so it cannot be read from the
   browser's developer tools.
 - A case log: past subjects, verdicts and transcripts.
-- Replay, further: step frame by frame; replay any earlier question from the
-  case file, not only the last; mark the flicker on a strip beside the
-  counter.
+- Replay was taken out: it showed the eye as it was but the traffic in its
+  reflection as it is now. To bring it back, the view out of the window would
+  have to be kept on the tape as well (or the traffic made to run from a
+  clock that can be wound back).
 - Notes, further: have the machine compare a retelling with the pinned
   original and show what changed; pin a claim from the dossier.
 - Pushing back, further (a subject pressed too far now gets up and leaves,
@@ -139,3 +204,24 @@ Nothing here is scheduled.
   developer console is on a key): one key to fold everything away at once;
   panels that can be dragged; a folded interview panel that still shows the
   line being spoken.
+
+## Room
+
+- The room is set out in `src/scene/layout.ts`: examiner at the long side of
+  the table, subject at its right-hand end looking into the lens, window ahead
+  of the subject and to their right. The subject is never seen. To do: a
+  shoulder, a hand going to the ashtray, a shadow on the table; the table's
+  end itself (it is drawn as running on); the window's light on the eye taken
+  from the layout instead of matched to it by a test; the pupil closing a
+  little as the eye turns to the window's light; a subject who looks at the
+  examiner, off to their left, when challenged.
+
+## Monitors
+
+- The tubes' phosphor stripes and scan lines have a pitch of their own and are
+  taken in exactly by each pixel of the view, so they beat against it (moire)
+  as the view closes in. The pattern still shifts when the automatic
+  resolution changes, since the view's pixels are one of the two grids:
+  holding the resolution steady while in the monitor view would stop that.
+  Also: a dot-triad (shadow mask) tube as an alternative to the slot mask;
+  interlace flicker between the two fields; phosphor persistence on motion.

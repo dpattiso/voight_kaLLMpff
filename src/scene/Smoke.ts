@@ -243,7 +243,13 @@ void main() {
 }
 `;
 
-/** A breath of cigarette smoke rising from the subject's side of the table. */
+/**
+ * A breath of cigarette smoke from the subject, who sits out of view to the right: it drifts
+ * into the picture from that side, slowly, losing way as it comes, rising and thinning.
+ */
+/** How far the breath travels across the room before it is gone. */
+export const PUFF_DRIFT = 4.4;
+
 export class SmokePuff {
   readonly mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
   private age = 99;
@@ -274,16 +280,18 @@ export class SmokePuff {
   update(dt: number): void {
     if (!this.mesh.visible) return;
     this.age += dt;
-    const life = 9;
+    const life = 16;
     if (this.age > life) {
       this.mesh.visible = false;
       return;
     }
     const u = this.age / life;
     const m = this.mesh;
-    m.position.set(this.origin[0] - 0.9 * u, this.origin[1] + 2.6 * u, this.origin[2]);
-    m.scale.setScalar(0.55 + 1.3 * u);
-    m.material.uniforms.uAmount.value = Math.min(1, this.age / 0.6) * (1 - u) * (1 - u) * 0.9;
+    // blown toward the machine, it covers most of its ground early and then hangs
+    const come = 1 - (1 - u) * (1 - u);
+    m.position.set(this.origin[0] - PUFF_DRIFT * come, this.origin[1] + 0.5 * u + 1.6 * u * u, this.origin[2]);
+    m.scale.setScalar(0.6 + 1.5 * u);
+    m.material.uniforms.uAmount.value = Math.min(1, this.age / 2.2) * (1 - u) * (1 - u) * 0.9;
     m.material.uniforms.uDrift.value = this.age;
   }
 }

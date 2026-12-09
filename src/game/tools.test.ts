@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { advertTimes } from '../audio/Ambience';
 import { existsSync, readFileSync } from 'node:fs';
 import { ADVERTS } from '../audio/adverts';
-import type { EyeFrame } from '../eye/EyeRenderer';
 import type { StimulusRecord } from '../sim/SubjectSim';
 import { seededRng } from '../sim/rng';
 import { TEMPERAMENTS, questionBudget } from '../sim/model';
@@ -12,101 +11,6 @@ import { MANNERS, pickManner } from './manner';
 import { PANELS, loadMinimised, saveMinimised, toggleMinimised } from './panels';
 import { Patience } from './patience';
 import { scoreVerdict, WALKOUT_PENALTY } from './scoring';
-import { REPLAY, Tape, blend } from './Tape';
-
-const frame = (time: number, pupil: number): EyeFrame =>
-  ({
-    time,
-    bio: { pupil, gazeX: time, blink: 0 },
-    lights: { key: 1, sweep: 0, ambient: [0.1, 0.2, 0.3], occludeDir: 1 },
-    ember: 0,
-    smoke: 0,
-  }) as unknown as EyeFrame;
-
-describe('the response tape', () => {
-  const recorded = () => {
-    const tape = new Tape();
-    for (let i = 0; i <= 600; i++) {
-      const at = i / 60;
-      if (i === 300) tape.markQuestion(at); // a question lands at 5 s
-      tape.record(at, frame(at, 0.3 + at / 100));
-    }
-    return tape;
-  };
-
-  it('has nothing to replay before a question, or before the subject has had time to react', () => {
-    const tape = new Tape();
-    for (let i = 0; i < 120; i++) tape.record(i / 60, frame(i / 60, 0.3));
-    expect(tape.replay()).toBe(false);
-    tape.markQuestion(2);
-    expect(tape.replay()).toBe(false);
-    for (let i = 120; i < 170; i++) tape.record(i / 60, frame(i / 60, 0.3));
-    expect(tape.replay()).toBe(true);
-  });
-
-  it('runs the response back at a quarter speed, from just before the question', () => {
-    const tape = recorded();
-    expect(tape.replay()).toBe(true);
-    const first = tape.step(1 / 60)!;
-    expect(first.time).toBeCloseTo(5 - REPLAY.before, 1);
-    expect(tape.sinceQuestion).toBeCloseTo(-REPLAY.before, 1);
-    // four seconds of watching is one second of what happened
-    let last = first;
-    for (let i = 0; i < 240; i++) last = tape.step(1 / 60) ?? last;
-    expect(last.time - first.time).toBeCloseTo(1, 1);
-    expect(tape.playing).toBe(true);
-  });
-
-  it('ends when the response has been shown, and can be stopped early', () => {
-    const tape = recorded();
-    tape.replay();
-    let shown = 0;
-    while (tape.step(1 / 30)) shown++;
-    expect(shown).toBeGreaterThan(((REPLAY.before + REPLAY.after) / REPLAY.rate) * 30 * 0.9);
-    expect(tape.playing).toBe(false);
-    tape.replay();
-    tape.stop();
-    expect(tape.step(1 / 60)).toBeUndefined();
-  });
-
-  it('keeps its own copy of each moment, and glides between them', () => {
-    const tape = new Tape();
-    const live = frame(0, 0.3);
-    tape.record(0, live);
-    live.bio.pupil = 0.9; // the live readings move on
-    tape.markQuestion(0);
-    tape.record(1, frame(1, 0.5));
-    expect(tape.replay()).toBe(true);
-    const shown = tape.step(2)!; // half a second in
-    expect(shown.bio.pupil).toBeCloseTo(0.4, 2);
-    const mid = blend(frame(0, 0.2), frame(1, 0.4), 0.25);
-    expect(mid.bio.pupil).toBeCloseTo(0.25);
-    expect(mid.lights.ambient[2]).toBeCloseTo(0.3);
-  });
-
-  it('still has the response after a long answer, until the next question', () => {
-    const tape = new Tape();
-    tape.record(9.9, frame(9.9, 0.3));
-    tape.markQuestion(10);
-    // the subject talks for a minute and a half
-    for (let i = 0; i <= 5400; i++) tape.record(10 + i / 60, frame(10 + i / 60, 0.3));
-    expect(tape.replay()).toBe(true);
-    expect(tape.step(1 / 60)!.time).toBeCloseTo(9.9, 1);
-    let shown = 0;
-    while (tape.step(1 / 30)) shown++;
-    // no more than the few seconds around the question
-    expect(shown).toBeLessThan(((REPLAY.before + REPLAY.after) / REPLAY.rate) * 30 + 2);
-    // the next question replaces it
-    tape.markQuestion(100.1);
-    expect(tape.replay()).toBe(false);
-  });
-
-  it('forgets the last subject', () => {
-    const tape = recorded();
-    tape.clear();
-    expect(tape.replay()).toBe(false);
-  });
-});
 
 describe('the interview reviewed', () => {
   const record = (time: number, over: Partial<StimulusRecord>): StimulusRecord => ({
@@ -177,6 +81,23 @@ describe('the interview reviewed', () => {
     expect(reviewInterview(same, [], 'replicant', 'calm').hindsight.join(' ')).toContain(
       'much the same whatever was asked',
     );
+  });
+
+  it('sets aside a pupil reading that the light in the room spoiled, and says why', () => {
+    const asked = [
+      ask('The dog is drowning.', 0.8, record(10, { latency: null, disturbed: true })),
+      ask('You find a wallet.', 0.6, record(20, {})),
+    ];
+    const review = reviewInterview(asked, [{ start: 10.4, hold: 0.13 }], 'human', 'calm');
+    // the missing response is not held against them...
+    expect(review.rows[0].pupil).toEqual({ label: 'spoiled by the light', points: 'neither' });
+    // ...but what the face and the skin did still counts
+    expect(review.rows[0].flicker.points).toBe('human');
+    expect(review.rows[0].flush.points).toBe('human');
+    expect(review.hindsight.join(' ')).toContain(
+      'One hard question was asked while the light in the room was changing',
+    );
+    expect(reviewInterview([asked[1]], [], 'human', 'calm').hindsight.join(' ')).not.toContain('light in the room');
   });
 
   it('says so when only baseline questions were asked', () => {

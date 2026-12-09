@@ -118,7 +118,8 @@ const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.l
 
 /** Aggregate the provoking questions (calibration ones are expected to draw nothing). */
 export function summarize(records: StimulusRecord[], minIntensity = 0.3): ResponseSummary {
-  const provoking = records.filter((r) => r.intensity >= minIntensity);
+  // (a reading taken while the light in the room was changing is no reading: the machine discards it)
+  const provoking = records.filter((r) => r.intensity >= minIntensity && !r.disturbed);
   const hits = provoking.filter((r) => r.latency !== null);
   return {
     meanLatency: mean(hits.map((r) => r.latency as number)),

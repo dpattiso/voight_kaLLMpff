@@ -74,7 +74,9 @@ export function reviewInterview(
     const delay = flick ? flick.start - r.time : 0;
 
     let pupil: Sign;
-    if (!provoking)
+    // (a pupil that the light in the room was moving at the time tells nothing either way)
+    if (r.disturbed) pupil = { label: 'spoiled by the light', points: 'neither' };
+    else if (!provoking)
       pupil =
         r.latency === null ? { label: 'steady', points: 'neither' } : { label: 'jumped at nothing', points: 'neither' };
     else if (r.latency === null) pupil = { label: 'no response', points: 'replicant' };
@@ -121,6 +123,11 @@ export function reviewInterview(
     );
     return { rows, hindsight };
   }
+  const spoiled = hard.filter((r) => r.pupil.label === 'spoiled by the light').length;
+  if (spoiled)
+    hindsight.push(
+      `${spoiled === 1 ? 'One hard question was' : `${spoiled} hard questions were`} asked while the light in the room was changing: something at the window, a beam through the blind. The pupil answers to light before it answers to anything else, so those pupil readings were thrown away. Wait for the window to clear before you ask.`,
+    );
   const kind = truth === 'human' ? 'a person' : 'a replicant';
   hindsight.push(
     `Over ${hard.length} provoking question${hard.length === 1 ? '' : 's'}, ${forTruth} reading${forTruth === 1 ? '' : 's'} pointed to ${kind} and ${against} pointed the other way.`,

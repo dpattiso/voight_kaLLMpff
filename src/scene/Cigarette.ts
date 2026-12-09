@@ -15,6 +15,14 @@ export class Cigarette {
   ember = 0;
   /** 0 clear .. 1 thick. Smoke between the eye and the lens. */
   smoke = 0;
+  /**
+   * How far the last breath of smoke has climbed past the eye: 0 still below
+   * the picture, 1 over the whole of it. It comes up from the cigarette, so it
+   * reaches the lower lid first.
+   */
+  smokeRise = 1;
+  /** Seconds since the last breath out. */
+  private breathAge = 99;
   /** Called at the moment the smoke is breathed out. */
   onExhale: () => void = () => {};
   private dragLeft = 0;
@@ -23,7 +31,8 @@ export class Cigarette {
   light(on: boolean): void {
     this.lit = on;
     this.dragLeft = 0;
-    if (!on) this.smoke = 0;
+    this.breathAge = 99;
+    this.smoke = 0;
   }
 
   /** Take a pull. The exhale follows DRAG_SECONDS later. */
@@ -41,12 +50,17 @@ export class Cigarette {
         target = 1;
         this.dragLeft -= dt;
         if (this.dragLeft <= 0) {
-          this.smoke = 1;
+          this.breathAge = 0;
           this.onExhale();
         }
       }
     }
     this.ember = approach(this.ember, target, target > this.ember ? 0.35 : 0.6, dt);
-    this.smoke *= Math.exp(-dt / 4.2);
+    // A breath of smoke does not arrive all at once. It drifts up from below and takes a
+    // second or two to reach the eye, thickening as it comes, and then thins away over several.
+    this.breathAge += dt;
+    const a = this.breathAge;
+    this.smoke = 1.55 * (1 - Math.exp(-a / 1.0)) * Math.exp(-a / 4.4);
+    this.smokeRise = 1 - Math.exp(-a / 1.5);
   }
 }

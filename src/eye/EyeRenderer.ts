@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { individualLook } from './look';
 import type { LightState } from '../scene/LightRig';
 import type { Biometrics } from '../sim/SubjectSim';
 import {
@@ -62,10 +63,79 @@ const FOCUS_DEPTH = 1.25;
 /** How quickly things soften away from that depth: blur radius, in picture units, per unit of depth. */
 const APERTURE = 0.022;
 
+/**
+ * The way to the window's light, in the eye's picture: x to the picture's right, y up, z out
+ * toward the lens. It comes from the picture's left, the side the nose is on, because that is
+ * where the window is from the subject's seat (layout.ts); and from above, because it is the
+ * sky's light, coming down through the blind.
+ */
+export const WINDOW_LIGHT = new THREE.Vector3(-0.447, 0.616, 0.648);
+
+/**
+ * The way to the machine's own lamp, in the eye's picture (as WINDOW_LIGHT): it stands beside
+ * the lens, low and on the nose's side, and lights the eye from the bottom left of the picture.
+ */
+export const MACHINE_LAMP = new THREE.Vector3(-0.7, -0.5, 0.5).normalize();
+
+/**
+ * How much the scope takes in at its widest (zoom 1): at most this much up and down (half the
+ * picture's height, in the eye's units), and at most SCOPE_ACROSS to either side of its middle
+ * on a wide screen. Nothing beyond that is ever shown.
+ */
+export const SCOPE_WIDE = 0.95;
+const SCOPE_ACROSS = 1.72;
+/**
+ * Where the widest view stops on the nose's side, across the picture: at the inner corner of
+ * the eye, with the caruncle just inside it. There is no going past that.
+ */
+export const SCOPE_STOPS = -1.81;
+/** How high the widest view is aimed, in the eye's units. */
+const SCOPE_AIM_Y = 0.1;
+
+/** Half the height of the scope's widest view, for a picture of this shape. */
+export function scopeWide(aspect: number): number {
+  return Math.min(SCOPE_WIDE, SCOPE_ACROSS / aspect);
+}
+
+/**
+ * Where the scope's picture is centred and how much it takes in.
+ *   zoom    1 the whole eye; higher closes in
+ *   aspect  the picture's width over its height
+ *   iris    where the iris is
+ *   pan     how far the examiner has moved the picture, in the eye's units
+ * Close in, the lens follows the iris, and the examiner may move it about from
+ * there: but only within what the widest view takes in. The pan that could be
+ * used is given back, so that one that could not does not build up.
+ */
+export function scopeFraming(
+  zoom: number,
+  aspect: number,
+  iris: { x: number; y: number },
+  pan: { x: number; y: number } = { x: 0, y: 0 },
+): { x: number; y: number; scale: number; panX: number; panY: number } {
+  const z = Math.max(zoom, 1);
+  const wide = scopeWide(aspect);
+  const scale = wide / z;
+  const follow = THREE.MathUtils.clamp((z - 1) / 1.5, 0, 1);
+  // the widest view: its edge on the nose's side is at the inner corner, whatever the picture's shape
+  const wideX = SCOPE_STOPS + wide * aspect,
+    wideY = SCOPE_AIM_Y - SCOPE_CENTRE.y * wide;
+  const aimX = wideX + SCOPE_CENTRE.x * wide;
+  const baseX = THREE.MathUtils.lerp(aimX, iris.x, follow) - SCOPE_CENTRE.x * scale;
+  const baseY = THREE.MathUtils.lerp(SCOPE_AIM_Y, iris.y, follow) - SCOPE_CENTRE.y * scale;
+  const roomX = (wide - scale) * aspect,
+    roomY = wide - scale;
+  const x = THREE.MathUtils.clamp(baseX + pan.x, wideX - roomX, wideX + roomX);
+  const y = THREE.MathUtils.clamp(baseY + pan.y, wideY - roomY, wideY + roomY);
+  return { x, y, scale, panX: x - baseX, panY: y - baseY };
+}
+
 /** How the scope's camera is set for one frame. */
 export interface ScopeShot {
   /** 1 shows the whole eye; higher closes in on the iris and follows it. */
   zoom: number;
+  /** How far the examiner has moved the picture about, in the eye's units (see scopeFraming). */
+  pan?: { x: number; y: number };
   exposure: number;
   /** How far the focus is off the iris, in depth units: the lens catching up after the subject leans in or back. */
   defocus: number;
@@ -80,6 +150,8 @@ export interface EyeFrame {
   ember: number;
   /** 0..1 smoke drifting past the eye. */
   smoke: number;
+  /** How far up the picture that smoke has climbed, 0 below it .. 1 all of it. Taken as all of it if not given. */
+  smokeRise?: number;
 }
 
 export interface IrisPreset {
@@ -126,6 +198,39 @@ export interface EyeLook {
    * them further in whatever this says. Left out, the eye is ordinary.
    */
   veinReach?: number;
+  // What follows is left out of most files and settled from the subject's own
+  // number instead (see look.ts): a file gives one only where it matters to
+  // who the subject is.
+  /** The lashes' own colour, before any mascara, linear RGB. */
+  lashColor?: [number, number, number];
+  /** How thickly the lashes grow: about 0.6 (sparse) to 1.35 (thick). 1 is ordinary. */
+  lashDensity?: number;
+  /** How long they are: about 0.85 to 1.2. */
+  lashLength?: number;
+  /** How much there is of the lower lashes: about 0.45 (hardly any) to 1.25. */
+  lowerLashes?: number;
+  /** The caruncle's size: about 0.8 to 1.2. */
+  caruncleSize?: number;
+  /** How deep the colour of the flesh in the inner corner is: 0 pale pink .. 1 red. */
+  fleshDepth?: number;
+  /** How lumpy and grainy that flesh is: about 0.55 (smooth) to 1.45. */
+  fleshGrain?: number;
+  /** How coarse the skin's grain is: about 0.6 (fine) to 1.6 (coarse, open-pored). */
+  pores?: number;
+  /** How oily the skin is: about 0.55 (matt) to 1.45 (shiny). */
+  sheen?: number;
+  /** 0 none .. 1 deep shadows under the eye. */
+  underEye?: number;
+  /** 0 clear skin .. 1 heavily freckled, with more moles. */
+  freckles?: number;
+  /** The cast of the white of the eye, as a tint: bluish in the young, yellowed in the old. */
+  whiteTone?: [number, number, number];
+  /** The colour of the mascara, linear RGB: black unless something else is worn. It shows only as far as `lashes` puts mascara on. */
+  mascaraColor?: [number, number, number];
+  /** 0 none .. 1 heavy liner along the lower lid. */
+  lowerLiner?: number;
+  /** That liner's colour, linear RGB. */
+  linerColor?: [number, number, number];
 }
 
 export const DEFAULT_LOOK: EyeLook = {
@@ -141,6 +246,13 @@ export const DEFAULT_LOOK: EyeLook = {
   shadowColor: [0.1, 0.09, 0.1],
   lashes: 0.15,
 };
+
+/** A view out of the window with nothing in it: the glow of the city and no more. */
+function clearSky(): THREE.DataTexture {
+  const sky = new THREE.DataTexture(new Float32Array([4.5, 3.87, 2.97, 1]), 1, 1, THREE.RGBAFormat, THREE.FloatType);
+  sky.needsUpdate = true;
+  return sky;
+}
 
 /** Renders the procedural eye into a texture that the CRT screen samples. */
 export class EyeRenderer {
@@ -276,7 +388,7 @@ export class EyeRenderer {
   });
   // The cinematic eye's blood vessels: grown as geometry and drawn where the stronger shows through.
   private readonly veinBake = new THREE.WebGLRenderTarget(VEIN_SIZE, VEIN_SIZE, {
-    format: THREE.RGFormat,
+    format: THREE.RGBAFormat,
     depthBuffer: false,
     minFilter: THREE.LinearMipmapLinearFilter,
     magFilter: THREE.LinearFilter,
@@ -327,19 +439,29 @@ export class EyeRenderer {
       uColInner: { value: new THREE.Vector3() },
       uColOuter: { value: new THREE.Vector3() },
       uColRim: { value: new THREE.Vector3() },
-      uKeyDir: { value: new THREE.Vector3(-0.447, 0.616, 0.648) },
+      uKeyDir: { value: WINDOW_LIGHT.clone() },
       uKeyCol: { value: new THREE.Vector3(1.3, 1.22, 1.1) },
       uSweepDir: { value: new THREE.Vector3(0.6, 0.3, 0.74) },
       uSweepCol: { value: new THREE.Vector3() },
       uAmbient: { value: new THREE.Vector3(0.15, 0.19, 0.21) },
       uEmberCol: { value: new THREE.Vector3() },
+      uLampDir: { value: MACHINE_LAMP.clone() },
+      uLampCol: { value: new THREE.Vector3() },
       uBlinds: { value: 0 },
       uSkin: { value: new THREE.Vector3() },
       uAge: { value: 0 },
       uLiner: { value: 0 },
       uBloodshot: { value: 0 },
       uTears: { value: 0 },
+      uLashCol: { value: new THREE.Vector3(0.04, 0.026, 0.018) },
+      uLashForm: { value: new THREE.Vector3(1, 1, 1) },
+      uFlesh: { value: new THREE.Vector3(1, 0.45, 1) },
+      uSkinForm: { value: new THREE.Vector4(1, 1, 0.1, 0.05) },
+      uWhite: { value: new THREE.Vector3(1, 1, 1) },
+      uMascara: { value: new THREE.Vector3(0.008, 0.006, 0.006) },
+      uLowerLine: { value: new THREE.Vector4(0.02, 0.018, 0.02, 0) },
       uSmoke: { value: 0 },
+      uSmokeRise: { value: 1 },
       uTilt: { value: 0.04 },
       uOpen: { value: 1 },
       uRound: { value: 0 },
@@ -347,9 +469,8 @@ export class EyeRenderer {
       uShadow: { value: 0 },
       uShadowCol: { value: new THREE.Vector3() },
       uLash: { value: 0.15 },
-      uOcclude: { value: new THREE.Vector4(0, 0, 1, 0) },
+      tWindow: { value: clearSky() },
       uSweepX: { value: 0 },
-      uCraft: { value: new THREE.Vector2(1, 0) },
       uFrame: { value: new THREE.Vector3(0, 0, 1) },
       uWeight: { value: 1 },
       uSquint: { value: 0 },
@@ -421,11 +542,13 @@ export class EyeRenderer {
     u.uHeadScale.value = bio.headScale;
     u.uHeadRoll.value = bio.headRoll;
     // the eyes widen a touch as the response peaks, and narrow against smoke
-    u.uLidLift.value = 0.035 * bio.response - 0.05 * smoke;
+    // (and they close a good way against a light shone in them)
+    u.uLidLift.value = 0.035 * bio.response - 0.05 * smoke - 0.2 * bio.wince;
     u.uTears.value = Math.min(1, bio.tears + 0.3 * smoke);
     u.uSmoke.value = smoke;
+    u.uSmokeRise.value = frame.smokeRise ?? 1;
     // the face around the eye: smoke makes anyone squint
-    u.uSquint.value = Math.min(1, bio.squint + 0.5 * smoke);
+    u.uSquint.value = Math.min(1, bio.squint + 0.5 * smoke + 0.8 * bio.wince);
     u.uBrow.value = bio.brow;
     u.uTremor.value = bio.tremor;
     u.uSweat.value = bio.sweat;
@@ -542,7 +665,9 @@ export class EyeRenderer {
     renderer.autoClear = autoClear;
   }
 
-  setLook(look: EyeLook): void {
+  /** seed: the subject's own number, from which everything their file leaves unsaid is settled. */
+  setLook(given: EyeLook, seed = 0): void {
+    const look = individualLook(given, seed);
     const u = this.uniforms;
     (u.uSkin.value as THREE.Vector3).fromArray(look.skin);
     u.uAge.value = look.age;
@@ -555,21 +680,40 @@ export class EyeRenderer {
     u.uShadow.value = look.shadow;
     (u.uShadowCol.value as THREE.Vector3).fromArray(look.shadowColor);
     u.uLash.value = look.lashes;
-    u.uVeinReach.value = look.veinReach ?? 0.3;
+    u.uVeinReach.value = look.veinReach;
+    (u.uLashCol.value as THREE.Vector3).fromArray(look.lashColor);
+    (u.uLashForm.value as THREE.Vector3).set(look.lashDensity, look.lashLength, look.lowerLashes);
+    (u.uFlesh.value as THREE.Vector3).set(look.caruncleSize, look.fleshDepth, look.fleshGrain);
+    (u.uSkinForm.value as THREE.Vector4).set(look.pores, look.sheen, look.underEye, look.freckles);
+    (u.uWhite.value as THREE.Vector3).fromArray(look.whiteTone);
+    (u.uMascara.value as THREE.Vector3).fromArray(look.mascaraColor);
+    (u.uLowerLine.value as THREE.Vector4).set(...look.linerColor, look.lowerLiner);
+  }
+
+  /**
+   * Give the eye the view out of the window to reflect: a picture of what is
+   * outside at this moment, clear sky the colour of the city's glow (see
+   * WindowView.ts). Until it is given one it reflects an empty sky.
+   */
+  setWindowView(view: THREE.Texture): void {
+    this.uniforms.tWindow.value = view;
   }
 
   /** Light the eye from the room's current lighting. ember: 0..1 glow of a cigarette. */
   setLights(light: LightState, ember: number): void {
     const u = this.uniforms;
-    (u.uKeyCol.value as THREE.Vector3).set(1.3, 1.22, 1.1).multiplyScalar(light.key);
+    // The cinematic eye is lit by the machine's lamp first, and the room only fills in its
+    // shadows: the window is a long way off and the lamp a hand away. (The window is as bright
+    // as ever where the eye mirrors it; it is what it sheds on the face that is little.)
+    const fill = this.current === 'cinematic' ? this.fill : 1;
+    (u.uKeyCol.value as THREE.Vector3).set(1.3, 1.22, 1.1).multiplyScalar(light.key * fill);
     (u.uSweepDir.value as THREE.Vector3).set(light.sweepX * 0.85, 0.28, 0.6).normalize();
     (u.uSweepCol.value as THREE.Vector3).set(0.95, 1.02, 1.12).multiplyScalar(light.sweep);
-    (u.uAmbient.value as THREE.Vector3).fromArray(light.ambient);
+    (u.uAmbient.value as THREE.Vector3).fromArray(light.ambient).multiplyScalar(fill);
     (u.uEmberCol.value as THREE.Vector3).set(1.6, 0.62, 0.2).multiplyScalar(ember);
+    (u.uLampCol.value as THREE.Vector3).set(1.0, 0.86, 0.56).multiplyScalar(this.lamp);
     u.uBlinds.value = light.blinds;
-    (u.uOcclude.value as THREE.Vector4).set(light.occlude, light.occludeX, light.occludeDir, light.occludeY);
     u.uSweepX.value = light.sweepX;
-    (u.uCraft.value as THREE.Vector2).set(Math.max(light.occludeSize, 0.2), light.occludeBoxy);
   }
 
   /** Point the eye's camera: the picture's centre and how much it takes in (1 is the machine's own framing). */
@@ -614,6 +758,18 @@ export class EyeRenderer {
    * each frame, so a darting eye or a blink is smeared; the lens is sharp at
    * one depth only; bright points flare.
    */
+  /** How bright the machine's own lamp is on the eye: 0 off, about 1 as built. Only the cinematic eye is lit by it. */
+  lamp = 1.6;
+  /**
+   * How much of the room's own light (the window's, and the glow of the room) falls on the
+   * cinematic eye beside the lamp's: 1 as much as the room has, less to leave the lamp the
+   * main light. A searchlight in the window is not held back: that floods everything.
+   */
+  fill = 0.28;
+
+  /** How much of the pan last asked of the scope it could use. */
+  readonly scopePan = { x: 0, y: 0 };
+
   renderScope(renderer: THREE.WebGLRenderer, shot: ScopeShot): void {
     this.bake(renderer);
     const size = renderer.getDrawingBufferSize(new THREE.Vector2());
@@ -623,13 +779,13 @@ export class EyeRenderer {
     }
     const u = this.uniforms;
     const now = this.pose();
-    // Wide, the whole eye sits clear of the examiner's panels. Close in, the lens follows the iris.
-    const follow = Math.min(1, (shot.zoom - 1) / 1.5);
-    const scale = 1.3 / shot.zoom;
+    // Wide, the whole eye sits clear of the examiner's panels. Close in, the lens follows the iris,
+    // and the examiner can move it about within what the wide view takes in.
     const irisX = now.headX + (0.16 + now.gazeX) * now.headScale;
     const irisY = now.headY + now.gazeY * now.headScale;
-    const x = THREE.MathUtils.lerp(0.23, irisX, follow) - SCOPE_CENTRE.x * scale;
-    const y = THREE.MathUtils.lerp(0, irisY, follow) - SCOPE_CENTRE.y * scale;
+    const { x, y, scale, panX, panY } = scopeFraming(shot.zoom, size.x / size.y, { x: irisX, y: irisY }, shot.pan);
+    this.scopePan.x = panX;
+    this.scopePan.y = panY;
     this.aim(size.x, size.y, x, y, scale);
     const pixelsPerUnit = size.y / (2 * scale);
 

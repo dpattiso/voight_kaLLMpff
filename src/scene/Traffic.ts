@@ -1,6 +1,8 @@
+import { EXAMINER, throughTheWindow } from './layout';
 import * as THREE from 'three';
 import type { Rng } from '../sim/rng';
-import { WINDOW } from './windowPattern';
+import { AMBER, HEAD, TAIL, bargeBody, designs, haulerBody, type Design } from './craft';
+import { OUTSIDE_LAYER, WINDOW } from './windowPattern';
 
 // The traffic outside the window. Every craft is a real object flying a path
 // through the air beyond the glass, seen through the slats of the blind:
@@ -10,17 +12,25 @@ import { WINDOW } from './windowPattern';
 //   middle air    others crossing further off, smaller and slower to the eye;
 //   far lanes     a steady stream a long way out, mostly lights;
 //   the hauler    rarely, something very large and very slow: a municipal
-//                 hauler working its way along the building with its beacons
-//                 flashing and its searchlights playing over the windows;
+//                 hauler that comes into view, hangs in front of the building
+//                 for a few seconds turning to look it over, beacons flashing
+//                 and searchlights playing over the windows, then comes round
+//                 to some other heading and moves off nose first;
 //   the barge     rarer still, an advertising barge: a long hull carrying a
 //                 great lit screen that runs one advert after another and
 //                 washes the room in its colours as it drifts by.
+//
+// They are solid things, not cut-outs: each is a rounded hull with fittings on
+// it (craft.ts, hulls.ts), set on its path nose first, pitching as the path
+// climbs or falls and banking into its turns, with lamps on both flanks. And
+// they keep out of each other's way: no craft sets out on a flight that would
+// bring it within reach of another (see "Keeping them apart" below).
 //
 // Distance takes the colour out of things: a craft far off is pale against
 // the glow of the city, one close to is black.
 
 /** Where the examiner sits, near enough. Paths are laid out as seen from here through the window. */
-const EYE = new THREE.Vector3(0.3, 1.75, 11.2);
+export const EYE = EXAMINER;
 /** The glow of the city behind everything, as the blind lets it through. */
 export const SKY = new THREE.Color(1.0, 0.86, 0.66).multiplyScalar(4.5);
 
@@ -49,191 +59,42 @@ export interface TrafficShadow {
   size: number;
   /** 0 a speeder's sleek outline .. 1 a slab. */
   boxy: number;
+  /** The fraction of the window it stands in front of, 0 none .. 1 all of it. */
+  cover: number;
 }
 
 // ---------- the craft ----------
 
-/** A body cut from a side profile, nose toward +x, and given a width. */
-function profiled(points: Array<[number, number]>, width: number, smooth: boolean): THREE.BufferGeometry {
-  const shape = new THREE.Shape();
-  const pts = points.map(([x, y]) => new THREE.Vector2(x, y));
-  shape.moveTo(pts[0].x, pts[0].y);
-  if (smooth) shape.splineThru(pts.slice(1));
-  else for (const p of pts.slice(1)) shape.lineTo(p.x, p.y);
-  shape.closePath();
-  const g = new THREE.ExtrudeGeometry(shape, { depth: width, bevelEnabled: false, curveSegments: 8 });
-  g.translate(0, 0, -width / 2);
-  return g;
+// The hulls are dark against the sky, but they are not cut-outs: the glow of
+// the street comes up under them and the haze catches their edges, faintly,
+// so that a rounded hull reads as round and a turn shows as more than a
+// change of outline.
+const hullVertex = /* glsl */ `
+varying vec3 vNormal;
+varying vec3 vView;
+void main() {
+  vec4 world = modelMatrix * vec4(position, 1.0);
+  vNormal = normalize(mat3(modelMatrix) * normal);
+  vView = cameraPosition - world.xyz;
+  gl_Position = projectionMatrix * viewMatrix * world;
 }
-
-interface Design {
-  body: THREE.BufferGeometry;
-  /** Nose to tail. */
-  length: number;
-  /** Lamps: where, how big, what colour, and whether it flashes. */
-  lamps: Array<{ at: [number, number, number]; size: number; color: [number, number, number]; flash?: number }>;
+`;
+const hullFragment = /* glsl */ `
+precision highp float;
+uniform vec3 uColor;     // the hull in shadow, already paled by distance
+uniform vec3 uGlow;      // what there is to light it: the glow of the city
+uniform float uOpacity;
+varying vec3 vNormal;
+varying vec3 vView;
+void main() {
+  vec3 n = normalize(vNormal);
+  float under = max(-n.y, 0.0);                                   // the street, from below
+  float over = max(n.y, 0.0);                                     // the overcast, from above
+  float edge = pow(1.0 - abs(dot(n, normalize(vView))), 3.0);     // haze, where the surface turns away
+  vec3 col = uColor + uGlow * (0.035 * under + 0.01 * over + 0.05 * edge);
+  gl_FragColor = vec4(col, uOpacity);
 }
-
-const HEAD: [number, number, number] = [7, 8, 10];
-const TAIL: [number, number, number] = [10, 1.1, 0.5];
-const AMBER: [number, number, number] = [10, 5, 0.8];
-const BLUE: [number, number, number] = [1.5, 4, 12];
-
-function designs(): Design[] {
-  return [
-    // a sleek two-seater: long nose, one curve of canopy
-    {
-      body: profiled(
-        [
-          [-1.5, -0.2],
-          [1.35, -0.22],
-          [1.62, -0.06],
-          [0.95, 0.12],
-          [0.35, 0.42],
-          [-0.45, 0.47],
-          [-1.2, 0.26],
-          [-1.58, 0.1],
-        ],
-        1.15,
-        true,
-      ),
-      length: 3.2,
-      lamps: [
-        { at: [1.55, -0.05, 0.4], size: 0.07, color: HEAD },
-        { at: [-1.55, 0.05, 0.4], size: 0.07, color: TAIL },
-        { at: [-0.4, 0.5, 0], size: 0.05, color: BLUE, flash: 2.4 },
-      ],
-    },
-    // a cab: a plain wedge, low at the nose and tall and square at the back
-    {
-      body: profiled(
-        [
-          [-1.45, -0.28],
-          [1.45, -0.28],
-          [1.68, -0.12],
-          [0.15, 0.56],
-          [-1.05, 0.64],
-          [-1.5, 0.5],
-          [-1.56, -0.1],
-        ],
-        1.3,
-        false,
-      ),
-      length: 3.25,
-      lamps: [
-        { at: [1.62, -0.12, 0.45], size: 0.07, color: HEAD },
-        { at: [-1.55, 0.2, 0.45], size: 0.08, color: TAIL },
-        { at: [-0.6, 0.7, 0], size: 0.06, color: AMBER },
-      ],
-    },
-    // a van: all box, with a step down to the cab
-    {
-      body: profiled(
-        [
-          [-1.6, -0.32],
-          [1.45, -0.32],
-          [1.62, -0.06],
-          [1.55, 0.24],
-          [1.05, 0.62],
-          [-1.5, 0.66],
-          [-1.64, 0.3],
-        ],
-        1.4,
-        false,
-      ),
-      length: 3.3,
-      lamps: [
-        { at: [1.6, 0.0, 0.5], size: 0.08, color: HEAD },
-        { at: [-1.62, 0.1, 0.5], size: 0.07, color: TAIL },
-        { at: [-1.62, 0.55, 0.5], size: 0.05, color: AMBER, flash: 1.5 },
-      ],
-    },
-    // a skiff: long, low and open, with a fin at the tail
-    {
-      body: profiled(
-        [
-          [-1.75, -0.13],
-          [1.6, -0.15],
-          [1.95, -0.02],
-          [0.6, 0.1],
-          [0.2, 0.3],
-          [-0.4, 0.32],
-          [-1.0, 0.14],
-          [-1.45, 0.52],
-          [-1.72, 0.52],
-          [-1.82, 0.0],
-        ],
-        0.9,
-        true,
-      ),
-      length: 3.75,
-      lamps: [
-        { at: [1.9, -0.02, 0.3], size: 0.06, color: HEAD },
-        { at: [-1.78, 0.2, 0.3], size: 0.06, color: TAIL },
-        { at: [-1.6, 0.56, 0], size: 0.05, color: [9, 1, 1], flash: 3 },
-      ],
-    },
-  ];
-}
-
-/**
- * The hauler: a slab of a thing, a cab at the front and a long box behind,
- * hung about with beacons, running lights and searchlights.
- */
-function haulerBody(): THREE.BufferGeometry {
-  const parts: THREE.BufferGeometry[] = [];
-  const box = (w: number, h: number, d: number, x: number, y: number, z = 0) => {
-    const g = new THREE.BoxGeometry(w, h, d);
-    g.translate(x, y, z);
-    parts.push(g);
-  };
-  box(7.2, 3.3, 3.4, -1.1, 0.1); // the box
-  box(2.0, 2.3, 3.2, 3.5, -0.4); // the cab, set lower
-  box(0.5, 0.9, 3.0, 4.6, -1.0); // its chin
-  box(6.6, 0.3, 3.0, -1.1, 1.9); // roof rails
-  box(1.2, 0.5, 1.0, 0.8, 2.2); // a housing on the roof
-  box(0.25, 1.6, 0.25, -3.9, 2.4); // masts
-  box(0.2, 1.1, 0.2, 2.2, 2.0);
-  for (const x of [-3.4, -1.1, 1.2]) box(1.5, 0.5, 2.6, x, -1.8); // lift pods underneath
-  // merged by hand: three's merge helper lives in the examples, and this is a handful of boxes
-  const position: number[] = [];
-  for (const g of parts) {
-    const flat = g.toNonIndexed();
-    position.push(...(flat.getAttribute('position').array as Float32Array));
-    flat.dispose();
-    g.dispose();
-  }
-  const merged = new THREE.BufferGeometry();
-  merged.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
-  return merged;
-}
-
-/** The advertising barge: a long shallow hull, a deckhouse aft, and the back of a great screen standing on it. */
-function bargeBody(): THREE.BufferGeometry {
-  const parts: THREE.BufferGeometry[] = [];
-  const box = (w: number, h: number, d: number, x: number, y: number, z = 0) => {
-    const g = new THREE.BoxGeometry(w, h, d);
-    g.translate(x, y, z);
-    parts.push(g);
-  };
-  box(11.4, 1.1, 3.2, 0, -1.95); // the hull
-  box(1.3, 0.7, 2.4, 6.1, -1.85); // its bow
-  box(8.0, 0.5, 1.3, 0, -2.7); // keel
-  box(2.2, 1.3, 2.4, -4.4, -0.75); // deckhouse
-  box(0.3, 2.9, 0.3, -5.0, 1.3); // mast
-  box(7.1, 4.1, 0.3, 0.7, 1.0); // the screen's back and frame
-  for (const x of [-2.2, 0.7, 3.6]) box(0.3, 1.0, 0.3, x, -1.2); // what it stands on
-  const position: number[] = [];
-  for (const g of parts) {
-    const flat = g.toNonIndexed();
-    position.push(...(flat.getAttribute('position').array as Float32Array));
-    flat.dispose();
-    g.dispose();
-  }
-  const merged = new THREE.BufferGeometry();
-  merged.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
-  return merged;
-}
+`;
 
 /** The adverts the barge runs: for each, the colour it throws into the room. Their artwork is drawn in adArtwork(). */
 const ADVERTS: Array<[number, number, number]> = [
@@ -341,6 +202,20 @@ const screenVertex = /* glsl */ `
 varying vec2 vUv;
 void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
 `;
+// A searchlight turned on the window is seen as what it is: a lamp, on the craft, pointed
+// at you. A hard bright core and a wide halo round it, where the lamp is.
+const glareFragment = /* glsl */ `
+precision highp float;
+varying vec2 vUv;
+uniform float uLevel;
+void main() {
+  vec2 c = vUv * 2.0 - 1.0;
+  float r2 = dot(c, c);
+  float light = 16.0 * exp(-r2 * 46.0) + 3.4 * exp(-r2 * 3.6);
+  gl_FragColor = vec4(vec3(0.75, 0.86, 1.0) * uLevel * light * smoothstep(1.0, 0.6, r2), 1.0);
+}
+`;
+const glareGeometry = new THREE.PlaneGeometry(1, 1);
 const screenFragment = /* glsl */ `
 precision highp float;
 varying vec2 vUv;
@@ -364,7 +239,7 @@ void main() {
 
 interface Craft {
   root: THREE.Group;
-  bodies: THREE.MeshBasicMaterial[];
+  bodies: THREE.ShaderMaterial[];
   ghosts: THREE.Mesh[];
   lamps: Array<{ mesh: THREE.Mesh; flash: number; phase: number }>;
   path: THREE.CatmullRomCurve3;
@@ -382,17 +257,144 @@ interface Craft {
   /** Seconds it takes to cross the window itself. */
   cross: number;
   /** For the hauler: its searchlights, and the angle each is turned to. */
-  beams: Array<{ pivot: THREE.Group; rate: number; phase: number }>;
+  beams: Array<{
+    pivot: THREE.Group;
+    rate: number;
+    phase: number;
+    glare: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
+  }>;
   /** A far lane's craft goes round again when it runs out of sky. */
   loops: boolean;
+  /** For the hauler: its call at the building. */
+  visit?: Visit;
+  /** How steeply it leans into a turn (0 for the great craft, which stay level). */
+  bank: number;
+  /** The room it needs about its centre: half its reach across, up and through, with something to spare. */
+  room: THREE.Vector3;
+  /** Its own timing for the small rocking of a thing in the air. */
+  rock: number;
+  /** A number of its own, for telling it from the others. */
+  serial: number;
+}
+
+/** A craft that can be seen through the window from somewhere in the room. */
+export interface Sight {
+  id: number;
+  kind: 'car' | 'hauler' | 'barge';
+  near: boolean;
+  /** Where it is. */
+  at: THREE.Vector3;
+  /** Where it stands in the window from there, -1..1 across and up. */
+  u: number;
+  v: number;
 }
 
 const lampGeometry = new THREE.SphereGeometry(1, 10, 8);
+
+/**
+ * A searchlight's beam is drawn as a cone of faint light. Swung toward the
+ * building it would reach in through the wall and hang in the room as a solid
+ * shape, so it is cut off at the outside face of the wall: all that is ever
+ * seen of it is what shows through the window. What it does inside (flooding
+ * the room) is the light rig's doing.
+ */
+const OUTSIDE_THE_WALL = new THREE.Plane(new THREE.Vector3(0, 0, -1), WINDOW.z - 0.6);
+
+/**
+ * The hauler does not simply go by. It comes slowly into view, stops and
+ * hangs there for a few seconds working its lights over the building, then
+ * moves off, in whatever direction its next call lies.
+ */
+interface Visit {
+  /** The way in, ending where it stops, and the way out, starting there. */
+  arrive: THREE.CatmullRomCurve3;
+  leave: THREE.CatmullRomCurve3;
+  /** Where it comes to rest, and where it has drifted to by the time it goes: it does not hang on one spot. */
+  stop: THREE.Vector3;
+  rest: THREE.Vector3;
+  /** How many times it swings its nose across the building while it looks it over. */
+  sweeps: number;
+  /** Seconds spent on each part. */
+  arriveFor: number;
+  hoverFor: number;
+  leaveFor: number;
+  /** Seconds since it set out. */
+  clock: number;
+  /** Its own timing for the way it bobs about, so no two visits float alike. */
+  phase: number;
+  /** Which way its nose points, as an angle round from +x toward the building (+z), and how fast that is changing. */
+  yaw: number;
+  yawRate: number;
+  /** Nose up (positive) or down, in radians. */
+  pitch: number;
+  /** How far it swings its nose to either side as it looks the building over, and how far it turns in toward it. */
+  scan: number;
+  turnIn: number;
+}
+
+/** The hauler calls at the building about this often, in seconds: once in five minutes. */
+export const HAULER_EVERY = 300;
+
+/** How much the barge moves as it rides the air: how far it heaves (in the scene's units), and how far it rolls and pitches (radians). */
+export const BARGE_RIDE = { heave: 0.07, roll: 0.006, pitch: 0.004 };
+
+/** The part of its time at the window that the hauler spends looking the building over; the rest it spends turning to go. */
+const SCANNING = 0.6;
 const UP = new THREE.Vector3(0, 1, 0);
+const mix = (a: number, b: number, k: number) => a + (b - a) * k;
+
+// Keeping them apart. Nothing out there steers: every craft's whole flight is
+// laid down before it sets out. So nothing is allowed to set out on a flight
+// that would bring it within reach of anything already in the air, at any
+// moment from then until it is gone. A flight that would is thrown away and
+// another drawn, at a different depth and height; if none will do, it waits.
+// Depth does most of the work: the near lane, the hauler's station, the
+// middle air and the far lanes are each a different distance from the glass.
+
+/** The room a craft needs about its centre, by kind. */
+function roomFor(design: Design | 'hauler' | 'barge'): THREE.Vector3 {
+  // the hauler swings right round where it hangs, so it needs its own length every way
+  if (design === 'hauler') return new THREE.Vector3(5.4, 3.8, 5.4);
+  // the barge never turns: it is long, tall and thin
+  if (design === 'barge') return new THREE.Vector3(6.7, 3.9, 2.4);
+  const reach = design.length / 2 + 0.3;
+  return new THREE.Vector3(reach, 1.1, reach);
+}
+
+/** How far apart two craft are, as a multiple of the least they may be: under 1, they are within each other's room. */
+const apart = (a: THREE.Vector3, roomA: THREE.Vector3, b: THREE.Vector3, roomB: THREE.Vector3): number =>
+  Math.hypot((a.x - b.x) / (roomA.x + roomB.x), (a.y - b.y) / (roomA.y + roomB.y), (a.z - b.z) / (roomA.z + roomB.z));
+
+/** A change from 0 to 1 that starts and ends at rest, with no jolt at either end. */
+const eased = (k: number) => {
+  const t = Math.min(1, Math.max(0, k));
+  return t * t * t * (t * (6 * t - 15) + 10);
+};
+/** How far along its way out the hauler is, a part k of the way through its leaving: it gathers way slowly, as a heavy thing does. */
+const underWay = (k: number) => k * k * k * (2.2 - 1.2 * k);
+
+/** Where the hauler is on its call, so many seconds into it (leaving out the way it rides the air). */
+function visitPoint(visit: Visit, clock: number, into: THREE.Vector3): THREE.Vector3 {
+  if (clock < visit.arriveFor) {
+    const k = 1 - clock / visit.arriveFor;
+    // (measured along the curve itself, so its pace does not jump where one stretch of the curve meets the next)
+    return visit.arrive.getPointAt(1 - k * k * k, into);
+  }
+  if (clock < visit.arriveFor + visit.hoverFor) {
+    // while it hangs there it shifts its ground, slowly, and is still again before it goes
+    const hover = (clock - visit.arriveFor) / visit.hoverFor;
+    return into.lerpVectors(visit.stop, visit.rest, eased((hover - 0.08) / 0.8));
+  }
+  const k = Math.min(1, (clock - visit.arriveFor - visit.hoverFor) / visit.leaveFor);
+  return visit.leave.getPointAt(underWay(k), into);
+}
+
+/** How many flights are drawn before giving up for now. */
+const TRIES = { near: 6, middle: 6, far: 40, great: 12 };
 
 export class Traffic {
   readonly group = new THREE.Group();
-  readonly shadow: TrafficShadow = { amount: 0, x: 0, y: 0, dir: 1, size: 1, boxy: 0 };
+  readonly shadow: TrafficShadow = { amount: 0, x: 0, y: 0, dir: 1, size: 1, boxy: 0, cover: 0 };
   /** A searchlight playing on the window: how bright in the room, and from which side. */
   readonly beam = { level: 0, x: 0 };
   /** How busy the air is. 0 clears it (the far lanes carry on). */
@@ -423,12 +425,51 @@ export class Traffic {
   private readonly side = new THREE.Vector3();
   private readonly lift = new THREE.Vector3();
   private readonly basis = new THREE.Matrix4();
+  private readonly sway = new THREE.Euler();
+  private readonly before = new THREE.Vector3();
+  private readonly ahead = new THREE.Vector3();
+  private readonly aim = new THREE.Quaternion();
+  private readonly unturn = new THREE.Quaternion();
+  private readonly mine = new THREE.Vector3();
+  private readonly theirs = new THREE.Vector3();
+  /** A great craft has been called for and is waiting for the air to clear. */
+  private waiting: 'hauler' | 'barge' | undefined;
+  private tryAgainAt = 0;
   private readonly seen = new THREE.Vector3();
+
+  private serials = 1;
+  private readonly sights: Sight[] = [];
+
+  /**
+   * What can be seen through the window from a place in the room: every craft
+   * that stands within the glass from there. (The list is reused from call to call.)
+   */
+  sightsFrom(from: THREE.Vector3): readonly Sight[] {
+    this.sights.length = 0;
+    for (const c of this.craft) {
+      if (!c.root.visible || c.root.position.z >= WINDOW.z) continue;
+      const { u, v } = throughTheWindow(from, c.root.position);
+      // (a great craft is seen as soon as its nose shows in the glass, well before the middle of it does)
+      const bulk = c.hauler
+        ? (0.7 * (c.length / 2) * (from.z - WINDOW.z)) / (from.z - c.root.position.z) / WINDOW.half
+        : 0;
+      if (Math.abs(u) > 0.92 + bulk || Math.abs(v) > 0.92 + 0.4 * bulk) continue;
+      this.sights.push({
+        id: c.serial,
+        kind: c.screen ? 'barge' : c.hauler ? 'hauler' : 'car',
+        near: c.near || c.hauler,
+        at: c.root.position,
+        u,
+        v,
+      });
+    }
+    return this.sights;
+  }
 
   constructor(private readonly rng: Rng = Math.random) {
     this.nextNear = 4 + 5 * rng();
     this.nextMiddle = 2 + 4 * rng();
-    this.nextHauler = 100 + 140 * rng();
+    this.nextHauler = HAULER_EVERY * (0.7 + 0.3 * rng());
     this.nextBarge = 220 + 260 * rng();
     // the far lanes are never empty
     for (let i = 0; i < 7; i++) this.launchFar(rng());
@@ -450,16 +491,21 @@ export class Traffic {
     // The great craft carry their lamps and lights on the side that faces the
     // building, whichever way they are going: +1 or -1 along their own width.
     const face = (opts.heading ?? 1) >= 0 ? 1 : -1;
-    const bodies: THREE.MeshBasicMaterial[] = [];
+    const bodies: THREE.ShaderMaterial[] = [];
     const ghosts: THREE.Mesh[] = [];
     // A craft close to and going fast is never seen sharp: it is drawn several
     // times along its path, each faint, so that it smears.
     const copies = opts.near && !hauler ? 7 : 1;
     for (let i = 0; i < copies; i++) {
-      const material = new THREE.MeshBasicMaterial({
-        color: 0x000000,
+      const material = new THREE.ShaderMaterial({
+        vertexShader: hullVertex,
+        fragmentShader: hullFragment,
+        uniforms: {
+          uColor: { value: new THREE.Color(0, 0, 0) },
+          uGlow: { value: new THREE.Color(0, 0, 0) },
+          uOpacity: { value: copies > 1 ? 0.3 : 1 },
+        },
         transparent: copies > 1,
-        opacity: copies > 1 ? 0.3 : 1,
         depthWrite: copies === 1,
       });
       bodies.push(material);
@@ -478,6 +524,11 @@ export class Traffic {
       root.add(mesh);
       lamps.push({ mesh, flash, phase: this.rng() * 6.283 });
     };
+    /** The same lamp on both flanks: these are solid craft, and are seen from every side. */
+    const pair = (at: [number, number, number], size: number, color: [number, number, number], flash = 0) => {
+      lamp(at, size, color, flash);
+      if (at[2] !== 0) lamp([at[0], at[1], -at[2]], size, color, flash);
+    };
     const beams: Craft['beams'] = [];
     let screen: THREE.ShaderMaterial | undefined;
     const searchlight = (x: number, y: number, z: number) => {
@@ -492,15 +543,32 @@ export class Traffic {
           blending: THREE.AdditiveBlending,
           depthWrite: false,
           side: THREE.DoubleSide,
+          clippingPlanes: [OUTSIDE_THE_WALL],
         }),
       );
-      // the cone's point at the lamp, opening out toward the building, and ending at its wall
+      // the cone's point at the lamp, opening out along the mounting's own forward (+z): the
+      // mounting is turned, every frame, to point at the building whichever way the craft is facing
       cone.geometry.translate(0, -4, 0);
-      cone.rotation.x = (-face * Math.PI) / 2;
+      cone.rotation.x = -Math.PI / 2;
       pivot.add(cone);
       root.add(pivot);
-      lamp([x, y, (z + 0.05) * face], 0.2, [9, 10, 12]);
-      beams.push({ pivot, rate: this.between(0.5, 0.9), phase: this.rng() * 6.283 });
+      lamp([x, y, (z + (z === 0 ? 0 : 0.05)) * face], 0.2, [9, 10, 12]);
+      // its glare, as seen from the building: kept in the open air (not turning with the hull), in front of the lamp
+      const glare = new THREE.Mesh(
+        glareGeometry,
+        new THREE.ShaderMaterial({
+          vertexShader: screenVertex,
+          fragmentShader: glareFragment,
+          uniforms: { uLevel: { value: 0 } },
+          transparent: true,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        }),
+      );
+      glare.visible = false;
+      glare.layers.enable(OUTSIDE_LAYER);
+      this.group.add(glare);
+      beams.push({ pivot, rate: this.between(0.5, 0.9), phase: this.rng() * 6.283, glare });
     };
     if (design === 'barge') {
       // the screen, facing the building, with a row of bulbs along its top and bottom
@@ -516,32 +584,43 @@ export class Traffic {
       root.add(panel);
       for (let i = 0; i < 10; i++)
         for (const y of [-1.0, 3.0]) lamp([-2.6 + i * 0.73, y, 0.2 * face], 0.055, [10, 7, 3], 0.8 + 0.25 * (i % 3));
-      for (const x of [-4.2, -1.4, 1.4, 4.2]) lamp([x, -2.55, 1.2 * face], 0.2, [3, 6, 10]); // lift pods
+      for (const x of [-4.2, -1.4, 1.4, 4.2]) pair([x, -3.03, 0.9], 0.2, [3, 6, 10]); // the glow under the lift pods
       lamp([-5.0, 2.8, 0], 0.09, [10, 1, 1], 0.9);
-      lamp([6.7, -1.8, 0.9 * face], 0.13, HEAD);
-      for (let i = 0; i < 8; i++) lamp([-5.2 + i * 1.5, -1.45, 1.62 * face], 0.06, i % 2 ? [9, 1.2, 0.6] : [2, 9, 6]);
+      lamp([6.72, -1.6, 0], 0.13, HEAD);
+      // running lights along the hull, following it in where it narrows to the bow
+      for (let i = 0; i < 8; i++) {
+        const x = -5.2 + i * 1.4;
+        const forward = Math.max(0, (x - 0.5) / 6.3);
+        const beam = 1.6 * (0.12 + 0.88 * Math.sqrt(1 - Math.pow(forward, 2.2)));
+        pair([x, -1.95, beam + 0.03], 0.06, i % 2 ? [9, 1.2, 0.6] : [2, 9, 6]);
+      }
       searchlight(-4.4, -0.2, 1.3);
-      searchlight(5.2, -1.4, 1.3);
+      searchlight(3.9, -1.25, 1.32);
     } else if (hauler) {
       // beacons at the corners, a row of running lights down the flank, the glow of the lift pods
-      for (const [x, z] of [
-        [-4.6, 1.75],
-        [2.5, 1.75],
-        [4.55, 1.65],
+      for (const [x, y, z] of [
+        [-4.6, 2.0, 1.45],
+        [1.6, 2.0, 1.45],
+        [3.5, 0.98, 1.0],
       ])
-        lamp([x, 1.85, z * face], 0.16, AMBER, 1.6);
-      for (let i = 0; i < 9; i++)
-        lamp([-4.4 + i * 0.85, -1.5, 1.75 * face], 0.07, i % 3 === 0 ? [9, 1.2, 0.6] : [2, 9, 6]);
-      for (const x of [-3.4, -1.1, 1.2]) lamp([x, -2.1, 0.9 * face], 0.22, [3, 6, 10]);
-      lamp([-3.9, 3.25, 0], 0.09, [10, 1, 1], 0.9);
-      lamp([4.7, -0.3, 1.1 * face], 0.14, HEAD);
-      // searchlights: cones of light swung slowly over the face of the building
-      searchlight(-2.8, 1.2, 1.75);
-      searchlight(0.6, -1.4, 1.75);
-      searchlight(3.3, 0.6, 1.75);
-    } else for (const l of design.lamps) lamp(l.at, l.size, l.color, l.flash ?? 0);
+        pair([x, y, z], 0.16, AMBER, 1.6);
+      // (above the tanks that run along the foot of each flank)
+      for (let i = 0; i < 9; i++) pair([-4.4 + i * 0.85, -0.95, 1.8], 0.07, i % 3 === 0 ? [9, 1.2, 0.6] : [2, 9, 6]);
+      for (const x of [-3.4, -1.1, 1.2]) pair([x, -2.36, 0.85], 0.22, [3, 6, 10]); // the glow under each nozzle
+      lamp([-3.9, 3.38, 0], 0.09, [10, 1, 1], 0.9);
+      pair([4.74, -0.95, 1.05], 0.14, HEAD);
+      pair([-5.66, 0.35, 1.2], 0.12, TAIL);
+      // searchlights, slung under the belly between the lift pods so that they
+      // can be brought to bear whichever way the hull is turned: cones of light
+      // swung slowly over the face of the building
+      searchlight(-2.25, -2.25, 0);
+      searchlight(0.05, -2.25, 0);
+      searchlight(2.6, -2.0, 0);
+    } else for (const l of design.lamps) pair(l.at, l.size, l.color, l.flash ?? 0);
 
     this.group.add(root);
+    // everything of it is outside, and belongs in the view out of the window that the eye reflects
+    for (const part of [root, ...ghosts]) part.traverse((o) => o.layers.enable(OUTSIDE_LAYER));
     const craft: Craft = {
       root,
       bodies,
@@ -559,6 +638,10 @@ export class Traffic {
       cross: opts.cross ?? duration / 4,
       beams,
       loops: opts.loops ?? false,
+      serial: this.serials++,
+      bank: hauler ? 0 : 7,
+      room: roomFor(design),
+      rock: this.rng() * 6.283,
     };
     this.craft.push(craft);
     return craft;
@@ -568,17 +651,22 @@ export class Traffic {
     return this.designs[Math.floor(this.rng() * this.designs.length)];
   }
 
-  /** Send a speeder past close to the window now. */
-  sendSpeeder(): void {
+  /** Send a speeder past close to the window now. False if there is no room for one just yet. */
+  sendSpeeder(): boolean {
+    for (let i = 0; i < TRIES.near; i++) if (this.trySpeeder()) return true;
+    return false;
+  }
+
+  private trySpeeder(): boolean {
     const dir = this.rng() < 0.5 ? -1 : 1;
     const v = this.between(-0.55, 0.5);
-    const beyond = this.between(2.6, 4.5);
+    const beyond = this.between(2.6, 5.5);
     // some dawdle and some tear by: from a little over half the usual speed to nearly twice it
     const pace = 0.6 * Math.pow(3.1, this.rng());
     const cross = this.between(0.38, 0.78) / pace; // seconds to cross the window itself
     if (this.rng() < 0.3) {
       // one that comes in level and peels away upward and outward as it passes
-      this.launch(
+      return !!this.launchIfClear(
         this.pick(),
         [
           outside(-4.4 * dir, v - 0.15, beyond),
@@ -591,7 +679,7 @@ export class Traffic {
         { near: true, cross },
       );
     } else {
-      this.launch(
+      return !!this.launchIfClear(
         this.pick(),
         [
           outside(-4.4 * dir, v + this.between(-0.1, 0.1), beyond),
@@ -604,23 +692,44 @@ export class Traffic {
     }
   }
 
-  private launchMiddle(): void {
+  private launchMiddle(): boolean {
+    for (let i = 0; i < TRIES.middle; i++) if (this.tryMiddle()) return true;
+    return false;
+  }
+
+  private tryMiddle(): boolean {
     const dir = this.rng() < 0.5 ? -1 : 1;
     const beyond = this.between(16, 48);
     const v = this.between(-0.7, 0.8);
     const kind = this.rng();
+    if (kind >= 0.8) {
+      // coming in out of the distance, swinging round in front of the building in one long
+      // banked turn, and away again the way it came
+      return !!this.launchIfClear(
+        this.pick(),
+        [
+          outside(-1.9 * dir, v, beyond + 40),
+          outside(-0.3 * dir, v, beyond + 22),
+          outside(0.6 * dir, v + 0.05, beyond + 6),
+          outside(0.5 * dir, v + 0.1, beyond - 4),
+          outside(-0.4 * dir, v + 0.2, beyond + 2),
+          outside(-1.9 * dir, v + 0.35, beyond + 14),
+        ],
+        this.between(4.5, 7.5) * (0.6 + beyond / 40),
+      );
+    }
     const points =
-      kind < 0.5
+      kind < 0.4
         ? // straight across, drifting a little up or down
           [
             outside(-1.9 * dir, v, beyond),
             outside(0, v + this.between(-0.1, 0.1), beyond),
             outside(1.9 * dir, v + this.between(-0.3, 0.3), beyond),
           ]
-        : kind < 0.75
+        : kind < 0.6
           ? // coming down out of the murk and across, closing all the while
             [
-              outside(1.5 * dir, 1.7, beyond + 50),
+              outside(1.5 * dir, 1.7, beyond + 38),
               outside(0.7 * dir, 0.8, beyond + 22),
               outside(-0.4 * dir, 0.1, beyond + 6),
               outside(-1.9 * dir, -0.5, beyond),
@@ -630,19 +739,24 @@ export class Traffic {
               outside(-1.9 * dir, v - 0.3, beyond),
               outside(-0.5 * dir, v, beyond + 4),
               outside(0.4 * dir, v + 0.8, beyond + 18),
-              outside(0.8 * dir, 1.9, beyond + 46),
+              outside(0.8 * dir, 1.9, beyond + 38),
             ];
-    this.launch(this.pick(), points, this.between(2.2, 5) * (0.6 + beyond / 40));
+    return !!this.launchIfClear(this.pick(), points, this.between(2.2, 5) * (0.6 + beyond / 40));
   }
 
-  private launchFar(start = 0): void {
+  private launchFar(start = 0): boolean {
+    for (let i = 0; i < TRIES.far; i++) if (this.tryFar(start)) return true;
+    return false;
+  }
+
+  private tryFar(start: number): boolean {
     // two lanes a long way out, slanting across the sky in opposite directions
     const lane = this.rng() < 0.5 ? 0 : 1;
     const dir = lane === 0 ? 1 : -1;
     const beyond = lane === 0 ? this.between(90, 120) : this.between(140, 190);
     const v0 = lane === 0 ? 0.55 : -0.1;
     const wobble = this.between(-0.06, 0.06);
-    this.launch(
+    return !!this.launchIfClear(
       this.pick(),
       [
         outside(-1.5 * dir, v0 - 0.25 + wobble, beyond),
@@ -654,29 +768,151 @@ export class Traffic {
     );
   }
 
-  /** Bring the hauler past now. */
+  /**
+   * Bring the hauler to the window now. It arrives along one curve, hangs in
+   * front of the building, and leaves along another: from the side, from
+   * below or out of the murk, and off to either side, up, down or away.
+   */
   sendHauler(): void {
     if (this.craft.some((c) => c.hauler)) return; // one great craft at a time
+    this.waiting = 'hauler';
+    this.tryAgainAt = this.time;
+    this.callWaiting();
+  }
+
+  private tryHauler(): boolean {
     const dir = this.rng() < 0.5 ? -1 : 1;
-    const v = this.between(-0.2, 0.12);
-    this.launch(
-      'hauler',
-      [outside(-3.3 * dir, v, 8.5), outside(0, v + 0.05, 8), outside(3.3 * dir, v, 8.5)],
-      this.between(12, 16),
-      {
-        heading: dir,
-      },
-    );
+    // No two calls are alike: where it stops, how far out, the way it comes and the way it
+    // goes, and every bend on the way are drawn afresh.
+    // Where it stops: somewhere in front of the window, two to four lengths out.
+    const u = this.between(-0.45, 0.45),
+      v = this.between(-0.3, 0.2),
+      beyond = this.between(6.5, 11);
+    const stop = outside(u, v, beyond);
+    // and where it has drifted to by the time it leaves
+    const u2 = u + this.between(-0.3, 0.3),
+      v2 = v + this.between(-0.15, 0.15),
+      beyond2 = Math.max(6, beyond + this.between(-1.2, 1.6));
+    const rest = outside(u2, v2, beyond2);
+
+    const from = this.rng();
+    const far = from >= 0.8;
+    const arrive =
+      from < 0.42
+        ? // in from the side, nose first, settling as it comes, by a way that bows in or out
+          [
+            outside(-3.6 * dir, v + this.between(-0.7, 0.7), beyond + this.between(1, 7)),
+            outside(-2.1 * dir, v + this.between(-0.4, 0.5), beyond + this.between(0.5, 4)),
+            outside(u - this.between(0.7, 1.1) * dir, v + this.between(-0.15, 0.3), beyond + this.between(0.2, 1.5)),
+            stop,
+          ]
+        : from < 0.62
+          ? // rising from the street
+            [
+              outside(u - this.between(0.5, 1.6) * dir, -2.9, beyond + this.between(2, 6)),
+              outside(u - this.between(0.2, 0.8) * dir, -1.3, beyond + this.between(0.8, 2.5)),
+              stop,
+            ]
+          : !far
+            ? // coming down from over the roofs
+              [
+                outside(u - this.between(0.5, 1.8) * dir, 3.0, beyond + this.between(3, 8)),
+                outside(u - this.between(0.2, 0.7) * dir, 1.3, beyond + this.between(1, 3)),
+                stop,
+              ]
+            : // out of the murk, growing as it closes
+              [
+                outside(u - this.between(0.6, 2.0) * dir, v + this.between(0.3, 1.4), beyond + this.between(60, 85)),
+                outside(u - this.between(0.3, 0.9) * dir, v + this.between(0.1, 0.6), beyond + this.between(18, 30)),
+                stop,
+              ];
+
+    // off again: which way is anyone's guess
+    const side = this.rng() < 0.5 ? -1 : 1;
+    const to = this.rng();
+    const away = to >= 0.74;
+    const leave =
+      to < 0.36
+        ? [
+            rest,
+            outside(u2 + this.between(1.1, 1.6) * side, v2 + this.between(-0.25, 0.3), beyond2 + this.between(0.3, 2)),
+            outside(3.8 * side, v2 + this.between(-0.6, 0.7), beyond2 + this.between(1.5, 6)),
+          ]
+        : to < 0.56
+          ? [
+              rest,
+              outside(u2 + this.between(0.1, 0.6) * side, v2 + 1.2, beyond2 + this.between(0.8, 2.5)),
+              outside(u2 + this.between(0.5, 1.6) * side, 3.1, beyond2 + this.between(3, 7)),
+            ]
+          : !away
+            ? [
+                rest,
+                outside(u2 + this.between(0.1, 0.6) * side, v2 - 1.1, beyond2 + this.between(0.5, 2)),
+                outside(u2 + this.between(0.4, 1.4) * side, -3.0, beyond2 + this.between(2, 5)),
+              ]
+            : [
+                rest,
+                outside(
+                  u2 + this.between(0.3, 0.8) * side,
+                  v2 + this.between(0.2, 0.6),
+                  beyond2 + this.between(16, 26),
+                ),
+                outside(this.between(1.5, 3.0) * side, v2 + this.between(0.5, 1.5), beyond2 + this.between(65, 85)),
+              ];
+
+    const visit: Visit = {
+      arrive: new THREE.CatmullRomCurve3(arrive, false, 'centripetal'),
+      leave: new THREE.CatmullRomCurve3(leave, false, 'centripetal'),
+      stop,
+      rest,
+      sweeps: this.rng() < 0.3 ? 2 : 1,
+      arriveFor: far ? this.between(10, 14) : this.between(6.5, 11),
+      hoverFor: this.between(6.5, 11),
+      leaveFor: away ? this.between(9, 13) : this.between(6, 10),
+      clock: 0,
+      phase: this.rng() * 6.283,
+      yaw: 0,
+      yawRate: 0,
+      pitch: 0,
+      scan: this.between(0.5, 0.95) * (this.rng() < 0.5 ? -1 : 1),
+      turnIn: this.between(0.2, 0.65),
+    };
+    // Its pace along each way is read off a table of the way's length. The table must be fine,
+    // and must have an entry exactly where one stretch of the way meets the next (the stretches
+    // are not paced alike): or for one frame there the craft is thrown forward or held back.
+    visit.arrive.arcLengthDivisions = 300 * (arrive.length - 1);
+    visit.leave.arcLengthDivisions = 300 * (leave.length - 1);
+    // it sets out already pointing the way it is going
+    visit.arrive.getTangentAt(0, this.tangent);
+    visit.yaw = Math.atan2(this.tangent.z, this.tangent.x);
+    const whole = visit.arriveFor + visit.hoverFor + visit.leaveFor;
+    if (!this.clear((seconds, into) => visitPoint(visit, seconds, into), whole, roomFor('hauler'))) return false;
+    const craft = this.launch('hauler', arrive, whole, { heading: dir });
+    craft.visit = visit;
+    return true;
   }
 
   /** Bring the advertising barge past now. */
   sendBarge(): void {
     if (this.craft.some((c) => c.hauler)) return;
+    this.waiting = 'barge';
+    this.tryAgainAt = this.time;
+    this.callWaiting();
+  }
+
+  private tryBarge(): boolean {
     const dir = this.rng() < 0.5 ? -1 : 1;
-    const v = this.between(-0.12, 0.1);
-    this.launch(
+    // No two passes are at one height, or quite level: it comes by a little higher or lower,
+    // and climbs or sinks a shade on the way across.
+    const v = this.between(-0.26, 0.18);
+    const slope = this.between(-0.07, 0.07);
+    return !!this.launchIfClear(
       'barge',
-      [outside(-3.5 * dir, v, 11), outside(0, v, 10.4), outside(3.5 * dir, v, 11)],
+      [
+        outside(-3.5 * dir, v - slope, this.between(10.5, 12)),
+        outside(this.between(-0.2, 0.2), v + this.between(-0.04, 0.04), this.between(10, 11)),
+        outside(3.5 * dir, v + slope, this.between(10.5, 12)),
+      ],
       this.between(18, 24),
       {
         heading: dir,
@@ -684,37 +920,137 @@ export class Traffic {
     );
   }
 
+  /** If a great craft has been called for, send it as soon as there is a clear way in and out for it. */
+  private callWaiting(): void {
+    if (!this.waiting || this.time < this.tryAgainAt) return;
+    if (this.craft.some((c) => c.hauler)) {
+      this.waiting = undefined;
+      return;
+    }
+    const attempt = this.waiting === 'hauler' ? () => this.tryHauler() : () => this.tryBarge();
+    for (let i = 0; i < TRIES.great; i++)
+      if (attempt()) {
+        this.waiting = undefined;
+        return;
+      }
+    this.tryAgainAt = this.time + 0.5;
+  }
+
+  /** Where a craft will be so many seconds from now. False if it will have gone by then. */
+  private whereAt(c: Craft, ahead: number, into: THREE.Vector3): boolean {
+    if (c.visit) {
+      if (c.visit.clock + ahead > c.duration) return false;
+      visitPoint(c.visit, c.visit.clock + ahead, into);
+      return true;
+    }
+    let t = c.t + ahead / c.duration;
+    if (t > 1) {
+      if (!c.loops) return false;
+      t -= Math.floor(t);
+    }
+    c.path.getPoint(t, into);
+    return true;
+  }
+
+  /**
+   * Whether a flight would keep clear of everything now in the air, from the
+   * moment it set out until it was over. at: where it would be, so many
+   * seconds in.
+   */
+  private clear(at: (seconds: number, into: THREE.Vector3) => void, seconds: number, room: THREE.Vector3): boolean {
+    // (often enough that two craft closing on each other cannot pass between one look and the next)
+    const step = seconds > 12 ? 0.1 : 0.05;
+    for (let ahead = 0; ahead <= seconds; ahead += step) {
+      at(ahead, this.mine);
+      for (const c of this.craft)
+        if (this.whereAt(c, ahead, this.theirs) && apart(this.mine, room, this.theirs, c.room) < 1) return false;
+    }
+    return true;
+  }
+
+  /**
+   * Set a craft off, but only on a flight that keeps clear of all the others.
+   * Those that go round and round for ever are also kept off each other's
+   * tracks altogether, since sooner or later they would meet.
+   */
+  private launchIfClear(
+    design: Design | 'hauler' | 'barge',
+    points: THREE.Vector3[],
+    duration: number,
+    opts: { near?: boolean; loops?: boolean; start?: number; cross?: number; heading?: number } = {},
+  ): Craft | undefined {
+    const path = new THREE.CatmullRomCurve3(points, false, 'centripetal');
+    const room = roomFor(design);
+    const start = opts.start ?? 0;
+    if (opts.loops)
+      for (const c of this.craft) {
+        if (!c.loops) continue;
+        for (let i = 0; i <= 40; i++) {
+          path.getPoint(i / 40, this.mine);
+          for (let k = 0; k <= 40; k++)
+            if (apart(this.mine, room, c.path.getPoint(k / 40, this.theirs), c.room) < 1) return undefined;
+        }
+      }
+    const at = (seconds: number, into: THREE.Vector3) => {
+      let t = start + seconds / duration;
+      if (opts.loops) t -= Math.floor(t);
+      path.getPoint(Math.min(1, t), into);
+    };
+    if (!this.clear(at, opts.loops ? Math.min(duration, 30) : duration * (1 - start), room)) return undefined;
+    return this.launch(design, points, duration, opts);
+  }
+
+  /**
+   * How close the two nearest craft are to each other at this moment, as a
+   * multiple of the least they may be: it should never fall below 1 (or far
+   * below it: the hauler rides the air a little about its station).
+   */
+  get separation(): number {
+    let least = Infinity;
+    for (let i = 0; i < this.craft.length; i++)
+      for (let k = i + 1; k < this.craft.length; k++) {
+        const a = this.craft[i],
+          b = this.craft[k];
+        least = Math.min(least, apart(a.root.position, a.room, b.root.position, b.room));
+      }
+    return least;
+  }
+
   update(dt: number): void {
     this.time += dt;
     const busy = Math.max(this.density, 0.05);
     if (this.density > 0) {
+      // (one that finds no room to set out tries again in a moment)
       if (this.time > this.nextNear) {
-        this.sendSpeeder();
         // they come singly, and now and then a few close together
-        this.nextNear = this.time + (this.rng() < 0.25 ? this.between(0.8, 2.6) : this.between(7, 22)) / busy;
+        this.nextNear =
+          this.time +
+          (this.sendSpeeder() ? (this.rng() < 0.25 ? this.between(0.8, 2.6) : this.between(7, 22)) / busy : 0.7);
       }
-      if (this.time > this.nextMiddle) {
-        this.launchMiddle();
-        this.nextMiddle = this.time + this.between(3, 10) / busy;
-      }
+      if (this.time > this.nextMiddle)
+        this.nextMiddle = this.time + (this.launchMiddle() ? this.between(3, 10) / busy : 0.7);
       if (this.time > this.nextHauler) {
         this.sendHauler();
-        this.nextHauler = this.time + this.between(170, 340) / busy;
+        // (it keeps its own round, however busy the sky is)
+        this.nextHauler = this.time + HAULER_EVERY * this.between(0.95, 1.05);
       }
       if (this.time > this.nextBarge) {
         // (if the hauler is in the way, it waits its turn)
-        const clear = !this.craft.some((c) => c.hauler);
-        if (clear) this.sendBarge();
-        this.nextBarge = this.time + (clear ? this.between(260, 520) / busy : 25);
+        const free = !this.craft.some((c) => c.hauler) && !this.waiting;
+        if (free) this.sendBarge();
+        this.nextBarge = this.time + (free ? this.between(260, 520) / busy : 25);
       }
     }
+    this.callWaiting();
 
     const shadow = this.shadow;
     shadow.amount = 0;
+    shadow.cover = 0;
     this.beam.level = 0;
     this.glow.setRGB(0, 0, 0);
     for (let i = this.craft.length - 1; i >= 0; i--) {
       const c = this.craft[i];
+      if (c.visit) c.visit.clock += dt;
       c.t += dt / c.duration;
       if (c.t >= 1) {
         if (c.loops) c.t -= 1;
@@ -724,17 +1060,25 @@ export class Traffic {
           continue;
         }
       }
-      this.place(c.root, c, c.t);
+      if (c.visit) this.float(c, c.visit, dt);
+      else {
+        this.place(c.root, c, c.t);
+        if (c.screen) this.ride(c);
+      }
       // the smear: copies trailing back along the path, fainter the further back
       c.ghosts.forEach((ghost, k) => {
         this.place(ghost, c, Math.max(0, c.t - ((k + 1) * 0.016) / c.duration));
-        c.bodies[k + 1].opacity = 0.26 * (1 - k / c.ghosts.length);
+        c.bodies[k + 1].uniforms.uOpacity.value = 0.26 * (1 - k / c.ghosts.length);
       });
 
       // distance takes the black out of it
       const beyond = WINDOW.z - c.root.position.z;
       const haze = 1 - Math.exp(-beyond / 75);
-      for (const body of c.bodies) body.color.copy(SKY).multiplyScalar(0.9 * haze * haze);
+      for (const body of c.bodies) {
+        (body.uniforms.uColor.value as THREE.Color).copy(SKY).multiplyScalar(0.9 * haze * haze);
+        // (far off there is no telling the lit side from the dark: it is all haze)
+        (body.uniforms.uGlow.value as THREE.Color).copy(SKY).multiplyScalar(1 - haze * haze);
+      }
       for (const lamp of c.lamps)
         lamp.mesh.visible = lamp.flash === 0 || Math.sin(this.time * lamp.flash * 6.283 + lamp.phase) > 0.2;
 
@@ -746,6 +1090,14 @@ export class Traffic {
       const looms = ((c.length / 3.25) * k) / (c.hauler ? 2.2 : 1);
 
       if (c.near || c.hauler) {
+        // How much of the window it actually stands in front of, from its own outline as the
+        // examiner sees it: this is what cuts the light off, at once and by exactly that much.
+        const size = k / WINDOW.half;
+        const turned = c.visit ? Math.abs(Math.cos(c.visit.yaw)) : 1;
+        const halfWide = (c.hauler ? mix(1.7, c.length / 2, turned) : c.length / 2) * size;
+        const halfHigh = (c.screen ? 3.0 : c.hauler ? 2.4 : 0.4) * size;
+        const lap = (at: number, half: number) => Math.max(0, Math.min(1, at + half) - Math.max(-1, at - half)) / 2;
+        shadow.cover = Math.max(shadow.cover, lap(u, halfWide) * lap(v + (c.screen ? 0.5 * size : 0), halfHigh));
         const reach = c.hauler ? 2.4 : 1.6;
         const amount =
           Math.min(1, Math.max(0, (reach - Math.abs(u)) * 3)) * Math.min(1, Math.max(0, (1.5 - Math.abs(v)) * 3));
@@ -754,7 +1106,14 @@ export class Traffic {
           shadow.amount = amount;
           shadow.x = u;
           shadow.y = v;
-          shadow.dir = this.tangent.x - c.root.position.x >= 0 ? 1 : -1;
+          // (the hauler keeps its nose the way it came, whichever way it is drifting)
+          shadow.dir = c.visit
+            ? Math.cos(c.visit.yaw) >= 0
+              ? 1
+              : -1
+            : this.tangent.x - c.root.position.x >= 0
+              ? 1
+              : -1;
           shadow.size = c.hauler ? 2.6 : looms;
           shadow.boxy = c.hauler ? 1 : 0;
         }
@@ -789,14 +1148,22 @@ export class Traffic {
       for (const b of c.beams) {
         const swing = 0.75 * Math.sin(this.time * b.rate + b.phase);
         const tilt = 0.3 * Math.sin(this.time * b.rate * 0.63 + b.phase * 1.7);
-        b.pivot.rotation.set(tilt, swing, 0);
+        // the mounting is aimed at the building (swing and tilt are measured from square-on to
+        // its wall), so the craft's own turning has to be taken back out of it
+        this.sway.set(tilt, swing, 0);
+        b.pivot.quaternion
+          .copy(this.unturn.copy(c.root.quaternion).invert())
+          .multiply(this.aim.setFromEuler(this.sway));
         // the angle from this lamp to the window, set against where the lamp is pointing
-        const toWindow = Math.atan2(
-          WINDOW.x - (c.root.position.x + b.pivot.position.x * c.heading),
-          WINDOW.z - c.root.position.z,
-        );
+        this.ahead.copy(b.pivot.position).applyQuaternion(c.root.quaternion).add(c.root.position);
+        const toWindow = Math.atan2(WINDOW.x - this.ahead.x, WINDOW.z - this.ahead.z);
         const off = swing - toWindow;
         const hit = Math.exp(-(off * off) / 0.035) * Math.exp(-(tilt * tilt) / 0.12);
+        // the glare stands a little toward the building from the lamp, clear of the hull, and swells as the beam comes round
+        b.glare.visible = hit > 0.01;
+        b.glare.position.set(this.ahead.x, this.ahead.y, this.ahead.z + 2.0);
+        b.glare.scale.setScalar(2.5 + 15.0 * hit);
+        b.glare.material.uniforms.uLevel.value = hit;
         if (hit > this.beam.level) {
           this.beam.level = hit;
           this.beam.x = Math.max(-1, Math.min(1, -u * 0.6));
@@ -809,14 +1176,131 @@ export class Traffic {
     return c.path.getPoint(Math.min(1, Math.max(0, t)), into);
   }
 
-  /** Put a body on its path at t, nose along the direction of travel. */
+  /**
+   * Put a body on its path at t, nose along the direction of travel, and
+   * leaning into whatever turn it is making: its top tips toward the inside
+   * of the curve, the more steeply the tighter it turns, as anything that
+   * flies does. It also rocks a little, each in its own time.
+   */
+  /**
+   * The barge is a big slow thing in moving air, and is never dead steady: it heaves a hand's
+   * breadth, and its nose and one side rise and fall by a fraction of a degree. Very little.
+   * Enough that it is seen to be afloat.
+   */
+  private ride(c: Craft): void {
+    const t = this.time,
+      p = c.rock;
+    const root = c.root;
+    root.position.y += BARGE_RIDE.heave * (Math.sin(t * 0.41 + p) + 0.4 * Math.sin(t * 0.97 + 2.1 * p));
+    root.position.z += 0.5 * BARGE_RIDE.heave * Math.sin(t * 0.29 + 1.7 * p);
+    this.rideTurn.set(
+      BARGE_RIDE.roll * Math.sin(t * 0.53 + 0.6 * p),
+      0,
+      BARGE_RIDE.pitch * Math.sin(t * 0.37 + 1.3 * p),
+    );
+    root.quaternion.multiply(this.rideQuat.setFromEuler(this.rideTurn));
+  }
+  private readonly rideTurn = new THREE.Euler();
+  private readonly rideQuat = new THREE.Quaternion();
+
   private place(object: THREE.Object3D, c: Craft, t: number): void {
-    this.path(c, t, object.position);
-    c.path.getTangent(Math.min(1, Math.max(0, t)), this.tangent);
+    const u = Math.min(1, Math.max(0, t));
+    this.path(c, u, object.position);
+    c.path.getTangent(u, this.tangent);
     this.side.crossVectors(this.tangent, UP).normalize();
     this.lift.crossVectors(this.side, this.tangent).normalize();
+    if (c.bank > 0) {
+      // how its heading changes over the next stretch of path: that points to the inside of the turn
+      const to = Math.min(1, u + 0.04);
+      c.path.getTangent(to, this.ahead);
+      c.path.getTangent(to - 0.04, this.before);
+      this.ahead.sub(this.before);
+      this.ahead.y = 0; // pulling up is not banking
+      this.ahead.addScaledVector(this.tangent, -this.ahead.dot(this.tangent));
+      const lean = Math.min(1.2, this.ahead.length() * c.bank);
+      if (lean > 1e-4) this.lift.addScaledVector(this.ahead.normalize(), lean);
+      this.lift.addScaledVector(this.side, 0.05 * Math.sin(this.time * 1.3 + c.rock)).normalize();
+      this.side.crossVectors(this.tangent, this.lift).normalize();
+    }
     this.basis.makeBasis(this.tangent, this.lift, this.side);
     object.quaternion.setFromRotationMatrix(this.basis);
+  }
+
+  /**
+   * Put the hauler where its call at the building has got to. It slows to a
+   * stop on the way in and gathers way slowly on the way out, always nose
+   * first. While it hangs there it is never quite still: it rides the air,
+   * and it works: it turns in toward the building and swings its nose slowly
+   * from side to side, looking it over, then comes round to the way it means
+   * to go before it moves off.
+   */
+  private float(c: Craft, visit: Visit, dt: number): void {
+    const root = c.root;
+    const t = visit.clock;
+    // where it is, and which way its nose should be pointing
+    let want = visit.yaw,
+      climb = 0;
+    const facing = (curve: THREE.CatmullRomCurve3, at: number) => {
+      curve.getTangentAt(Math.min(1, Math.max(0, at)), this.tangent);
+      climb = Math.asin(Math.max(-1, Math.min(1, this.tangent.y)));
+      // (going nearly straight up or down, it keeps the heading it has)
+      if (Math.hypot(this.tangent.x, this.tangent.z) > 0.15) want = Math.atan2(this.tangent.z, this.tangent.x);
+    };
+    visitPoint(visit, t, root.position);
+    if (t < visit.arriveFor) {
+      const k = 1 - t / visit.arriveFor;
+      facing(visit.arrive, 1 - k * k * k);
+      climb *= k; // levelling out as it comes to rest
+    } else if (t < visit.arriveFor + visit.hoverFor) {
+      const hover = (t - visit.arriveFor) / visit.hoverFor;
+      // Looking the building over: in toward it, and a slow swing to one side and then the
+      // other. Every part of that begins and ends gently, and before it is quite done the nose
+      // is already coming round, as gently, to the way it will go: there is no moment at which
+      // it is told to be pointing somewhere else.
+      facing(visit.leave, 0.12);
+      const going = want;
+      facing(visit.arrive, 1);
+      const s = Math.min(1, hover / SCANNING);
+      const swing = Math.sin(Math.PI * s) ** 2;
+      const toBuilding = Math.sin(Math.PI / 2 - want) >= 0 ? 1 : -1;
+      want += swing * (toBuilding * visit.turnIn + visit.scan * Math.sin(2 * Math.PI * visit.sweeps * s));
+      want += Math.atan2(Math.sin(going - want), Math.cos(going - want)) * eased((hover - 0.5) / 0.47);
+      climb = 0;
+    } else {
+      const k = Math.min(1, (t - visit.arriveFor - visit.hoverFor) / visit.leaveFor);
+      facing(visit.leave, Math.max(0.12, underWay(k)));
+      climb *= Math.min(1, k * 3);
+    }
+    // riding the air: a slow heave, and a slower wander from side to side and to and fro
+    const p = visit.phase;
+    root.position.x += 0.16 * Math.sin(t * 0.47 + p * 1.3);
+    root.position.y += 0.22 * Math.sin(t * 0.83 + p) + 0.09 * Math.sin(t * 1.9 + p * 2.1);
+    root.position.z += 0.12 * Math.sin(t * 0.36 + p * 0.7);
+
+    // It comes round to that heading as something heavy does: gathering the
+    // turn, then checking it, by the shorter way.
+    const off = Math.atan2(Math.sin(want - visit.yaw), Math.cos(want - visit.yaw));
+    const quick = 1.25; // how briskly it answers its helm
+    visit.yawRate += (quick * quick * off - 2 * quick * visit.yawRate) * dt;
+    visit.yawRate = Math.max(-0.8, Math.min(0.8, visit.yawRate));
+    visit.yaw += visit.yawRate * dt;
+    // nose up to climb and down to sink, but only by so much: it is a lorry, not a fighter
+    const nose = Math.max(-0.28, Math.min(0.28, climb * 0.55));
+    visit.pitch += (nose - visit.pitch) * (1 - Math.exp(-dt / 1.1));
+
+    this.tangent.set(
+      Math.cos(visit.pitch) * Math.cos(visit.yaw),
+      Math.sin(visit.pitch),
+      Math.cos(visit.pitch) * Math.sin(visit.yaw),
+    );
+    this.side.crossVectors(this.tangent, UP).normalize();
+    this.lift.crossVectors(this.side, this.tangent).normalize();
+    // banking into its own turn, and the small rolling of a thing hung in the air
+    const roll = Math.max(-0.16, Math.min(0.16, 0.24 * visit.yawRate)) + 0.02 * Math.sin(t * 0.61 + p * 1.9);
+    this.lift.addScaledVector(this.side, Math.tan(roll)).normalize();
+    this.side.crossVectors(this.tangent, this.lift).normalize();
+    this.basis.makeBasis(this.tangent, this.lift, this.side);
+    root.quaternion.setFromRotationMatrix(this.basis);
   }
 
   private retire(c: Craft): void {
@@ -824,6 +1308,10 @@ export class Traffic {
     for (const m of c.bodies) m.dispose();
     for (const l of c.lamps) (l.mesh.material as THREE.Material).dispose();
     c.screen?.dispose();
+    for (const b of c.beams) {
+      this.group.remove(b.glare);
+      b.glare.material.dispose();
+    }
     for (const b of c.beams)
       b.pivot.traverse((o) => {
         const mesh = o as THREE.Mesh;

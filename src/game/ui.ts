@@ -7,13 +7,13 @@ import { cueLabel, CUES } from './cues';
 import { shorten, type InterviewReview, type Sign } from './debrief';
 import { MANUAL, MANUAL_INTRO } from './manual';
 import { loadMinimised, saveMinimised, toggleMinimised, type PanelId } from './panels';
-import { REPLAY } from './Tape';
 import { rankFor, type Career, type Outcome } from './scoring';
 import { MAX_QUESTION_LENGTH } from './types';
 import { Dictation } from '../voice/Dictation';
 import type { VoiceMode } from '../voice/Voice';
 import type { MusicLevel } from '../audio/Music';
 import type { EyeQuality } from '../eye/EyeRenderer';
+import type { TubeStyle } from '../crt/crtMaterial';
 
 export interface HudActions {
   askPreset(id: string): void;
@@ -23,9 +23,9 @@ export interface HudActions {
   setSound(on: boolean): void;
   setMusic(level: MusicLevel): void;
   setEyeQuality(quality: EyeQuality): void;
+  setTubeStyle(style: TubeStyle): void;
   setView(view: View): void;
   /** Run the last response back in the scope, slowly (or stop doing so). */
-  replay(): void;
   /** A user gesture happened: audio may now be started. */
   activateAudio(): void;
   newSubject(difficulty: number): void;
@@ -129,12 +129,16 @@ export class Hud {
     el('option', { value: 'soft' }, 'Music: soft'),
     el('option', { value: 'on' }, 'Music: on'),
   );
-  private readonly replayButton = el(
-    'button',
-    { type: 'button', title: 'Run the last response back in the scope at a quarter speed (F4).' },
-    'Replay',
+  private readonly tubeSelect = el(
+    'select',
+    {
+      ariaLabel: 'Screens',
+      title:
+        'CRT: the monitors as real tubes, a broadcast picture on stripes of coloured phosphor. Sharp: ideal screens.',
+    },
+    el('option', { value: 'crt' }, 'Screens: CRT'),
+    el('option', { value: 'sharp' }, 'Screens: sharp'),
   );
-  private readonly replayBanner = el('div', { id: 'replay', hidden: true });
   // What the examiner has pinned from the subject's answers, to put back to them later.
   private readonly notesBox = el('div', { id: 'notes', hidden: true });
   private notes: string[] = [];
@@ -170,15 +174,14 @@ export class Hud {
       el('div', { className: 'row spaced' }, this.careerLine, this.nextButton),
       el('div', { className: 'row spaced' }, this.voiceSelect, this.soundSelect),
       el('div', { className: 'row spaced' }, this.eyeSelect, this.viewSelect),
-      el('div', { className: 'row spaced' }, this.musicSelect),
-      el('div', { className: 'row spaced' }, el('span', { className: 'count' }, 'Last response'), this.replayButton),
+      el('div', { className: 'row spaced' }, this.musicSelect, this.tubeSelect),
       el('div', { className: 'row spaced' }, this.voiceStatus),
     );
     const cards = this.panel('cards', 'Questions', undefined, this.cards);
     this.eyeSelect.addEventListener('change', () => this.actions.setEyeQuality(this.eyeSelect.value as EyeQuality));
-    this.replayButton.addEventListener('click', () => {
-      this.actions.replay();
-      this.replayButton.blur();
+    this.tubeSelect.addEventListener('change', () => {
+      this.actions.setTubeStyle(this.tubeSelect.value as TubeStyle);
+      this.tubeSelect.blur();
     });
     this.viewSelect.addEventListener('change', () => {
       this.actions.setView(this.viewSelect.value as View);
@@ -211,14 +214,7 @@ export class Hud {
     // (the line for asking stays when the transcript is folded away, so the interview can go on)
     const talk = this.panel('talk', 'Interview', undefined, this.transcript, this.notesBox);
     talk.append(form);
-    this.root = el(
-      'div',
-      { id: 'hud' },
-      dossier,
-      el('div', { id: 'console' }, cards, talk),
-      this.replayBanner,
-      this.modal,
-    );
+    this.root = el('div', { id: 'hud' }, dossier, el('div', { id: 'console' }, cards, talk), this.modal);
     document.body.append(this.root);
     window.addEventListener('keydown', (e) => {
       if (e.key === 'Escape' && this.modal.dataset.dismissable === 'true') this.closeModal();
@@ -270,6 +266,8 @@ export class Hud {
     this.composure.classList.toggle('warn', round.walkedOut || round.composure === 'on edge');
     this.brief.textContent = `${c.name} · ${round.count}/${round.budget}${round.walkedOut ? ' · walked out' : round.composure === 'settled' ? '' : ` · ${round.composure}`}`;
     if (fresh) {
+      // (a new case can begin while the last one's result is still up: it does not stay up)
+      if (this.modal.dataset.kind === 'result') this.closeModal();
       this.transcript.replaceChildren();
       this.answerLine = undefined;
       this.notes = [];
@@ -420,26 +418,6 @@ export class Hud {
     );
   }
 
-  // ---------- replay ----------
-  /** Show how far into the response the replay has got, in seconds from the question landing. Nothing to hide it. */
-  /** timed: whether the machine counts the time since the question (it stops doing so at the hardest levels). */
-  setReplay(sinceQuestion: number | undefined, timed = true): void {
-    this.replayBanner.hidden = sinceQuestion === undefined;
-    this.replayButton.classList.toggle('on', sinceQuestion !== undefined);
-    this.replayButton.textContent = sinceQuestion === undefined ? 'Replay' : 'Stop';
-    if (sinceQuestion === undefined) return;
-    const sign = sinceQuestion < 0 ? '−' : '+';
-    this.replayBanner.replaceChildren(
-      el('span', { className: 'tag' }, `Replay · ${REPLAY.rate === 0.25 ? 'quarter' : REPLAY.rate} speed`),
-      ...(timed ? [el('strong', {}, `${sign}${Math.abs(sinceQuestion).toFixed(2)} s`)] : []),
-      el('span', { className: 'tag' }, sinceQuestion < 0 ? 'before the question lands' : 'after the question landed'),
-    );
-  }
-
-  get replaying(): boolean {
-    return !this.replayBanner.hidden;
-  }
-
   showNotice(message: string): void {
     this.addLine('SYSTEM', 'notice', message);
   }
@@ -466,6 +444,10 @@ export class Hud {
 
   setMusic(level: MusicLevel): void {
     this.musicSelect.value = level;
+  }
+
+  setTube(style: TubeStyle): void {
+    this.tubeSelect.value = style;
   }
 
   setEye(quality: EyeQuality): void {
@@ -557,6 +539,7 @@ export class Hud {
     const box = el('div', { className: 'panel sheet', role: 'dialog', ariaModal: 'true' }, ...content);
     this.modal.replaceChildren(box);
     this.modal.dataset.dismissable = String(dismissable);
+    this.modal.dataset.kind = '';
     this.modal.hidden = false;
     box.querySelector<HTMLElement>('[data-primary]')?.focus();
   }
@@ -775,5 +758,6 @@ export class Hud {
       this.difficultyControl(),
       el('div', { className: 'row actions' }, review, next),
     );
+    this.modal.dataset.kind = 'result';
   }
 }

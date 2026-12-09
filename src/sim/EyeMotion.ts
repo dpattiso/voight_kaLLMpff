@@ -135,6 +135,11 @@ export class EyeMotion {
   private leanZ = 0;
   private leanY = 0;
   private leanUntil = 0;
+  /** Following something off to one side with the eyes, the head turned part of the way after them. */
+  private following = false;
+  private turnX = 0;
+  private turnY = 0;
+  private jitter = 1;
 
   constructor(private readonly rng: Rng = Math.random) {}
 
@@ -149,8 +154,52 @@ export class EyeMotion {
       kind === 'away' ? [side * (0.09 + 0.04 * this.rng()), -0.015] : [side * 0.03, -0.085 - 0.03 * this.rng()];
     this.startSaccade(x, y);
     this.away = true;
+    this.following = false;
     this.nextSaccade = this.t + hold;
     this.nextMicro = this.t + 0.4;
+  }
+
+  /**
+   * Turn the eyes to something well off to one side (x, y: where the gaze goes)
+   * and keep them on it for up to hold seconds, the head going a little of the
+   * way after them; then come back. While it lasts, follow() keeps the eyes on
+   * the thing as it moves.
+   */
+  watch(x: number, y: number, hold = 1): void {
+    const dist = this.startSaccade(x, y);
+    // something has caught the eye, and it goes to it as fast as an eye can: a tenth of a second for a long look aside
+    if (this.saccade) this.saccade.duration = 0.028 + 0.16 * dist;
+    this.away = true;
+    this.following = true;
+    this.turnX = 0.1 * x;
+    this.turnY = 0.1 * y;
+    this.nextSaccade = this.t + hold;
+    this.nextMicro = this.t + 0.4;
+    // people often blink as they make a large eye movement (see moveEye)
+    if (
+      dist > 0.05 &&
+      this.blinkT < 0 &&
+      this.autoBlink &&
+      this.t > this.blinkHoldUntil &&
+      this.rng() < 0.35 * this.jitter
+    ) {
+      this.startBlink(0.85 + 0.15 * this.rng());
+      this.blinkUrge = 0;
+    }
+  }
+
+  /** Keep the eyes on what watch() turned them to, now that it is here. */
+  follow(x: number, y: number): void {
+    if (!this.following) return;
+    this.fixX = x;
+    this.fixY = y;
+    this.turnX = 0.1 * x;
+    this.turnY = 0.1 * y;
+  }
+
+  /** Whether the eyes are off the lens, on something else. */
+  get lookingAway(): boolean {
+    return this.away;
   }
 
   /**
@@ -168,6 +217,7 @@ export class EyeMotion {
   stare(seconds = 3.5): void {
     this.startSaccade(0, 0.004);
     this.away = false;
+    this.following = false;
     this.nextSaccade = this.t + seconds;
     this.blinkHoldUntil = this.t + seconds;
   }
@@ -185,6 +235,7 @@ export class EyeMotion {
 
   private step(dt: number, p: EyeMotionParams, breath: number): void {
     this.t += dt;
+    this.jitter = p.blinkJitter;
     this.moveHead(dt, p, breath);
     this.moveEye(dt, p);
     this.moveLids(dt, p);
@@ -210,8 +261,10 @@ export class EyeMotion {
     // a deliberate lean, for as long as it is held
     const leaning = this.t < this.leanUntil ? 1 : 0;
     const pose = this.pose;
-    pose.headX = this.headX.step(dt, sx + this.postureX, 4.2, 0.78);
-    pose.headY = this.headY.step(dt, sy + this.postureY + lift + leaning * this.leanY, 4.6, 0.8);
+    // and the head goes a little of the way after eyes that are on something off to one side
+    const turned = this.following ? 1 : 0;
+    pose.headX = this.headX.step(dt, sx + this.postureX + turned * this.turnX, 4.2, 0.78);
+    pose.headY = this.headY.step(dt, sy + this.postureY + lift + leaning * this.leanY + turned * this.turnY, 4.6, 0.8);
     pose.headScale = 1 + this.headZ.step(dt, sz + 0.005 * (breath - 0.5) + leaning * this.leanZ, 3.5, 0.85);
     pose.headRoll = this.headRoll.step(dt, sr + this.postureRoll, 3.6, 0.85);
     // remember where the head has been lately, for the eye's counter-rotation
@@ -249,6 +302,7 @@ export class EyeMotion {
       if (this.away) {
         // come back to the examiner
         this.away = false;
+        this.following = false;
         tx = gaussian(rng) * 0.3 * w;
         ty = gaussian(rng) * 0.2 * w;
         this.nextSaccade = this.t + 0.5 - (1.1 * Math.log(1 - rng())) / Math.sqrt(r);
@@ -283,7 +337,8 @@ export class EyeMotion {
     }
 
     // microsaccades: tiny corrections that pull the drifting eye back onto its target
-    if (!this.saccade && this.t > this.nextMicro) {
+    // (not while the eye is following something: it is carried along smoothly then)
+    if (!this.saccade && !this.following && this.t > this.nextMicro) {
       this.nextMicro = this.t + 0.35 + 1.1 * rng();
       this.startSaccade(this.fixX + gaussian(rng) * 0.004, this.fixY + gaussian(rng) * 0.003);
     }
@@ -314,12 +369,14 @@ export class EyeMotion {
 
   private startBlink(depth: number): void {
     const rng = this.rng;
-    const slow = 1 + 0.9 * this.heavy;
+    // A blink is quick: shut in a twentieth of a second, open again in a tenth or so, a fifth
+    // of a second in all. Heavy lids take longer over it, but not twice as long.
+    const slow = 1 + 0.55 * this.heavy;
     this.blinkT = 0;
     this.blinkDepth = depth;
-    this.blinkClose = (0.07 + 0.03 * rng()) * slow;
-    this.blinkHold = (0.015 + 0.04 * rng()) * (1 + 2.5 * this.heavy);
-    this.blinkOpen = (0.15 + 0.09 * rng()) * slow;
+    this.blinkClose = (0.045 + 0.02 * rng()) * slow;
+    this.blinkHold = (0.01 + 0.02 * rng()) * (1 + 1.5 * this.heavy);
+    this.blinkOpen = (0.1 + 0.05 * rng()) * slow;
   }
 
   private moveLids(dt: number, p: EyeMotionParams): void {

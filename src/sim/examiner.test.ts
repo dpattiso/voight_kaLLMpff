@@ -40,7 +40,7 @@ describe('difficulty curve, judged by the reference examiner', () => {
   });
 }, 120000);
 
-describe('the scope and the replay, judged by an examiner who uses them', () => {
+describe('the scope, judged by an examiner who uses it', () => {
   const levels = [1, 4, 7, 8, 9, 10];
   const machine = levels.map((d) => referenceAccuracy(d, 200));
   const scope = levels.map((d) => scopeAccuracy(d, 200));
@@ -56,7 +56,7 @@ describe('the scope and the replay, judged by an examiner who uses them', () => 
     expect(scope[5]).toBeGreaterThanOrEqual(machine[5]);
   });
 
-  it('do not settle the hardest cases: a replay can be timed, but people differ', () => {
+  it('does not settle the hardest cases: a flicker can be timed, but people differ', () => {
     expect(scope[5]).toBeLessThan(0.85);
     expect(scope[5]).toBeGreaterThan(0.58);
     expect(scope[5]).toBeLessThan(scope[3]);

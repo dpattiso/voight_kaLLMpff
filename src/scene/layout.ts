@@ -1,0 +1,118 @@
+import * as THREE from 'three';
+import { WINDOW } from './windowPattern';
+
+// The room, set out.
+//
+// It is one room with one window, in the far wall and off to the right. A long
+// table stands across it. Three things are placed at that table, and everything
+// else follows from where they are.
+//
+// The examiner (the player) sits at the table's long near side, facing the far
+// wall. The machine stands on the table in front of them, its screens turned
+// their way. They look at the machine, not at the subject: that is what the
+// machine is for.
+//
+// The subject sits at the table's right-hand end, just out of the examiner's
+// view, turned in toward the machine. They are not across the table with
+// their back to the far wall: from there they could not see the window, and
+// their eye could not hold its reflection. Where they are, the far wall is in
+// front of them. Their cigarette lies in the ashtray at that end of the table,
+// by their hand.
+//
+// The machine's arm reaches out over that end of the table and holds its lens
+// a hand's length from the subject's left eye, the one on the examiner's side.
+// The subject looks into the lens. The window is then ahead of them and well
+// to their right. In a picture of that eye, taken from in front, their right is
+// the picture's left: so the window's light falls from the left of the picture,
+// the side the nose is on, its reflection lies on that side of the cornea, and
+// to glance out of the window the eye turns toward the nose.
+//
+// The examiner is square on to the subject's left, an arm's length along the
+// table: near enough to slide a photograph across, and the one place from which
+// the subject cannot watch the examiner and the lens at once.
+//
+// Lengths are the scene's own units, about a tenth of a metre. x runs to the
+// examiner's right, y up, z toward the examiner.
+
+/** Where the examiner's eyes are, near enough: the room is seen from here. */
+export const EXAMINER = new THREE.Vector3(0.3, 1.75, 11.2);
+/** The subject's left eye. */
+export const SUBJECT = new THREE.Vector3(7.0, 4.0, 2.5);
+/** The lens at the end of the machine's arm, which looks at that eye. */
+export const LENS = new THREE.Vector3(4.41, 4.1, -0.54);
+
+/**
+ * How the machine stands on the table. Nobody sets a thing down dead square: it is turned a
+ * few degrees, about the middle of its main screen, the way the examiner pushed it, with its
+ * screens a little away from the subject. turn is in radians, anticlockwise seen from above.
+ */
+export const MACHINE = { turn: THREE.MathUtils.degToRad(-3.6), pivot: new THREE.Vector3(0.45, 0, 1.815) };
+
+/** Where the ashtray stands on the table: between the two of them, in reach of both. */
+export const ASHTRAY = { x: 3.0, z: 2.9 };
+
+const UP = new THREE.Vector3(0, 1, 0);
+const ahead = new THREE.Vector3();
+const right = new THREE.Vector3();
+const to = new THREE.Vector3();
+
+/**
+ * Where something in the room is as the subject has it, looking into the lens:
+ * x how far to their right, y how far above their eye, z how far in front.
+ */
+export function fromTheSeat(point: THREE.Vector3, into = new THREE.Vector3()): THREE.Vector3 {
+  ahead.copy(LENS).sub(SUBJECT).setY(0).normalize();
+  right.crossVectors(ahead, UP);
+  to.copy(point).sub(SUBJECT);
+  return into.set(to.dot(right), to.y, to.dot(ahead));
+}
+
+/**
+ * The way to something in the room, in the picture the lens takes of the eye:
+ * x to the picture's right (the subject's left), y up, z out of the picture
+ * toward the lens. The eye's lights are given in the same way.
+ */
+export function inTheEyesPicture(point: THREE.Vector3, into = new THREE.Vector3()): THREE.Vector3 {
+  fromTheSeat(point, into);
+  return into.set(-into.x, into.y, into.z).normalize();
+}
+
+/** How far round to their right, and how far up, the subject must look to see it: both in radians. */
+export function bearingFromTheSeat(point: THREE.Vector3): { round: number; up: number } {
+  const p = fromTheSeat(point, to);
+  return { round: Math.atan2(p.x, p.z), up: Math.atan2(p.y, Math.hypot(p.x, p.z)) };
+}
+
+/** How much of a look to one side the eye itself makes; the head turns for the rest. */
+const EYES_SHARE = 0.6;
+/** How far the iris travels across the picture for the eye's turn: the picture's units for a quarter turn. */
+const IRIS_TRAVEL = 1.15;
+/** The eye turns no further than this, in radians, however far off the thing is. */
+const EYES_LIMIT = 0.5;
+
+/**
+ * Where the subject's gaze goes, in the eye's picture, to look at something in
+ * the room: 0, 0 is into the lens. For anything out of the window x comes out
+ * negative: toward the nose.
+ */
+export function gazeToward(point: THREE.Vector3): { x: number; y: number } {
+  const { round, up } = bearingFromTheSeat(point);
+  const turn = THREE.MathUtils.clamp(round * EYES_SHARE, -EYES_LIMIT, EYES_LIMIT);
+  const lift = THREE.MathUtils.clamp(up * EYES_SHARE, -EYES_LIMIT, EYES_LIMIT);
+  return { x: -IRIS_TRAVEL * Math.sin(turn), y: IRIS_TRAVEL * Math.sin(lift) };
+}
+
+/**
+ * Where something outside stands in the window, looked at from a place in the
+ * room: -1..1 across and up the glass. Outside that it cannot be seen from there.
+ */
+export function throughTheWindow(from: THREE.Vector3, point: THREE.Vector3): { u: number; v: number } {
+  const k = (from.z - WINDOW.z) / (from.z - point.z);
+  return {
+    u: (from.x + (point.x - from.x) * k - WINDOW.x) / WINDOW.half,
+    v: (from.y + (point.y - from.y) * k - WINDOW.y) / WINDOW.half,
+  };
+}
+
+/** The middle of the window. */
+export const WINDOW_CENTRE = new THREE.Vector3(WINDOW.x, WINDOW.y, WINDOW.z);

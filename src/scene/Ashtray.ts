@@ -45,6 +45,8 @@ void main() {
 `;
 
 const RADIUS = 0.36;
+/** How far the turned curve under the dish stands clear of a flat surface at its edge. */
+const SEAT = 0.02;
 const RIM = 0.135;
 const GAUGE = 0.023; // half the thickness of a cigarette
 
@@ -53,10 +55,14 @@ export class Ashtray {
   /** The thread of smoke. Not something a table top reflects sharply enough to be worth drawing twice. */
   readonly smoke: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
   private readonly ember: THREE.MeshStandardMaterial;
+  /** The dark where it sits: the light that cannot get in under its edge. */
+  readonly contact: THREE.Mesh<THREE.CircleGeometry, THREE.ShaderMaterial>;
 
-  constructor(x: number, z: number) {
+  /** y: the height of the surface it stands on. */
+  constructor(x: number, z: number, y = 0) {
     const g = this.group;
-    g.position.set(x, 0, z);
+    // (set into the surface by the depth of the curve under its base)
+    g.position.set(x, y - SEAT, z);
 
     // the dish: thick dark glass, turned
     const profile = [
@@ -126,6 +132,31 @@ export class Ashtray {
     const rest = new THREE.Vector3(Math.cos(swing) * (RADIUS - 0.03), RIM + GAUGE, -Math.sin(swing) * (RADIUS - 0.03));
     smoking.position.copy(rest);
     g.add(smoking);
+
+    // Where it meets the table: close under its edge almost no light gets in, and that
+    // dark is what says a thing is resting on a surface and not hanging over it.
+    this.contact = new THREE.Mesh(
+      new THREE.CircleGeometry(RADIUS * 1.55, 40),
+      new THREE.ShaderMaterial({
+        vertexShader: ribbonVertex,
+        fragmentShader: /* glsl */ `
+          precision highp float;
+          varying vec2 vUv;
+          void main() {
+            float r = length(vUv - 0.5) / 0.5 * 1.55;                 // 1 at the dish's own edge
+            float dark = 0.78 * smoothstep(1.5, 0.98, r) * smoothstep(0.55, 0.9, r)   // deepest right at the edge
+                       + 0.5 * smoothstep(1.0, 0.8, r);                             // and whatever shows of the table beneath it
+            gl_FragColor = vec4(0.0, 0.0, 0.0, clamp(dark, 0.0, 0.85));
+          }
+        `,
+        transparent: true,
+        depthWrite: false,
+      }),
+    );
+    this.contact.rotation.x = -Math.PI / 2;
+    this.contact.position.y = SEAT + 0.004;
+    this.contact.renderOrder = 1;
+    g.add(this.contact);
 
     // the smoke rises from the lit end
     const height = 2.5;

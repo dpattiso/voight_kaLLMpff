@@ -51,9 +51,9 @@ export const MANUAL: ManualSection[] = [
       "The View setting has three positions. Monitor (F3) brings the machine's main screen up close. Scope (F2) sets the screen aside and puts you at the lens itself; scroll to close in. The screen is too coarse for what follows.",
       'The flicker. A fraction of a second after a hard question lands, a person flinches: the lower lid jumps, or the brow flashes, and it is gone in a fifth of a second. They cannot stop it and do not know they did it.',
       'A flicker that arrives a second late and lingers was produced, not felt. No flicker at all, question after question, is worse.',
-      "People differ here as they do in everything. One person's flinch comes at a third of a second and another's at half; some hold it a little longer. An advanced replicant's flicker sits inside that range, so one replay settles nothing: time several, and weigh them with the machine's readings.",
+      "People differ here as they do in everything. One person's flinch comes at a third of a second and another's at half; some hold it a little longer. An advanced replicant's flicker sits inside that range, so one sighting settles nothing: watch for several, and weigh them with the machine's readings.",
       'Strain. Keep a person under pressure and the outer part of the lower lid begins to tremble in short bursts, and the skin takes on a sheen of sweat. A crude replicant stays dry and still.',
-      'Replay (F4, or the Replay button) runs the last response back in the scope at a quarter speed, from just before the question landed. The counter shows the time since it landed: a felt flicker comes in the first half second. At the hardest levels the counter is gone with the other readouts and you judge by eye. Esc or F4 ends it. The machine keeps only the response to the last question.',
+      'It happens once and is not shown again. Be at the scope, close in on the lids, before you ask.',
       'You cannot watch the scope and the strip charts at once. Decide which you need before you ask.',
     ],
   },
@@ -62,7 +62,8 @@ export const MANUAL: ManualSection[] = [
     points: [
       'One odd reading means nothing. The same sign across several kinds of question is a finding.',
       'Sedated subjects respond slowly and weakly whatever they are, and their faces give little away. Nervous ones spike, twitch and sweat without being asked. Allow for it.',
-      "Traffic passes the window. A speeder's shadow dims the room for a moment; a flyer's lights flood it. When a flyer passes the window its lights tighten the pupil. That is a reflex, not a feeling: everyone has it. With aids on, those moments are shaded on the strip charts.",
+      "Mind the light. The pupil answers to light before it answers to anything else, and far more strongly: a searchlight through the blind closes it by a third in half a second, and it takes several seconds to open again; a hauler standing in front of the window, or anything else that darkens the room, lets it creep wider. That is a reflex, not a feeling. Everyone has it, and a replicant's is exactly a person's. A subject will also half close the eye against a beam, and often blink as it arrives: that is the light too, and not a flinch at your question.",
+      "So do not ask while something is at the window. A response that arrives under a beam can be hidden altogether, which looks like no response; a pupil opening because the room went dark looks like one. The machine has a light sensor: it throws away a pupil reading the light has spoiled and the case file says so, but the question is spent. With aids on, those moments are shaded on the strip charts. A speeder's passing shadow is too brief to matter.",
       'A subject who smokes will blink, squint and water as the smoke drifts past, and a drag buys them a second before answering. Note who reaches for it, and when.',
     ],
   },
@@ -78,7 +79,7 @@ export const MANUAL: ManualSection[] = [
     title: 'Your desk',
     points: [
       'Each panel has a button in its title bar that folds it down to that bar, out of the way of the room, and brings it back. Folded, the file still shows who is in the chair and how they are bearing up, and you can still ask from the interview panel.',
-      'F2 the scope, F3 the monitor close up, F4 replay, Esc back to the room.',
+      'F2 the scope, F3 the monitor close up, Esc back to the room.',
     ],
   },
   {

@@ -101,6 +101,49 @@ describe('blinks', () => {
     expect(blinks).toBeLessThan(40);
     expect(frames.filter((f) => f.blink === 0).length / frames.length).toBeGreaterThan(0.8);
   });
+
+  /** How long each blink lasts, from the lid starting down to its being fully up again, in seconds. */
+  function lengths(params: EyeMotionParams): number[] {
+    const fps = 240;
+    const frames = run(params, 240, fps);
+    const out: number[] = [];
+    let began = -1;
+    frames.forEach((f, i) => {
+      if (began < 0 && f.blink > 0) began = i;
+      else if (began >= 0 && f.blink === 0) {
+        out.push((i - began) / fps);
+        began = -1;
+      }
+    });
+    return out;
+  }
+
+  it('are quick: a fifth of a second or so, shut faster than they open', () => {
+    const quick = lengths({ ...calm, blinkFlutter: 0 });
+    expect(quick.length).toBeGreaterThan(15);
+    const mean = quick.reduce((a, b) => a + b, 0) / quick.length;
+    expect(mean).toBeGreaterThan(0.15);
+    expect(mean).toBeLessThan(0.27);
+    expect(Math.max(...quick)).toBeLessThan(0.32);
+    // closing takes well under half the blink
+    const frames = run({ ...calm, blinkFlutter: 0 }, 60, 240);
+    let down = 0,
+      up = 0;
+    for (let i = 1; i < frames.length; i++) {
+      if (frames[i].blink > frames[i - 1].blink) down++;
+      else if (frames[i].blink < frames[i - 1].blink) up++;
+    }
+    expect(down).toBeLessThan(up * 0.7);
+  });
+
+  it('take longer for the heavy-lidded, but nowhere near twice as long', () => {
+    const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
+    const light = mean(lengths({ ...calm, blinkFlutter: 0, blinkHeavy: 0 }));
+    const heavy = mean(lengths({ ...calm, blinkFlutter: 0, blinkHeavy: 0.8 }));
+    expect(heavy).toBeGreaterThan(light * 1.3);
+    expect(heavy).toBeLessThan(light * 1.9);
+    expect(heavy).toBeLessThan(0.42);
+  });
 });
 
 /** Times (in seconds) at which blinks begin. */

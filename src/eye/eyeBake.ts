@@ -186,7 +186,9 @@ precision highp float;
 varying vec3 vShape;
 void main() {
   float core = smoothstep(1.0, 0.2, abs(vShape.x));
-  gl_FragColor = vec4(core * (0.32 + 0.68 * vShape.z), vShape.y, 0.0, 1.0);
+  // the vessels go in the first channel and the fine twigs, which are told by their sign, in the third
+  if (vShape.z < 0.0) gl_FragColor = vec4(0.0, vShape.y, core * -vShape.z, 1.0);
+  else gl_FragColor = vec4(core * (0.32 + 0.68 * vShape.z), vShape.y, 0.0, 1.0);
 }
 `;
 
@@ -238,13 +240,18 @@ float relief(vec2 uv) {
   vec3 plates = cells(w * 34.0, 34.0, 0.0);
   vec3 fine = cells(w * 93.0, 93.0, 40.0);
   vec3 pores = cells(w * 41.0, 41.0, 90.0);
+  // the pores that can be seen as pores: fewer, wider, each a pit with a slightly raised lip
+  vec3 open = cells(w * 19.0, 19.0, 150.0);
+  float has = step(0.3, open.z) * (0.35 + 0.65 * open.z);
+  float pit = smoothstep(0.12, 0.03, open.x) * has;
+  float lip = smoothstep(0.26, 0.16, open.x) * smoothstep(0.06, 0.13, open.x) * has;
   float furrow = 1.0 - smoothstep(0.0, 0.22, plates.y - plates.x);
   float furrowFine = 1.0 - smoothstep(0.0, 0.26, fine.y - fine.x);
   float pore = smoothstep(0.20, 0.03, pores.x) * step(0.4, pores.z);
   float lumps = tnoise(uv * 15.0, 15.0) - 0.5;
   // the furrows are plain in some places and nearly absent in others
   float marked = 0.35 + 0.9 * tnoise(uv * 6.0 + 2.2, 6.0);
-  return 0.55 + 0.10 * (plates.z - 0.5) + 0.14 * lumps - 0.30 * marked * furrow - 0.12 * furrowFine - 0.36 * pore;
+  return 0.55 + 0.10 * (plates.z - 0.5) + 0.14 * lumps - 0.30 * marked * furrow - 0.12 * furrowFine - 0.36 * pore - 0.46 * pit + 0.07 * lip;
 }
 void main() {
   float e = 0.5 / ${SKIN_SIZE.toFixed(1)};

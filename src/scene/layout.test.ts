@@ -1,0 +1,181 @@
+import * as THREE from 'three';
+import { describe, expect, it } from 'vitest';
+import { WINDOW_LIGHT, scopeFraming, scopeWide, SCOPE_STOPS, SCOPE_WIDE } from '../eye/EyeRenderer';
+import { seededRng } from '../sim/rng';
+import { Traffic } from './Traffic';
+import {
+  ASHTRAY,
+  EXAMINER,
+  MACHINE,
+  LENS,
+  SUBJECT,
+  WINDOW_CENTRE,
+  bearingFromTheSeat,
+  fromTheSeat,
+  gazeToward,
+  inTheEyesPicture,
+  throughTheWindow,
+} from './layout';
+import { WINDOW } from './windowPattern';
+
+const degrees = (radians: number) => (radians * 180) / Math.PI;
+
+describe('the room as it is set out', () => {
+  it('has the subject looking into a lens held a hand away, straight in front of them', () => {
+    const lens = fromTheSeat(LENS);
+    expect(lens.x).toBeCloseTo(0, 6);
+    expect(lens.z).toBeGreaterThan(3);
+    expect(lens.z).toBeLessThan(5); // 30 to 50 cm
+    expect(Math.abs(lens.y)).toBeLessThan(0.3); // level with the eye
+  });
+
+  it('puts the window in front of the subject and to their right, where they can see all of it', () => {
+    const edges = [-1, 1].map((side) =>
+      bearingFromTheSeat(new THREE.Vector3(WINDOW.x + side * WINDOW.half, WINDOW.y, WINDOW.z)),
+    );
+    for (const edge of edges) {
+      expect(degrees(edge.round)).toBeGreaterThan(15); // off to the right of the lens, clear of it
+      expect(degrees(edge.round)).toBeLessThan(60); // and well inside what a person sees without turning round
+    }
+    expect(Math.abs(degrees(bearingFromTheSeat(WINDOW_CENTRE).up))).toBeLessThan(10);
+    // (across the table with their back to the far wall, they could not: it would be behind them)
+    expect(fromTheSeat(WINDOW_CENTRE).z).toBeGreaterThan(0);
+  });
+
+  it("lights the eye from where the window is: the left of the eye's picture, the nose's side", () => {
+    const toWindow = inTheEyesPicture(WINDOW_CENTRE);
+    expect(toWindow.x).toBeLessThan(-0.4);
+    expect(toWindow.z).toBeGreaterThan(0.4);
+    expect(WINDOW_LIGHT.x).toBeLessThan(0);
+    expect(WINDOW_LIGHT.z).toBeGreaterThan(0);
+    // the eye's own light comes from within the window's span, as the subject has it
+    const light = degrees(Math.atan2(-WINDOW_LIGHT.x, WINDOW_LIGHT.z));
+    const left = degrees(bearingFromTheSeat(new THREE.Vector3(WINDOW.x - WINDOW.half, WINDOW.y, WINDOW.z)).round);
+    const right = degrees(bearingFromTheSeat(new THREE.Vector3(WINDOW.x + WINDOW.half, WINDOW.y, WINDOW.z)).round);
+    expect(light).toBeGreaterThan(left);
+    expect(light).toBeLessThan(right);
+  });
+
+  it('turns the eye toward the nose, and not out of its socket, to look out of the window', () => {
+    const gaze = gazeToward(WINDOW_CENTRE);
+    expect(gaze.x).toBeLessThan(-0.3);
+    expect(gaze.x).toBeGreaterThan(-0.6);
+    expect(Math.abs(gaze.y)).toBeLessThan(0.1);
+    const lens = gazeToward(LENS);
+    expect(lens.x).toBeCloseTo(0, 6);
+    // higher things are looked up at
+    expect(gazeToward(new THREE.Vector3(WINDOW.x, WINDOW.y + 8, WINDOW.z - 10)).y).toBeGreaterThan(gaze.y + 0.05);
+  });
+
+  it('seats the subject at the end of the table, beside the examiner and out of their view', () => {
+    const examiner = bearingFromTheSeat(EXAMINER);
+    expect(degrees(examiner.round)).toBeLessThan(-70); // off to their left
+    expect(degrees(examiner.round)).toBeGreaterThan(-120);
+    // The examiner looks square at the far wall. Even on a very wide screen the subject's head is off its edge.
+    for (const aspect of [4 / 3, 16 / 9, 21 / 9]) {
+      const halfWidth = Math.max(Math.tan(THREE.MathUtils.degToRad(15)) * aspect, 4.6 / EXAMINER.z);
+      const edge = EXAMINER.x + halfWidth * (EXAMINER.z - SUBJECT.z);
+      expect(SUBJECT.x - 0.9).toBeGreaterThan(edge);
+    }
+    // the ashtray is within their reach, and nearer the examiner than the machine's front is: they can get to it too
+    expect(Math.hypot(SUBJECT.x - ASHTRAY.x, SUBJECT.z - ASHTRAY.z)).toBeLessThan(4.5);
+    expect(ASHTRAY.z).toBeGreaterThan(MACHINE.pivot.z + 0.8);
+    expect(Math.hypot(EXAMINER.x - ASHTRAY.x, EXAMINER.z - ASHTRAY.z)).toBeLessThan(9);
+  });
+
+  it('lets the subject see the great craft that call at the building', () => {
+    for (const call of ['sendHauler', 'sendBarge'] as const) {
+      const traffic = new Traffic(seededRng(21));
+      traffic.density = 0;
+      traffic[call]();
+      let seen = 0,
+        most = 0;
+      for (let t = 0; t < 40; t += 1 / 20) {
+        traffic.update(1 / 20);
+        const sights = traffic.sightsFrom(SUBJECT).filter((s) => s.kind !== 'car');
+        if (sights.length) seen += 1 / 20;
+        for (const s of sights) {
+          // what the list says of where it is agrees with the room
+          const where = throughTheWindow(SUBJECT, s.at);
+          expect(s.u).toBeCloseTo(where.u, 6);
+          expect(Math.abs(s.u)).toBeLessThan(1.75); // (some of it is in the glass, if not yet the middle of it)
+          most = Math.max(most, 1 - Math.abs(s.u));
+          // and to look at it the eye turns toward the nose
+          expect(gazeToward(s.at).x).toBeLessThan(-0.2);
+        }
+      }
+      expect(seen).toBeGreaterThan(3); // in their window for a good few seconds
+      expect(most).toBeGreaterThan(0.3); // and not just at its edge
+    }
+  }, 60000);
+});
+
+describe('the scope, moved about', () => {
+  const iris = { x: 0.16, y: 0 };
+  const within = (f: { x: number; y: number; scale: number }, aspect: number) => {
+    const wide = scopeFraming(1, aspect, iris);
+    expect(f.x - f.scale * aspect).toBeGreaterThanOrEqual(wide.x - wide.scale * aspect - 1e-9);
+    expect(f.x + f.scale * aspect).toBeLessThanOrEqual(wide.x + wide.scale * aspect + 1e-9);
+    expect(f.y - f.scale).toBeGreaterThanOrEqual(wide.y - wide.scale - 1e-9);
+    expect(f.y + f.scale).toBeLessThanOrEqual(wide.y + wide.scale + 1e-9);
+  };
+
+  it('never takes in more than it did at its widest', () => {
+    const wide = scopeFraming(1, 16 / 9, iris);
+    expect(wide.scale).toBe(scopeWide(16 / 9));
+    // it cannot be drawn back past that
+    expect(scopeFraming(0.5, 16 / 9, iris)).toEqual(wide);
+    // nor moved, at its widest: there is nowhere to go
+    const pushed = scopeFraming(1, 16 / 9, iris, { x: 3, y: -2 });
+    expect(pushed.x).toBeCloseTo(wide.x);
+    expect(pushed.y).toBeCloseTo(wide.y);
+    expect(pushed.panX).toBeCloseTo(0);
+  });
+
+  it('can be moved about when closed in, as far as the edge of the widest view and no further', () => {
+    for (const aspect of [4 / 3, 16 / 9])
+      for (const zoom of [1.2, 2, 4.5])
+        for (const pan of [
+          { x: 0, y: 0 },
+          { x: 0.2, y: -0.1 },
+          { x: 9, y: 9 },
+          { x: -9, y: -9 },
+          { x: 9, y: -9 },
+        ]) {
+          const f = scopeFraming(zoom, aspect, iris, pan);
+          within(f, aspect);
+          // a small move is taken whole; a move past the edge is cut short, and says so
+          if (Math.abs(pan.x) < 1 && zoom >= 2) expect(f.panX).toBeCloseTo(pan.x);
+          if (Math.abs(pan.x) > 1) expect(Math.abs(f.panX)).toBeLessThan(Math.abs(pan.x));
+        }
+    // closed right in, there is the whole eye to move across
+    const left = scopeFraming(4.5, 16 / 9, iris, { x: -9, y: 0 }),
+      right = scopeFraming(4.5, 16 / 9, iris, { x: 9, y: 0 });
+    expect(right.x - left.x).toBeGreaterThan(2.4);
+  });
+
+  it('stops at the inner corner of the eye, whatever the shape of the screen', () => {
+    for (const aspect of [1, 4 / 3, 16 / 9, 21 / 9, 32 / 9])
+      for (const zoom of [1, 1.5, 3, 4.5])
+        for (const pan of [
+          { x: 0, y: 0 },
+          { x: -9, y: 0 },
+          { x: -9, y: 9 },
+        ]) {
+          const f = scopeFraming(zoom, aspect, { x: -0.3, y: 0 }, pan);
+          expect(f.x - f.scale * aspect).toBeGreaterThanOrEqual(SCOPE_STOPS - 1e-9);
+        }
+    // at its widest that edge is exactly there, and the far edge is short of the outer corner on any screen
+    for (const aspect of [4 / 3, 16 / 9, 21 / 9]) {
+      const wide = scopeFraming(1, aspect, iris);
+      expect(wide.x - wide.scale * aspect).toBeCloseTo(SCOPE_STOPS, 9);
+      expect(wide.x + wide.scale * aspect).toBeLessThan(1.98 + 0.16);
+      expect(wide.scale).toBeCloseTo(scopeWide(aspect), 12);
+      expect(wide.scale).toBeLessThanOrEqual(SCOPE_WIDE);
+    }
+  });
+
+  it('is closer in than it was', () => {
+    expect(SCOPE_WIDE).toBeLessThan(1.15);
+  });
+});

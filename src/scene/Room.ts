@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import type { LightState } from './LightRig';
-import { SKY } from './Traffic';
-import { WINDOW, WINDOW_SLATS } from './windowPattern';
+import { EYE, SKY } from './Traffic';
+import { OUTSIDE_LAYER, WINDOW, WINDOW_SLATS } from './windowPattern';
 import { Table } from './Table';
 
 // The blind. Its slats are solid; between them the outside shows through: the
@@ -51,8 +51,10 @@ void main() {
   float open = (1.0 - slat) * edge;                      // how much of the outside shows at this point
   vec3 col = vec3(1.0, 0.86, 0.66) * 0.12 * edge;        // light leaking round the slats
   // a flyer's lights, or a searchlight, flooding the haze outside
+  // Light from outside catches the slats' edges. (The light itself is not drawn here: it is
+  // out there, behind or on whatever is flying past, and shows between the slats with the rest.)
   float beam = exp(-pow((c.x - uSweepX) / 0.45, 2.0));
-  col += vec3(0.75, 0.86, 1.0) * uSweep * beam * (0.4 * edge + 9.0 * open);
+  col += vec3(0.75, 0.86, 1.0) * uSweep * beam * 0.4 * edge;
   // Rain on the glass. Against the glow of the street water shows dark: each
   // drop bends the light away. Only when a searchlight crosses does it blaze.
   float wet = min(1.0, rain(vUv, uTime));
@@ -79,6 +81,24 @@ void main() {
   gl_FragColor = vec4(vec3(0.35, 0.55, 1.0) * (streak + 0.6 * core) * uLevel, 1.0);
 }
 `;
+
+// A flyer's lights, flooding the haze a long way out: a band of lit air that crosses the
+// window as the flyer passes. It lies beyond everything that flies close, so a craft in
+// front of the window stands dark against it.
+const floodFragment = /* glsl */ `
+precision highp float;
+varying vec2 vUv;
+uniform float uFlood;
+uniform float uSweepX;
+void main() {
+  vec2 c = (vUv * 2.0 - 1.0) * FLOOD_SPAN;                // the window's own coordinates, -1..1 at its edges
+  float beam = exp(-pow((c.x - uSweepX) / 0.45, 2.0));
+  float within = smoothstep(FLOOD_SPAN, FLOOD_SPAN - 0.3, abs(c.y)) * smoothstep(FLOOD_SPAN, FLOOD_SPAN - 0.3, abs(c.x));
+  gl_FragColor = vec4(vec3(0.75, 0.86, 1.0) * uFlood * beam * within * 9.0, 1.0);
+}
+`;
+/** How far beyond the glass that lit haze lies, and how much more than the window it spans. */
+export const FLOOD = { beyond: 55, span: 1.7 };
 
 const WARM = new THREE.Color(0xffe2b8);
 const COOL = new THREE.Color(0xdfeaff);
@@ -125,7 +145,25 @@ export function buildRoom(scene: THREE.Scene, renderer: THREE.WebGLRenderer): Ro
   // Outside: the glow of the city, a long way behind anything that flies past.
   const sky = new THREE.Mesh(new THREE.PlaneGeometry(900, 600), new THREE.MeshBasicMaterial({ color: SKY }));
   sky.position.set(60, 20, -260);
+  sky.layers.enable(OUTSIDE_LAYER);
   scene.add(sky);
+
+  // (placed and sized so that, seen from the examiner's seat, it lies behind the window with room to spare)
+  const out = (EYE.z - (WINDOW.z - FLOOD.beyond)) / (EYE.z - WINDOW.z);
+  const flood = new THREE.Mesh(
+    new THREE.PlaneGeometry(2 * WINDOW.half * out * FLOOD.span, 2 * WINDOW.half * out * FLOOD.span),
+    new THREE.ShaderMaterial({
+      vertexShader: basicVertex,
+      fragmentShader: floodFragment.replace(/FLOOD_SPAN/g, FLOOD.span.toFixed(2)),
+      uniforms: { uFlood: { value: 0 }, uSweepX: { value: 0 } },
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    }),
+  );
+  flood.position.set(EYE.x + (WINDOW.x - EYE.x) * out, EYE.y + (WINDOW.y - EYE.y) * out, WINDOW.z - FLOOD.beyond);
+  flood.layers.enable(OUTSIDE_LAYER);
+  scene.add(flood);
 
   const win = new THREE.Mesh(
     new THREE.PlaneGeometry(WINDOW.half * 2, WINDOW.half * 2),
@@ -192,6 +230,10 @@ export function buildRoom(scene: THREE.Scene, renderer: THREE.WebGLRenderer): Ro
     wu.uTime.value = time;
     wu.uSweep.value = light.sweep;
     wu.uSweepX.value = light.sweepX;
+    const fu = flood.material.uniforms;
+    fu.uFlood.value = light.flood;
+    fu.uSweepX.value = light.sweepX;
+    flood.visible = light.flood > 0.002;
     (flare.material as THREE.ShaderMaterial).uniforms.uLevel.value = (0.22 + 1.5 * light.sweep) * light.key;
   };
   return { table, light: applyLight };

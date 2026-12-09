@@ -105,8 +105,14 @@ export class Interview {
     this.characters = await fetchCharacters();
   }
 
-  newRound(difficulty: number): void {
-    if (!this.characters.length) return;
+  /**
+   * Bring in the next subject and start their case from nothing: a new person,
+   * a new file, new questions, a clean transcript. forced: anything about what
+   * the subject is that has been fixed in advance (from the developer console);
+   * the rest is rolled as usual. False if there is nobody to bring in yet.
+   */
+  newRound(difficulty: number, forced: Partial<SubjectProfile> = {}): boolean {
+    if (!this.characters.length) return false;
     this.abort?.abort();
     this.voice.stop();
     this.setBusy(false);
@@ -114,13 +120,18 @@ export class Interview {
     const character = pool[Math.floor(Math.random() * pool.length)] ?? this.characters[0];
     this.lastCharacterId = character.id;
     // the character brings their own temperament; difficulty decides the rest
-    this.profile = { ...generateSubject(difficulty, Math.random), temperament: character.temperament };
+    this.profile = {
+      ...generateSubject(difficulty, Math.random, forced.nature),
+      temperament: character.temperament,
+      ...forced,
+    };
+    const temperament = this.profile.temperament;
     this.history = [];
     this.offlineNoticed = false;
     // how they take being questioned comes from temperament and chance, never from what they are
-    this.manner = pickManner(character.temperament, Math.random);
+    this.manner = pickManner(temperament, Math.random);
     this.unaware = this.profile.nature === 'replicant' && Math.random() < UNAWARE_CHANCE;
-    this.patience = new Patience(this.manner, character.temperament, difficulty, Math.random);
+    this.patience = new Patience(this.manner, temperament, difficulty, Math.random);
     const smoker = Math.random() < character.smokeChance;
     this.round = {
       character,
@@ -136,6 +147,7 @@ export class Interview {
     };
     this.hooks.seat(this.profile, character, smoker);
     this.hooks.onRound(this.round);
+    return true;
   }
 
   askPreset(id: string): Promise<void> {

@@ -4,8 +4,18 @@ import type { Rng } from '../sim/rng';
 export interface LightState {
   /** Window light level. 1 is normal. */
   key: number;
-  /** A passing flyer's lights: 0 none .. about 1 at closest approach. */
+  /**
+   * Light pouring in through the window from outside: 0 none .. about 1 at its
+   * height. It is whatever a passing flyer's lights and any searchlight playing
+   * on the window come to, as far as they reach the room: a craft standing in
+   * the window keeps a flyer's light off it.
+   */
   sweep: number;
+  /**
+   * A passing flyer's lights alone, as they light the haze outside, whatever
+   * is or is not standing in front of them: 0 none .. about 1 at closest approach.
+   */
+  flood: number;
   /** Where the flyer's light comes from, -1 (one side) to 1 (the other). */
   sweepX: number;
   /** How far the blind-slat shadows have slid. */
@@ -21,6 +31,8 @@ export interface LightState {
   /** How large it looms (1 an ordinary speeder close to), and what it is (0 a speeder .. 1 a slab of a hauler). */
   occludeSize: number;
   occludeBoxy: number;
+  /** The fraction of the window that craft actually stands in front of, 0 none .. 1 all of it. */
+  cover: number;
   /** Street glow tinted by neon, linear RGB. */
   ambient: [number, number, number];
   /** Overall brightness reaching the subject's eye, about 1 at rest. Drives the pupil's light reflex. */
@@ -47,6 +59,7 @@ export class LightRig {
   readonly state: LightState = {
     key: 1,
     sweep: 0,
+    flood: 0,
     sweepX: 0,
     blinds: 0,
     occlude: 0,
@@ -55,6 +68,7 @@ export class LightRig {
     occludeY: 0,
     occludeSize: 1,
     occludeBoxy: 0,
+    cover: 0,
     ambient: [...TEAL],
     level: 1,
   };
@@ -66,7 +80,7 @@ export class LightRig {
   private flyby: Flyby | undefined;
   private nextFlyby: number;
   /** What the traffic outside is doing to the window's light this frame (see setTraffic). */
-  private outside = { amount: 0, x: 0, y: 0, dir: 1, size: 1, boxy: 0, beam: 0, beamX: 0, glow: [0, 0, 0] };
+  private outside = { amount: 0, x: 0, y: 0, dir: 1, size: 1, boxy: 0, cover: 0, beam: 0, beamX: 0, glow: [0, 0, 0] };
   private flicker = 1;
   private nextFlicker = 6;
   private flickerUntil = 0;
@@ -88,12 +102,12 @@ export class LightRig {
    * light, and any searchlight playing on it. Call before update().
    */
   setTraffic(
-    shadow: { amount: number; x: number; y: number; dir: number; size: number; boxy: number },
+    shadow: { amount: number; x: number; y: number; dir: number; size: number; boxy: number; cover?: number },
     beam: { level: number; x: number },
     /** Coloured light thrown in from outside (an advertising screen going by), linear RGB. */
     glow?: { r: number; g: number; b: number },
   ): void {
-    Object.assign(this.outside, shadow, { beam: beam.level, beamX: beam.x });
+    Object.assign(this.outside, { cover: 0 }, shadow, { beam: beam.level, beamX: beam.x });
     this.outside.glow = glow ? [glow.r, glow.g, glow.b] : [0, 0, 0];
   }
 
@@ -110,11 +124,11 @@ export class LightRig {
       if (u >= 1) {
         this.flyby = undefined;
         this.nextFlyby = this.t + (45 + 60 * rng()) / Math.max(this.traffic, 0.05);
-        s.sweep = 0;
+        s.flood = 0;
       } else {
         // brightest at closest approach, with the beam crossing from one side to the other
         const near = Math.sin(Math.PI * u);
-        s.sweep = f.strength * near * near;
+        s.flood = f.strength * near * near;
         s.sweepX = f.from * (1 - 2 * u);
         s.blinds = u * 1.6;
       }
@@ -128,12 +142,6 @@ export class LightRig {
     s.occludeDir = out.dir;
     s.occludeSize = out.size;
     s.occludeBoxy = out.boxy;
-    // a searchlight from outside floods the room just as a flyer's lights do
-    if (out.beam > s.sweep || !this.flyby) {
-      s.sweep = Math.max(this.flyby ? s.sweep : 0, 1.15 * out.beam);
-      if (out.beam > 0.02) s.sweepX = out.beamX;
-    }
-
     // neon: a slow drift between two colours, and the occasional stutter
     if (this.t > this.nextFlicker) {
       this.nextFlicker = this.t + 7 + 20 * rng();
@@ -149,7 +157,19 @@ export class LightRig {
     // how much of the window it covers: most when it is mid-window, and more the larger it looms
     const covered =
       s.occlude * Math.max(0, 1 - 0.45 * s.occludeX * s.occludeX) * Math.min(1.7, 0.4 + 0.6 * s.occludeSize);
-    s.key = 1 - Math.min(0.85, 0.5 * covered);
-    s.level = s.key + 1.6 * s.sweep;
+    // (the light comes mostly through the middle of the window: a craft that hides two thirds of it hides nearly all the light)
+    s.cover = Math.min(1, out.cover * 1.45);
+    // (a craft that stands in front of the whole window cuts its light off outright, the moment it does)
+    s.key = 1 - Math.min(0.85, Math.max(0.5 * covered, 0.85 * s.cover));
+    // A flyer's lights are out beyond the traffic: whatever stands in the window stands in
+    // their way too. A searchlight is on the craft itself, turned on the window, and nothing
+    // is in its way. Whichever is the stronger is what pours in.
+    const flyer = s.flood * (1 - Math.min(0.95, Math.max(0.6 * covered, s.cover)));
+    const searchlight = 1.15 * out.beam;
+    s.sweep = Math.max(flyer, searchlight);
+    if (searchlight > flyer && out.beam > 0.02) s.sweepX = out.beamX;
+    // everything that reaches the eye: the window, a beam through it, and the glare of a lit screen outside
+    const glow = this.outside.glow;
+    s.level = s.key + 1.6 * s.sweep + 1.1 * (0.2126 * glow[0] + 0.7152 * glow[1] + 0.0722 * glow[2]);
   }
 }

@@ -1,3 +1,5 @@
+import { ASHTRAY, MACHINE, SUBJECT, gazeToward } from './scene/layout';
+import type { Passing } from './sim/WindowWatcher';
 import * as THREE from 'three';
 import GUI from 'lil-gui';
 import {
@@ -12,13 +14,15 @@ import {
   VignetteEffect,
   BlendFunction,
 } from 'postprocessing';
-import { DEFAULT_LOOK, EyeRenderer, IRIS_PRESETS, loadEyeQuality, saveEyeQuality } from './eye/EyeRenderer';
+import { DEFAULT_LOOK, EyeRenderer, IRIS_PRESETS, loadEyeQuality, saveEyeQuality, scopeWide } from './eye/EyeRenderer';
 import { Readouts } from './crt/Readouts';
 import { Machine } from './machine/Machine';
 import { LightRig } from './scene/LightRig';
 import { Ashtray } from './scene/Ashtray';
+import { TABLE_TOP } from './scene/Table';
 import { Dust } from './scene/Dust';
 import { ADVERT_SECONDS, Traffic } from './scene/Traffic';
+import { WindowView } from './scene/WindowView';
 import { AdaptiveResolution } from './scene/AdaptiveResolution';
 import { buildRoom } from './scene/Room';
 import { Cigarette, DRAG_SECONDS } from './scene/Cigarette';
@@ -43,10 +47,10 @@ import { Hud, type View } from './game/ui';
 import { applyResult, loadCareer, saveCareer } from './game/scoring';
 import { Voice } from './voice/Voice';
 import { Ambience } from './audio/Ambience';
+import { loadTubeStyle, saveTubeStyle } from './crt/crtMaterial';
 import { Music } from './audio/Music';
 import { Telemetry } from './telemetry';
 import { ThermalGuard } from './thermal';
-import { Tape } from './game/Tape';
 import { reviewInterview, type AskedQuestion } from './game/debrief';
 import type { PublicCharacter } from './game/types';
 
@@ -57,6 +61,8 @@ const renderer = new THREE.WebGLRenderer({
   powerPreference: 'high-performance',
   stencil: false,
 });
+// (a searchlight's beam is cut off at the outside wall: see Traffic.ts)
+renderer.localClippingEnabled = true;
 // Sharpness is chosen at run time: as high as the GPU can hold at full frame
 // rate, up to a ceiling. The ceiling is there because 'as much as the GPU can
 // take' means running it flat out, and on a laptop that is heat. On battery
@@ -84,9 +90,14 @@ const lights = new LightRig();
 // everything that flies past outside the window
 const traffic = new Traffic();
 scene.add(traffic.group);
+// The view out of the window, as a picture, for the subject's eye to reflect: what is
+// really out there, not a stand-in for it.
+// (the eye reflects the window as the subject sees it, from where the subject sits)
+const windowView = new WindowView(SUBJECT);
 
 const sim = new SubjectSim();
 const eye = new EyeRenderer();
+eye.setWindowView(windowView.texture);
 const GPU = (() => {
   const gl = renderer.getContext();
   const info = gl.getExtension('WEBGL_debug_renderer_info');
@@ -101,10 +112,24 @@ if (/intel/i.test(GPU)) {
 // What the examiner is looking at: the room, the machine's main screen close up,
 // or (the scope) the eye alone, full screen, which the wheel zooms.
 let view: View = 'room';
+const passing: Passing[] = [];
 let scopeZoom = 1;
+// Changing the scope's zoom throws its focus out, and the focus takes about a second to come
+// back: it closes on the eye, runs a little past, and settles. How far out it is thrown for
+// each doubling of the zoom (in the lens's units of depth), and how far out it is now.
+const ZOOM_SOFTENS = 1.9;
+let zoomSoft = 0;
+let zoomSoftRate = 0;
+// In the scope and at the monitor the examiner can close in with the wheel and move the picture
+// about by dragging: but never out past what the plain view shows.
+const scopePan = { x: 0, y: 0 };
+let monitorZoom = 1;
+const monitorPan = { x: 0, y: 0 };
+const MONITOR_CLOSEST = 4;
 // The main screen: where it is, and where the camera goes to look at it close up (worked out in resize()).
 const SCREEN = { x: 0.45, y: 1.38, z: 1.815, width: 2.3 + 0.34, height: 1.725 + 0.34 };
 const closeCamera = new THREE.Vector3(SCREEN.x, SCREEN.y, 8);
+const closeNow = new THREE.Vector3();
 let screenPixels = 0;
 let closeUp = 0;
 // the part of the window the examiner's panels leave clear (the panels do not exist yet)
@@ -117,6 +142,17 @@ const machine = new Machine({
   led: readouts.ledTexture,
 });
 scene.add(machine.group);
+machine.setTubeStyle(loadTubeStyle());
+// (the table needs to know where the machine stands: it is darkest, and mirrors sharpest, at its foot)
+room.table.setFoot(
+  machine.foot.minX,
+  machine.foot.minZ,
+  machine.foot.maxX,
+  machine.foot.maxZ,
+  MACHINE.turn,
+  MACHINE.pivot.x,
+  MACHINE.pivot.z,
+);
 
 // Smoke: one bank behind the machine catching the window light, one thin veil in front.
 const smokeBack = new SmokeLayer({
@@ -149,7 +185,7 @@ scene.add(...smokeLayers.map((l) => l.mesh));
 room.table.unreflected.push(smokeFront.mesh);
 
 // The examiner's side: an ashtray with one left burning, and dust in the light from the blind.
-const ashtray = new Ashtray(3.85, 0.7);
+const ashtray = new Ashtray(ASHTRAY.x, ASHTRAY.z, TABLE_TOP);
 scene.add(ashtray.group, ashtray.smoke);
 // (the shafts fan out from the back smoke bank's own light point: see smokeBack above)
 const dust = new Dust([-18 + 0.66 * 36, 3.5 - 8.5 + 0.5 * 17, -5, 17]);
@@ -158,7 +194,8 @@ room.table.unreflected.push(ashtray.smoke, dust.points);
 
 // The subject's cigarette: its smoke rises from their side of the table, behind the machine.
 const cigarette = new Cigarette();
-const puff = new SmokePuff(smokeBack, [1.4, 3.3, -3.4]);
+// (breathed out by the subject, who is off to the right: it comes into view from that side)
+const puff = new SmokePuff(smokeBack, [SUBJECT.x + 0.6, SUBJECT.y - 0.9, ASHTRAY.z - 0.3]);
 scene.add(puff.mesh);
 
 // ---------- post-processing ----------
@@ -234,7 +271,7 @@ const ui = {
   iris: 'hazel',
   seed: 1,
   smoke: 1,
-  smokeSpeed: 0.42,
+  smokeSpeed: 0.07,
   shafts: 1,
   bloom: bloom.intensity,
   exposure: 1,
@@ -246,7 +283,7 @@ const ui = {
   preset: 'none',
   identity: 'hidden',
   intensity: 0.7,
-  newSubject: () => seatSubject(rollProfile()),
+  newSubject: () => newCase(),
   reveal: () => {
     ui.identity = describe(sim.model.profile);
     gui.controllersRecursive().forEach((c) => c.updateDisplay());
@@ -275,9 +312,10 @@ function rollProfile(): SubjectProfile {
 function seatSubject(profile: SubjectProfile, character?: PublicCharacter, smoker = false): void {
   subjectGone = false;
   machine.setSignal(true);
-  tape.clear();
   asked = [];
-  eye.setLook(character?.look ?? DEFAULT_LOOK);
+  // (everything about the eye that the subject's file leaves unsaid is settled from their own number)
+  const own = character?.irisSeed ?? Math.round(Math.random() * 500) / 10;
+  eye.setLook(character?.look ?? DEFAULT_LOOK, own);
   cigarette.light(smoker);
   sim.setModel(buildModel(profile, Math.random, character?.blink));
   readouts.aidLevel = aidLevelForDifficulty(ui.difficulty);
@@ -285,7 +323,7 @@ function seatSubject(profile: SubjectProfile, character?: PublicCharacter, smoke
   script.stop();
   const irises = Object.keys(IRIS_PRESETS);
   ui.iris = character?.iris ?? irises[Math.floor(Math.random() * irises.length)];
-  ui.seed = character?.irisSeed ?? Math.round(Math.random() * 500) / 10;
+  ui.seed = own;
   eye.setPreset(ui.iris);
   eye.setSeed(ui.seed);
   ui.identity = 'hidden';
@@ -296,9 +334,7 @@ function seatSubject(profile: SubjectProfile, character?: PublicCharacter, smoke
   gui.controllersRecursive().forEach((c) => c.updateDisplay());
 }
 
-// What the lens saw over the last few seconds, for running a response back slowly,
-// and what was asked this interview with what the machine measured for each.
-const tape = new Tape();
+// What was asked this interview, with what the machine measured for each.
 // The subject has walked out: the chair is empty and the lens sees nothing.
 let subjectGone = false;
 let asked: AskedQuestion[] = [];
@@ -308,7 +344,6 @@ function stimulate(intensity: number): void {
   ambience.questionCue();
   const record = sim.stimulate(intensity);
   readouts.markStimulus();
-  tape.markQuestion(sim.time);
   asked.push({ text: lastQuestion, intensity, record });
 }
 
@@ -323,7 +358,7 @@ fSubject
   .add(ui, 'preset', ['none', ...Object.keys(SCRIPTED_SUBJECTS)])
   .name('scripted subject')
   .onChange((v: string) => {
-    if (v !== 'none') seatSubject({ ...SCRIPTED_SUBJECTS[v] });
+    if (v !== 'none') newCase({ ...SCRIPTED_SUBJECTS[v] });
   });
 fSubject.add(ui, 'identity').disable();
 fSubject.add(ui, 'reveal');
@@ -346,6 +381,8 @@ fEye.add(ui, 'seed', 0, 50, 0.1).onChange((v: number) => eye.setSeed(v));
 fEye.add(sim, 'autoBlink');
 fEye.add(sim, 'manualBlink', 0, 1, 0.01);
 fEye.add(ui, 'blink');
+fEye.add(eye, 'lamp', 0, 2, 0.01);
+fEye.add(eye, 'fill', 0, 1, 0.01);
 fEye.close();
 
 const fAtmo = gui.addFolder('Atmosphere');
@@ -407,13 +444,17 @@ const hud = new Hud({
     music.setLevel(level);
     telemetry.event('music', { level });
   },
+  setTubeStyle: (style) => {
+    machine.setTubeStyle(style);
+    saveTubeStyle(style);
+    telemetry.event('tube', { style });
+  },
   setEyeQuality: (quality) => {
     eye.setQuality(quality);
     saveEyeQuality(quality);
     telemetry.event('eye-quality', { quality });
   },
   setView: (to) => setView(to),
-  replay: () => toggleReplay(),
   newSubject: (difficulty) => startRound(difficulty),
   verdict: (call) => void interview.callVerdict(call),
   // a close-up is fitted to the part of the window the panels leave clear
@@ -439,7 +480,7 @@ const interview = new Interview(
       machine.setSignal(false);
       cigarette.light(false);
       ambience.leave();
-      if (view === 'scope' && !tape.playing) setView('room');
+      if (view === 'scope') setView('room');
       telemetry.event('walkout', { asked: asked.length });
     },
     onVerdict: (verdict) => {
@@ -465,49 +506,30 @@ hud.setVoice(voice.mode, '');
 hud.setSound(ambience.enabled);
 hud.setMusic(music.level);
 hud.setEye(eye.quality);
+hud.setTube(loadTubeStyle());
 hud.setView(view);
 clearArea = () => hud.clearArea;
 resize();
 
 function setView(to: View): void {
-  // the scope looks at whoever is in the chair; the tape can still be run back
-  if (to === 'scope' && subjectGone && !tape.playing) {
-    hud.showNotice('Nobody is at the lens. The last response is still on the tape: Replay.');
+  // the scope looks at whoever is in the chair
+  if (to === 'scope' && subjectGone) {
+    hud.showNotice('Nobody is at the lens.');
     hud.setView(view);
     return;
   }
   view = to;
+  if (to === 'scope') zoomSoft = 0.6; // (and it has to find it when the scope is first put to the eye)
   scopeZoom = 1;
+  scopePan.x = scopePan.y = 0;
+  monitorZoom = 1;
+  monitorPan.x = monitorPan.y = 0;
   hud.setView(to);
   resize(); // the eye is drawn sharper for a close-up
   telemetry.event('view', { view: to });
 }
-// Run the last response back in the scope, slowly. The view goes back to where it was afterwards.
-let viewBeforeReplay: View | undefined;
-function toggleReplay(): void {
-  if (tape.playing) return endReplay();
-  if (!tape.replay()) {
-    hud.showNotice('Nothing to replay yet: ask a question and let the subject react.');
-    return;
-  }
-  viewBeforeReplay = view;
-  if (view !== 'scope') setView('scope');
-  scopeZoom = 1.2; // close, but with the lids in frame: that is where a flicker shows
-  telemetry.event('replay', {});
-}
-function endReplay(): void {
-  tape.stop();
-  hud.setReplay(undefined);
-  if (viewBeforeReplay && viewBeforeReplay !== view) setView(viewBeforeReplay);
-  viewBeforeReplay = undefined;
-}
 window.addEventListener('keydown', (e) => {
-  if (e.key === 'F4') {
-    e.preventDefault();
-    toggleReplay();
-  } else if (e.key === 'Escape' && tape.playing) {
-    endReplay();
-  } else if (e.key === 'F2' || e.key === 'F3') {
+  if (e.key === 'F2' || e.key === 'F3') {
     e.preventDefault();
     const wanted: View = e.key === 'F2' ? 'scope' : 'monitor';
     setView(view === wanted ? 'room' : wanted);
@@ -516,12 +538,67 @@ window.addEventListener('keydown', (e) => {
 canvas.addEventListener(
   'wheel',
   (e) => {
-    if (view !== 'scope') return;
+    if (view === 'room') return;
     e.preventDefault();
-    scopeZoom = THREE.MathUtils.clamp(scopeZoom * Math.exp(-e.deltaY * 0.0012), 1, 4.5);
+    const by = Math.exp(-e.deltaY * 0.0012);
+    if (view === 'scope') {
+      const was = scopeZoom;
+      scopeZoom = THREE.MathUtils.clamp(scopeZoom * by, 1, 4.5);
+      // the lens has been moved: the picture goes soft, and the focus has to find the eye again
+      zoomSoft = THREE.MathUtils.clamp(zoomSoft + ZOOM_SOFTENS * Math.log(scopeZoom / was), -0.9, 0.9);
+    } else monitorZoom = THREE.MathUtils.clamp(monitorZoom * by, 1, MONITOR_CLOSEST);
+    boundMonitorPan();
   },
   { passive: false },
 );
+/** How far the monitor view can be moved off centre at this zoom, and how many screen pixels a unit of the room is there. */
+function monitorRoom(): { x: number; y: number; pixelsPerUnit: number } {
+  const vHalf = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+  const half = (closeCamera.z - SCREEN.z) * vHalf; // half the height seen at the screen, with no zoom
+  return {
+    x: half * camera.aspect * (1 - 1 / monitorZoom),
+    y: half * (1 - 1 / monitorZoom),
+    pixelsPerUnit: (window.innerHeight * monitorZoom) / (2 * half),
+  };
+}
+function boundMonitorPan(): void {
+  const room = monitorRoom();
+  monitorPan.x = THREE.MathUtils.clamp(monitorPan.x, -room.x, room.x);
+  monitorPan.y = THREE.MathUtils.clamp(monitorPan.y, -room.y, room.y);
+}
+// Dragging moves the picture with the pointer.
+let dragging: { x: number; y: number } | undefined;
+canvas.addEventListener('pointerdown', (e) => {
+  if (view === 'room' || e.button !== 0) return;
+  dragging = { x: e.clientX, y: e.clientY };
+  canvas.setPointerCapture(e.pointerId);
+  canvas.style.cursor = 'grabbing';
+});
+canvas.addEventListener('pointermove', (e) => {
+  if (!dragging) return;
+  const dx = e.clientX - dragging.x,
+    dy = e.clientY - dragging.y;
+  dragging.x = e.clientX;
+  dragging.y = e.clientY;
+  if (view === 'scope') {
+    const pixelsPerUnit = (window.innerHeight * scopeZoom) / (2 * scopeWide(camera.aspect));
+    scopePan.x -= dx / pixelsPerUnit;
+    scopePan.y += dy / pixelsPerUnit;
+  } else if (view === 'monitor') {
+    const { pixelsPerUnit } = monitorRoom();
+    monitorPan.x -= dx / pixelsPerUnit;
+    monitorPan.y += dy / pixelsPerUnit;
+    boundMonitorPan();
+  }
+});
+const endDrag = (e: PointerEvent) => {
+  if (!dragging) return;
+  dragging = undefined;
+  if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
+  canvas.style.cursor = '';
+};
+canvas.addEventListener('pointerup', endDrag);
+canvas.addEventListener('pointercancel', endDrag);
 // If this machine cannot build the ray-traced eye, fall back to the classic one rather than show nothing.
 renderer.debug.onShaderError = (gl, _program, _vertex, fragment) => {
   console.error('Shader failed to compile:', gl.getShaderInfoLog(fragment));
@@ -591,6 +668,24 @@ cigarette.onExhale = () => {
   setTimeout(() => sim.blinkNow(), 1700);
 };
 
+/**
+ * From the developer console: the next subject. A whole new case, exactly as if
+ * the examiner had called for one (a new person in the chair, their file, their
+ * questions, a clean transcript and clean instruments), except that what the
+ * console has fixed about the subject is kept. forced: a subject laid down in
+ * full (one of the scripted ones); otherwise the console's own nature and
+ * temperament settings apply.
+ */
+function newCase(forced?: SubjectProfile): void {
+  const given: Partial<SubjectProfile> = forced ?? {
+    ...(ui.nature === 'random' ? {} : { nature: ui.nature }),
+    ...(ui.temperament === 'auto' ? {} : { temperament: ui.temperament }),
+  };
+  // (before the cast has arrived there is nobody to bring in: the chair gets an unnamed subject)
+  if (!interview.newRound(ui.difficulty, given)) seatSubject(forced ?? rollProfile());
+  telemetry.event('round', { difficulty: ui.difficulty, console: true });
+}
+
 function startRound(difficulty: number): void {
   ui.difficulty = difficulty;
   interview.newRound(difficulty);
@@ -655,6 +750,8 @@ let exposure = 1;
 let focus = 1;
 /** How much depth of focus error a given change in the head's distance makes in the scope. */
 const FOCUS_REACH = 6;
+/** How briskly the focus closes on the eye after the zoom is changed: this gives about a second. */
+const FOCUS_SEEKS = 5.5;
 let frameIndex = 0;
 const roomCamera = new THREE.Vector3();
 // what the instruments are left reading once the chair is empty
@@ -686,27 +783,43 @@ function frame(): void {
   // the light is moving during a flyby, so shadows follow it more closely then
   if (frameIndex % (lights.state.sweep > 0.02 || lights.state.occlude > 0 ? 2 : 4) === 0)
     renderer.shadowMap.needsUpdate = true;
-  sim.setLight(lights.state.level);
+  // the pupil answers to all the light on the eye: the room's, and the flare of a cigarette close to the face
+  sim.setLight(lights.state.level + 0.1 * cigarette.ember);
   script.update(dt);
+  // what is going past outside, as the subject has it from their seat
+  passing.length = 0;
+  if (!subjectGone)
+    for (const sight of traffic.sightsFrom(SUBJECT)) {
+      const gaze = gazeToward(sight.at);
+      passing.push({ id: sight.id, kind: sight.kind, near: sight.near, gazeX: gaze.x, gazeY: gaze.y });
+    }
+  sim.see(passing);
   sim.update(dt);
   const bio = sim.bio;
 
   cigarette.update(dt);
   puff.update(dt);
-  // The eye shows the present moment, unless a response is being run back.
-  const live = { time: t, bio, lights: lights.state, ember: cigarette.ember, smoke: cigarette.smoke };
-  tape.record(sim.time, live);
-  const replayed = tape.playing ? tape.step(dt) : undefined;
-  // with the aids off, the machine no longer times the replay: it is judged by eye
-  if (replayed) hud.setReplay(tape.sinceQuestion, readouts.aidLevel > 0);
-  else if (viewBeforeReplay !== undefined || hud.replaying) endReplay();
-  eye.update(replayed ?? live);
+  const live = {
+    time: t,
+    bio,
+    lights: lights.state,
+    ember: cigarette.ember,
+    smoke: cigarette.smoke,
+    smokeRise: cigarette.smokeRise,
+  };
+  eye.update(live);
 
   // The eye camera: exposure catches up with a change in light over about a second,
   // so a flyer's beam flares the picture and its passing leaves it briefly dark;
   // focus lags when the head moves toward or away from the lens.
   exposure += (lights.state.level - exposure) * (1 - Math.exp(-dt / 0.7));
   focus += (bio.headScale - focus) * (1 - Math.exp(-dt / 0.5));
+  // (the focus coming back after the zoom was changed: a second, near enough, with one small overrun)
+  for (let left = Math.min(dt, 0.1); left > 1e-6; left -= 1 / 120) {
+    const h = Math.min(left, 1 / 120);
+    zoomSoftRate += (-FOCUS_SEEKS * FOCUS_SEEKS * zoomSoft - 2 * 0.62 * FOCUS_SEEKS * zoomSoftRate) * h;
+    zoomSoft += zoomSoftRate * h;
+  }
   machine.setEyeCamera(
     1.55 / (0.3 + 0.7 * exposure),
     0.0012 + 0.4 * Math.abs(bio.headScale - focus) + 0.0015 * cigarette.smoke,
@@ -723,7 +836,12 @@ function frame(): void {
     l.uniforms.uDensity.value = smokeBase[i] * ui.smoke;
     // a flyer's lights pour through the blinds; a speeder dims the shafts a little and cuts a wedge out of them
     l.uniforms.uShafts.value =
-      shaftBase[i] * ui.shafts * (1 + 1.8 * lights.state.sweep) * (1 - (0.3 * (1 - lights.state.key)) / 0.5);
+      shaftBase[i] *
+      ui.shafts *
+      (1 + 1.8 * lights.state.sweep) *
+      (1 - (0.3 * (1 - lights.state.key)) / 0.5) *
+      // no light, no shafts: they go as the window is covered, not a moment after
+      (1 - 0.96 * lights.state.cover);
     (l.uniforms.uOcclude.value as THREE.Vector4).set(
       lights.state.occlude,
       lights.state.occludeX,
@@ -741,8 +859,16 @@ function frame(): void {
   const push = closeUp * closeUp * (3 - 2 * closeUp);
   const drift = 1 - 0.85 * push;
   roomCamera.set(0.3 + 0.14 * drift * Math.sin(t * 0.11), 1.75 + 0.05 * drift * Math.sin(t * 0.17 + 1.0), CAM_DIST);
-  camera.position.lerpVectors(roomCamera, closeCamera, push);
-  aim.set(closeCamera.x, closeCamera.y, SCREEN.z).lerpVectors(lookAt, aim, push);
+  // (at the monitor the examiner may have closed in on the screen and moved across it)
+  // (the machine stands a little off square, and the camera goes square on to its screen, not to the table)
+  const across = closeCamera.x - SCREEN.x + monitorPan.x,
+    out = (closeCamera.z - SCREEN.z) / monitorZoom;
+  const cosTurn = Math.cos(MACHINE.turn),
+    sinTurn = Math.sin(MACHINE.turn);
+  aim.set(SCREEN.x + cosTurn * across, closeCamera.y + monitorPan.y, SCREEN.z - sinTurn * across);
+  closeNow.set(aim.x + sinTurn * out, aim.y, aim.z + cosTurn * out);
+  camera.position.lerpVectors(roomCamera, closeNow, push);
+  aim.lerpVectors(lookAt, aim, push);
   camera.lookAt(aim);
 
   // ?debug&eye shows the eye texture alone, full screen
@@ -755,10 +881,15 @@ function frame(): void {
   } else
     eye.renderScope(renderer, {
       zoom: scopeZoom,
+      pan: scopePan,
       exposure: 0.8 / (0.3 + 0.7 * exposure),
       // the focus puller is always a moment behind a subject who leans in or back, and never quite still
-      defocus: FOCUS_REACH * (bio.headScale - focus) + 0.012 * Math.sin(t * 0.7) * Math.sin(t * 0.23),
+      defocus: FOCUS_REACH * (bio.headScale - focus) + 0.012 * Math.sin(t * 0.7) * Math.sin(t * 0.23) + zoomSoft,
     });
+  // (drawn last, for the next frame's eye: by then the room's own drawing is done with)
+  windowView.render(renderer, scene);
+  // (a pan the scope could not use is not kept, so the picture answers at once when dragged back)
+  if (view === 'scope') Object.assign(scopePan, eye.scopePan);
   telemetry.frameWork(performance.now() - frameStarted);
   requestAnimationFrame(frame);
 }
@@ -792,5 +923,6 @@ Object.assign(window, {
     ashtray,
     dust,
     music,
+    windowView,
   },
 });

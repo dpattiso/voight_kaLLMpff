@@ -1,3 +1,4 @@
+import { WindowWatcher, type Passing } from './WindowWatcher';
 import { buildModel, type ResponseModel } from './model';
 import { EyeMotion } from './EyeMotion';
 import { MicroExpressions } from './MicroExpressions';
@@ -29,6 +30,12 @@ export interface Biometrics {
   glare: number;
   /** The face around the eye: flickers of expression, and the signs of strain. Read by eye, through the scope. */
   squint: number;
+  /**
+   * 0 .. 1: how far the lids have closed against a light shone in the eye. A
+   * reflex like the pupil's, and like it the same in everyone: it is no sign of
+   * anything but the light.
+   */
+  wince: number;
   brow: number;
   tremor: number;
   sweat: number;
@@ -45,7 +52,46 @@ export interface StimulusRecord {
   bpmDelta: number;
   /** True once the measurement window has closed. */
   done: boolean;
+  /**
+   * The light in the room changed while the pupil was being read, enough to
+   * move it by itself: what the pupil did after this question says nothing
+   * about the subject.
+   */
+  disturbed?: boolean;
 }
+
+/**
+ * The pupil's answer to light. It is a reflex and has nothing to do with
+ * feeling: everyone has it, person or replicant, and it is far stronger than
+ * anything a question does. The pupil closes by so much for each doubling of
+ * the light and opens by rather less for each halving. It starts to close a
+ * fifth of a second after the light arrives and is most of the way there in
+ * half a second; it takes several seconds to open again. Left in a changed
+ * light, the eye gets used to it and the pupil drifts part of the way back.
+ */
+export const LIGHT_REFLEX = {
+  /** Pupil radius (as a fraction of the iris) lost for each doubling of the light. */
+  bright: 0.095,
+  /** And gained for each halving. */
+  dark: 0.035,
+  /** Seconds before it begins to answer at all. */
+  onset: 0.18,
+  /** Seconds to close, and to open again. */
+  close: 0.2,
+  open: 1.7,
+  /** How far the eye gets used to a light it is left in (0 not at all .. 1 entirely), and how long that takes. */
+  adapts: 0.35,
+  adaptsOver: 14,
+};
+
+/** How far a steady light closes the pupil (1 is the room as usual; a negative answer is the pupil opening). */
+export function reflexFor(level: number): number {
+  const doublings = Math.log2(Math.max(level, 0.05));
+  return doublings * (doublings >= 0 ? LIGHT_REFLEX.bright : LIGHT_REFLEX.dark);
+}
+
+/** A light reflex larger than this spoils a reading of the pupil: it is as big as a faint response. */
+const DISTURBING = 0.022;
 
 const ONSET_THRESHOLD = 0.03; // dilation above resting level that counts as a response
 const ONSET_WINDOW = 3.5; // seconds in which an onset is accepted
@@ -58,6 +104,9 @@ const approach = (cur: number, target: number, tau: number, dt: number) =>
  * Turns a response model into live biometrics, and measures each response the
  * way the VK machine would: from the signals alone, never from the hidden model.
  */
+/** For this long after a question the subject's eyes are on the matter in hand, and nothing outside draws them. */
+export const QUESTION_HOLDS = 4;
+
 export class SubjectSim {
   model: ResponseModel;
   readonly bio: Biometrics;
@@ -78,8 +127,15 @@ export class SubjectSim {
   private blushRest: number;
   private bpmRest: number;
   private lastStimulus = -Infinity;
+  private watcher: WindowWatcher;
+  private passing: readonly Passing[] = [];
   private breathPhase = 0;
   private lightLevel = 1;
+  /** The light as the eye has registered it (a moment behind the light itself), and what it has got used to. */
+  private lightFelt = 1;
+  private accustomed = 1;
+  /** The light over the last moment, as [when, how bright]: the eye answers to what it was a fifth of a second ago. */
+  private lightTrail: Array<[number, number]> = [];
   private constriction = 0;
   private glareHold = 0;
 
@@ -88,6 +144,7 @@ export class SubjectSim {
     private readonly rng: Rng = Math.random,
   ) {
     this.model = model ?? buildModel({ nature: 'human', sophistication: 0, temperament: 'calm' }, rng);
+    this.watcher = new WindowWatcher(rng, 1);
     const b = this.model.baseline;
     this.bio = {
       pupil: b.pupil,
@@ -108,6 +165,7 @@ export class SubjectSim {
       tears: 0,
       glare: 0,
       squint: 0,
+      wince: 0,
       brow: 0,
       tremor: 0,
       sweat: 0,
@@ -140,7 +198,12 @@ export class SubjectSim {
     this.bpmRest = this.bio.bpm = b.bpm;
     this.bio.response = 0;
     this.lastStimulus = -Infinity;
+    this.lightFelt = this.accustomed = Math.max(this.lightLevel, 0.05);
+    this.lightTrail.length = 0;
+    this.constriction = 0;
     this.expression.reset();
+    // how readily the eye is drawn is the person's own, and nothing to do with what they are
+    this.watcher = new WindowWatcher(this.rng, 0.6 + 0.9 * this.rng());
   }
 
   get time(): number {
@@ -179,6 +242,19 @@ export class SubjectSim {
       this.pending.sort((a, b) => a.at - b.at);
     }
     return record;
+  }
+
+  /**
+   * Tell the subject what is going past outside the window, as they see it from
+   * where they sit. Now and then one of them takes their eye (WindowWatcher.ts).
+   */
+  see(passing: readonly Passing[]): void {
+    this.passing = passing;
+  }
+
+  /** How many times this subject has looked out of the window. */
+  get looksOutside(): number {
+    return this.watcher.looks;
   }
 
   /** Tell the subject how bright the room is (1 is normal). The pupil reacts to light as well as feeling. */
@@ -222,13 +298,25 @@ export class SubjectSim {
     // pupil: quick involuntary dilation plus idle flutter (hippus)
     this.pupilResp = approach(this.pupilResp, this.pupilDrive, 0.22, dt);
     const hippus = Math.sin(t * 1.9) * 0.55 + Math.sin(t * 4.3 + 1.3) * 0.3 + Math.sin(t * 9.1 + 0.4) * 0.15;
-    // light reflex: quick to constrict, slow to open again, and the same for everyone
-    // (and it opens a little when the light is cut off)
+    // The light reflex (see LIGHT_REFLEX): the same for everyone, and nothing to do with feeling.
     const glare = Math.max(0, this.lightLevel - 1);
     const gloom = Math.max(0, 1 - this.lightLevel);
     b.glare = glare + gloom;
-    const wanted = 0.062 * Math.min(glare, 1.6) - 0.04 * gloom;
-    this.constriction = approach(this.constriction, wanted, wanted > this.constriction ? 0.2 : 1.1, dt);
+    // what the eye has got used to creeps toward what it is getting, and takes some of the edge off it
+    this.accustomed = approach(this.accustomed, this.lightLevel, LIGHT_REFLEX.adaptsOver, dt);
+    const seen = this.lightLevel / Math.pow(Math.max(this.accustomed, 0.05), LIGHT_REFLEX.adapts);
+    // it registers a moment late (nothing at all happens until then), and then the iris moves:
+    // quickly to close, slowly to open
+    this.lightTrail.push([t, seen]);
+    while (this.lightTrail.length > 1 && this.lightTrail[1][0] <= t - LIGHT_REFLEX.onset) this.lightTrail.shift();
+    this.lightFelt = approach(this.lightFelt, this.lightTrail[0][1], 0.05, dt);
+    const wanted = reflexFor(this.lightFelt);
+    this.constriction = approach(
+      this.constriction,
+      wanted,
+      wanted > this.constriction ? LIGHT_REFLEX.close : LIGHT_REFLEX.open,
+      dt,
+    );
     b.pupil = clamp(
       m.baseline.pupil + m.dilationGain * this.pupilResp + m.flutter * hippus - this.constriction,
       0.14,
@@ -271,7 +359,19 @@ export class SubjectSim {
     b.headRoll = pose.headRoll;
     b.blink = Math.max(pose.blink, this.manualBlink);
 
+    // Something outside the window may take their eye: but not in the moments after a
+    // question, when they are occupied with it, nor while they are flinching from a light.
+    const free = this.t - this.lastStimulus > QUESTION_HOLDS && b.wince < 0.2;
+    const looking = this.watcher.step(dt, this.passing, free);
+    if (looking?.kind === 'turn') this.motion.watch(looking.x, looking.y, looking.hold);
+    else if (looking?.kind === 'follow') this.motion.follow(looking.x, looking.y);
+
     this.expression.update(dt, Math.min(1.5, this.heartDrive), m);
+    // A light shone in the eye: the lids come part of the way down against it at once, with
+    // a blink as often as not, and ease open again as it passes (or as the eye gets used to it).
+    const dazzle = clamp((this.lightFelt - 1.35) / 0.95, 0, 1);
+    if (dazzle > 0.4 && b.wince < 0.15 && this.rng() < 0.6) this.motion.blinkNow();
+    b.wince = approach(b.wince, dazzle * dazzle * (3 - 2 * dazzle), dazzle > b.wince ? 0.1 : 0.7, dt);
     const face = this.expression.out;
     b.squint = face.squint;
     b.brow = face.brow;
@@ -304,6 +404,8 @@ export class SubjectSim {
 
     const rec = this.records[this.records.length - 1];
     if (!rec || rec.done) return;
+    // if the light moved the pupil while it was being watched for a response, the reading is spoiled
+    if (since <= ONSET_WINDOW + 1 && Math.abs(this.constriction) > DISTURBING) rec.disturbed = true;
     if (rec.latency === null && since <= ONSET_WINDOW && dilation > ONSET_THRESHOLD) rec.latency = since;
     rec.peakDilation = Math.max(rec.peakDilation, dilation);
     rec.blushDelta = Math.max(rec.blushDelta, b.blush - this.blushRest);

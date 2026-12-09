@@ -1,7 +1,8 @@
+import { LENS, MACHINE, SUBJECT } from '../scene/layout';
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { createCrtMaterial } from '../crt/crtMaterial';
+import { createCrtMaterial, type TubeStyle } from '../crt/crtMaterial';
 import type { Lamp } from '../scene/Table';
 import type { Biometrics } from '../sim/SubjectSim';
 
@@ -205,6 +206,8 @@ export class Machine {
     { position: new THREE.Vector3(2.56, 0.5, 1.83), light: new THREE.Color(), size: 0.3 },
     { position: new THREE.Vector3(0.5, 2.72, 1.8), light: new THREE.Color(), size: 0.6 },
   ];
+  /** Where it stands on the table: the least and greatest x and z of its plinth. */
+  readonly foot = { minX: -3.23, minZ: -2.73, maxX: 3.23, maxZ: 1.73 };
   private readonly fins: THREE.Group[] = [];
   private readonly gauge: THREE.MeshStandardMaterial[] = [];
   private readonly amber: THREE.MeshStandardMaterial;
@@ -216,6 +219,14 @@ export class Machine {
   private readonly chrome: THREE.MeshStandardMaterial;
 
   constructor(tex: MachineTextures) {
+    // It stands a few degrees off square (layout.ts), turned about the middle of its main screen.
+    this.group.rotation.y = MACHINE.turn;
+    this.group.position
+      .copy(MACHINE.pivot)
+      .sub(MACHINE.pivot.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), MACHINE.turn));
+    this.group.updateMatrixWorld(true);
+    // (what lights the table is wanted where it is in the room, not where it is on the machine)
+    for (const lamp of this.lamps) lamp.position.applyMatrix4(this.group.matrixWorld);
     const wear = makeWearTexture();
     const scuffs = makeScuffTexture();
     // Standard (not physical/clearcoat) materials: the casing covers half the
@@ -451,6 +462,7 @@ export class Machine {
       soft: 0.003,
       tint: 0xd8ffff,
       static: 0.35,
+      triads: 190,
     });
     this.crts.push(mat);
     const screen = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
@@ -551,7 +563,8 @@ export class Machine {
   private buildArm(): THREE.MeshStandardMaterial {
     const a = new THREE.Vector3(3.0, 1.0, -2.35);
     const e = new THREE.Vector3(3.42, 4.15, -1.7);
-    const h = new THREE.Vector3(2.55, 4.0, -2.95);
+    // The lens is held out over the right-hand end of the table, to the subject's eye (see layout.ts).
+    const h = this.group.worldToLocal(LENS.clone());
     this.cyl(0.24, 0.3, a.x, a.y + 0.1, a.z, this.casingDark, 'y');
     this.rod(a, e, 0.085, this.chrome);
     this.rod(
@@ -564,10 +577,11 @@ export class Machine {
     elbow.position.copy(e);
     this.group.add(elbow);
     this.rod(e, h, 0.06, this.chrome);
-    // sensor head: seen from behind, lens faces the subject
+    // sensor head: its lens faces the subject, so the examiner sees it from the side
     const head = new THREE.Group();
     head.position.copy(h);
-    head.lookAt(h.clone().add(h.clone().sub(e)));
+    this.group.add(head);
+    head.lookAt(SUBJECT);
     const body = new THREE.Mesh(new RoundedBoxGeometry(0.5, 0.42, 0.62, 4, 0.05), this.casingDark);
     const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.2, 0.34, 40), this.chrome);
     barrel.rotation.x = Math.PI / 2;
@@ -576,9 +590,12 @@ export class Machine {
     cap.position.y = 0.26;
     const ledMat = this.glow(0xff2412, 3);
     const ledDot = new THREE.Mesh(new THREE.SphereGeometry(0.03, 16, 12), ledMat);
-    ledDot.position.set(0.16, 0.12, -0.32);
-    head.add(body, barrel, cap, ledDot);
-    this.group.add(head);
+    ledDot.position.set(-0.26, 0.12, -0.12); // on the side the examiner sees
+    // its lamp, beside the lens: low, and on the side that is the left of the picture it takes
+    const lamp = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.05, 24), this.glow(0xffdca0, 3.5));
+    lamp.rotation.x = Math.PI / 2;
+    lamp.position.set(0.17, -0.13, 0.32);
+    head.add(body, barrel, cap, ledDot, lamp);
     return ledMat;
   }
 
@@ -587,6 +604,11 @@ export class Machine {
   /** Whether there is an eye in front of the lens. Without one the main screen shows snow. */
   setSignal(on: boolean): void {
     this.signalTarget = on ? 1 : 0;
+  }
+
+  /** Draw the tubes as real ones (a broadcast picture on stripes of phosphor) or as ideal screens. */
+  setTubeStyle(style: TubeStyle): void {
+    for (const m of this.crts) m.uniforms.uPhosphor.value = style === 'crt' ? 1 : 0;
   }
 
   /** The eye feed is a camera: its exposure lags changes in light, and its focus hunts. */

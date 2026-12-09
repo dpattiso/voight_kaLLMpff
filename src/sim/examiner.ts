@@ -73,9 +73,9 @@ export function referenceAccuracy(difficulty: number, subjects = 200, seed = 1):
   return right / subjects;
 }
 
-// ---------- the same examiner with the scope and the replay ----------
+// ---------- the same examiner with the scope ----------
 // The scope shows the flicker of expression that follows a hard question, and
-// the replay lets it be timed. This examiner reads those as well as the
+// watched closely it can be timed, near enough. This examiner reads those as well as the
 // machine. How much better it does than the one above is what the scope is
 // worth at each difficulty.
 
@@ -141,12 +141,12 @@ export function scopeSuspicion(f: FlickerSummary, temperament: Temperament = 'ca
 }
 
 /**
- * How closely an examiner can time a flicker from the replay, per flicker, in
+ * How closely an examiner can time a flicker by eye at the scope, per flicker, in
  * seconds: the counter gives when it came; how long it was held is judged by eye.
  */
 const READING_ERROR = { delay: 0.03, hold: 0.04 };
 
-/** Fraction of subjects called correctly by an examiner who also uses the scope and the replay. */
+/** Fraction of subjects called correctly by an examiner who also uses the scope. */
 export function scopeAccuracy(difficulty: number, subjects = 200, seed = 1): number {
   const rng = seededRng(seed * 7919 + difficulty);
   const eye = seededRng(seed * 104729 + difficulty);
