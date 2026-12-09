@@ -14,6 +14,7 @@ import type { VoiceMode } from '../voice/Voice';
 import type { MusicLevel } from '../audio/Music';
 import type { EyeQuality } from '../eye/EyeRenderer';
 import type { TubeStyle } from '../crt/crtMaterial';
+import type { Graphics } from '../scene/graphics';
 
 export interface HudActions {
   askPreset(id: string): void;
@@ -24,6 +25,7 @@ export interface HudActions {
   setMusic(level: MusicLevel): void;
   setEyeQuality(quality: EyeQuality): void;
   setTubeStyle(style: TubeStyle): void;
+  setGraphics(level: Graphics): void;
   setView(view: View): void;
   /** Run the last response back in the scope, slowly (or stop doing so). */
   /** A user gesture happened: audio may now be started. */
@@ -129,6 +131,16 @@ export class Hud {
     el('option', { value: 'soft' }, 'Music: soft'),
     el('option', { value: 'on' }, 'Music: on'),
   );
+  private readonly graphicsSelect = el(
+    'select',
+    {
+      ariaLabel: 'Picture',
+      title:
+        'Film: the room as a film camera has it (light in the smoke, a lens with a depth of field, grain). Plain: without, for a slower graphics card.',
+    },
+    el('option', { value: 'film' }, 'Picture: film'),
+    el('option', { value: 'plain' }, 'Picture: plain'),
+  );
   private readonly tubeSelect = el(
     'select',
     {
@@ -175,10 +187,15 @@ export class Hud {
       el('div', { className: 'row spaced' }, this.voiceSelect, this.soundSelect),
       el('div', { className: 'row spaced' }, this.eyeSelect, this.viewSelect),
       el('div', { className: 'row spaced' }, this.musicSelect, this.tubeSelect),
+      el('div', { className: 'row spaced' }, this.graphicsSelect),
       el('div', { className: 'row spaced' }, this.voiceStatus),
     );
     const cards = this.panel('cards', 'Questions', undefined, this.cards);
     this.eyeSelect.addEventListener('change', () => this.actions.setEyeQuality(this.eyeSelect.value as EyeQuality));
+    this.graphicsSelect.addEventListener('change', () => {
+      this.actions.setGraphics(this.graphicsSelect.value as Graphics);
+      this.graphicsSelect.blur();
+    });
     this.tubeSelect.addEventListener('change', () => {
       this.actions.setTubeStyle(this.tubeSelect.value as TubeStyle);
       this.tubeSelect.blur();
@@ -444,6 +461,10 @@ export class Hud {
 
   setMusic(level: MusicLevel): void {
     this.musicSelect.value = level;
+  }
+
+  setGraphics(level: Graphics): void {
+    this.graphicsSelect.value = level;
   }
 
   setTube(style: TubeStyle): void {

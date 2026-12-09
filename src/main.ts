@@ -2,9 +2,13 @@ import { ASHTRAY, MACHINE, SUBJECT, gazeToward } from './scene/layout';
 import type { Passing } from './sim/WindowWatcher';
 import * as THREE from 'three';
 import GUI from 'lil-gui';
+import { HalationEffect, PrintEffect } from './scene/Film';
+import { ShaftsEffect } from './scene/Shafts';
+import { loadGraphics, saveGraphics, type Graphics } from './scene/graphics';
 import {
   BloomEffect,
   ChromaticAberrationEffect,
+  DepthOfFieldEffect,
   EffectComposer,
   EffectPass,
   NoiseEffect,
@@ -199,8 +203,28 @@ const puff = new SmokePuff(smokeBack, [SUBJECT.x + 0.6, SUBJECT.y - 0.9, ASHTRAY
 scene.add(puff.mesh);
 
 // ---------- post-processing ----------
+// The room is photographed, not just drawn. In order: the light in the smoky air is laid over
+// the picture; a lens with a depth of field looks at it, focused on the machine's main
+// screen; then the film takes it: bright points bloom and are ringed warm, the lens's edges
+// fringe and darken, the stock's response is applied, and its grain. ('plain' graphics stop
+// at the picture as drawn, with a little noise.)
 const composer = new EffectComposer(renderer, { frameBufferType: THREE.HalfFloatType, multisampling: 0 });
 composer.addPass(new RenderPass(scene, camera));
+const shafts = new ShaftsEffect(camera, room.key, -11.9, room.opening);
+const shaftsPass = new EffectPass(camera, shafts);
+const lens = new DepthOfFieldEffect(camera, {
+  focusDistance: 9.4,
+  focusRange: 13,
+  bokehScale: 3.2,
+  resolutionScale: 0.5,
+});
+// (the focus is held on the main screen, wherever the camera goes)
+lens.target = new THREE.Vector3(SCREEN.x, SCREEN.y, SCREEN.z);
+const lensPass = new EffectPass(camera, lens);
+composer.addPass(lensPass);
+// (the light in the air lies all the way from the window to the lens, most of it nearer than
+// what the lens blurs: it goes on after the lens, or it would be blurred as the far wall is)
+composer.addPass(shaftsPass);
 const bloom = new BloomEffect({
   mipmapBlur: true,
   intensity: 1.15,
@@ -217,7 +241,26 @@ const vignette = new VignetteEffect({ offset: 0.32, darkness: 0.62 });
 const tone = new ToneMappingEffect({ mode: ToneMappingMode.ACES_FILMIC });
 const grain = new NoiseEffect({ blendFunction: BlendFunction.OVERLAY, premultiply: false });
 grain.blendMode.opacity.value = 0.09;
-composer.addPass(new EffectPass(camera, bloom, chroma, vignette, tone, grain));
+const halation = new HalationEffect(bloom.texture, 0.3);
+const print = new PrintEffect();
+composer.addPass(new EffectPass(camera, bloom, halation, chroma, vignette, tone, print, grain));
+
+let graphics: Graphics = loadGraphics(GPU);
+/** How much the painted shafts in the smoke sheets show: they stand in for the traced ones when those are off. */
+let paintedShafts = 1;
+function applyGraphics(level: Graphics): void {
+  graphics = level;
+  const film = level === 'film';
+  shaftsPass.enabled = film;
+  lensPass.enabled = film;
+  halation.blendMode.opacity.value = film ? 1 : 0;
+  print.blendMode.opacity.value = film ? 1 : 0;
+  grain.blendMode.opacity.value = film ? 0 : 0.09;
+  // (edges are smoothed in the drawing itself, which costs: only where the rest is being paid for)
+  composer.multisampling = film ? 4 : 0;
+  paintedShafts = film ? 0 : 1;
+}
+applyGraphics(graphics);
 
 function resize(): void {
   const w = window.innerWidth,
@@ -402,6 +445,13 @@ fAtmo.add({ barge: () => traffic.sendBarge() }, 'barge').name('send the advert b
 fAtmo.add(lights, 'traffic', 0, 4, 0.1).onChange((v: number) => {
   traffic.density = v;
 });
+const fFilm = gui.addFolder('Film');
+fFilm.add(shafts, 'haze', 0, 0.08, 0.001);
+fFilm.add(shafts, 'strength', 0, 2, 0.01).name('shafts');
+fFilm.add(lens, 'bokehScale', 0, 8, 0.1);
+fFilm.add(lens.cocMaterial, 'focusRange', 1, 40, 0.5);
+fFilm.add(print, 'grain', 0, 0.15, 0.001);
+fFilm.close();
 fAtmo.add(resolution, 'enabled').name('autoResolution');
 fAtmo
   .add(resolution, 'ratio', 0.6, MAX_RATIO, 0.01)
@@ -443,6 +493,11 @@ const hud = new Hud({
   setMusic: (level) => {
     music.setLevel(level);
     telemetry.event('music', { level });
+  },
+  setGraphics: (level) => {
+    applyGraphics(level);
+    saveGraphics(level);
+    telemetry.event('graphics', { level });
   },
   setTubeStyle: (style) => {
     machine.setTubeStyle(style);
@@ -507,6 +562,7 @@ hud.setSound(ambience.enabled);
 hud.setMusic(music.level);
 hud.setEye(eye.quality);
 hud.setTube(loadTubeStyle());
+hud.setGraphics(graphics);
 hud.setView(view);
 clearArea = () => hud.clearArea;
 resize();
@@ -833,10 +889,12 @@ function frame(): void {
 
   smokeTime += dt * ui.smokeSpeed;
   smokeLayers.forEach((l, i) => {
-    l.uniforms.uDensity.value = smokeBase[i] * ui.smoke;
+    // (with the light traced through the air, the painted smoke is only the wisps in it)
+    l.uniforms.uDensity.value = smokeBase[i] * ui.smoke * (paintedShafts > 0 ? 1 : 0.4);
     // a flyer's lights pour through the blinds; a speeder dims the shafts a little and cuts a wedge out of them
     l.uniforms.uShafts.value =
       shaftBase[i] *
+      paintedShafts *
       ui.shafts *
       (1 + 1.8 * lights.state.sweep) *
       (1 - (0.3 * (1 - lights.state.key)) / 0.5) *
@@ -924,5 +982,7 @@ Object.assign(window, {
     dust,
     music,
     windowView,
+    room,
+    film: { shafts, shaftsPass, lens, lensPass, print, halation, bloom, apply: applyGraphics },
   },
 });

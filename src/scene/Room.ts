@@ -97,8 +97,21 @@ void main() {
   gl_FragColor = vec4(vec3(0.75, 0.86, 1.0) * uFlood * beam * within * 9.0, 1.0);
 }
 `;
+/** How much of the blind is slat, and not the gap between one slat and the next. */
+export const SLAT_SOLID = 0.3;
+
 /** How far beyond the glass that lit haze lies, and how much more than the window it spans. */
 export const FLOOD = { beyond: 55, span: 1.7 };
+
+/**
+ * The window's hard light. It comes from outside, through the window and between the blind's
+ * slats, and so it falls in stripes, lights only what the window can see, and shows in the
+ * smoke as shafts (Shafts.ts). It travels toward the examiner and a little to their left,
+ * coming down as it goes: across and down are how far, for each unit it comes forward.
+ * It is aimed at aim from a distance of from; reach is how far to either side of that line
+ * its shadows are worked out. A searchlight swings it sideways by up to swing.
+ */
+export const KEY = { across: 0.15, down: 0.25, swing: 0.45, from: 44, reach: 12, aim: new THREE.Vector3(2.4, 1.6, 0) };
 
 const WARM = new THREE.Color(0xffe2b8);
 const COOL = new THREE.Color(0xdfeaff);
@@ -108,6 +121,10 @@ export interface Room {
   table: Table;
   /** Apply this moment's lighting. time: seconds, for the rain running down the window. */
   light: (light: LightState, time?: number) => void;
+  /** The window's hard light: its shadow map is also where the shafts in the smoke come from. */
+  key: THREE.DirectionalLight;
+  /** The four corners of the opening that light comes in by. */
+  opening: THREE.Vector3[];
 }
 
 /** Table, back wall, window and lighting for the interview room. */
@@ -140,7 +157,22 @@ export function buildRoom(scene: THREE.Scene, renderer: THREE.WebGLRenderer): Ro
     new THREE.MeshStandardMaterial({ color: 0x0a1113, roughness: 0.95 }),
   );
   wall.position.set(0, 0, -12);
+  // (the wall is what keeps the window's light to the window)
+  wall.castShadow = true;
   scene.add(wall);
+
+  // The blind's slats, as things that stand in the light. They are not seen (the blind that
+  // is seen is drawn on the pane, below): they are here to throw their shadows, so that the
+  // light comes into the room in stripes.
+  const unseen = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
+  const pitch = (2 * WINDOW.half) / WINDOW_SLATS;
+  const slatShape = new THREE.BoxGeometry(2 * WINDOW.half, SLAT_SOLID * pitch, 0.03);
+  for (let k = 0; k <= WINDOW_SLATS; k++) {
+    const slat = new THREE.Mesh(slatShape, unseen);
+    slat.position.set(WINDOW.x, WINDOW.y - WINDOW.half + k * pitch, WINDOW.z);
+    slat.castShadow = true;
+    scene.add(slat);
+  }
 
   // Outside: the glow of the city, a long way behind anything that flies past.
   const sky = new THREE.Mesh(new THREE.PlaneGeometry(900, 600), new THREE.MeshBasicMaterial({ color: SKY }));
@@ -196,19 +228,21 @@ export function buildRoom(scene: THREE.Scene, renderer: THREE.WebGLRenderer): Ro
   scene.add(flare);
   table.unreflected.push(flare);
 
-  // window light: strong warm backlight that rims the machine and throws shadows forward
+  // window light: a hard warm backlight from outside, through the blind (see KEY)
   const key = new THREE.DirectionalLight(0xffe2b8, 4.2);
-  key.position.set(7, 6.5, -9);
-  key.target.position.set(0.5, 1, 0);
+  const toLight = new THREE.Vector3(KEY.across, KEY.down, -1).normalize();
+  key.target.position.copy(KEY.aim);
+  key.position.copy(KEY.aim).addScaledVector(toLight, KEY.from);
   key.castShadow = true;
-  key.shadow.mapSize.set(1536, 1536);
-  key.shadow.camera.left = -7;
-  key.shadow.camera.right = 7;
-  key.shadow.camera.top = 7;
-  key.shadow.camera.bottom = -7;
-  key.shadow.camera.near = 1;
-  key.shadow.camera.far = 30;
-  key.shadow.bias = -0.0004;
+  key.shadow.mapSize.set(2048, 2048);
+  key.shadow.camera.left = -KEY.reach;
+  key.shadow.camera.right = KEY.reach;
+  key.shadow.camera.top = KEY.reach;
+  key.shadow.camera.bottom = -KEY.reach;
+  key.shadow.camera.near = 6;
+  key.shadow.camera.far = KEY.from + 22;
+  key.shadow.bias = -0.0009;
+  key.shadow.normalBias = 0.03;
   scene.add(key, key.target);
 
   const hemi = new THREE.HemisphereLight(0x29444b, 0x050505, 0.55);
@@ -224,7 +258,11 @@ export function buildRoom(scene: THREE.Scene, renderer: THREE.WebGLRenderer): Ro
     const near = Math.min(1, light.sweep * 1.5);
     key.intensity = 4.2 * (light.key + 2.2 * light.sweep);
     key.color.copy(WARM).lerp(COOL, near);
-    key.position.set(7 + 5 * light.sweepX * near, 6.5, -9);
+    // a searchlight is somewhere off to one side out there, and its light comes in from that side
+    toLight.set(KEY.across + KEY.swing * light.sweepX * near, KEY.down, -1).normalize();
+    key.position.copy(KEY.aim).addScaledVector(toLight, KEY.from);
+    // the sky's light is broad and its stripes are soft; a searchlight's are hard
+    key.shadow.radius = 6 - 4 * near;
     hemi.color.setRGB(light.ambient[0] * 1.6, light.ambient[1] * 1.6, light.ambient[2] * 1.6);
     const wu = (win.material as THREE.ShaderMaterial).uniforms;
     wu.uTime.value = time;
@@ -236,5 +274,8 @@ export function buildRoom(scene: THREE.Scene, renderer: THREE.WebGLRenderer): Ro
     flood.visible = light.flood > 0.002;
     (flare.material as THREE.ShaderMaterial).uniforms.uLevel.value = (0.22 + 1.5 * light.sweep) * light.key;
   };
-  return { table, light: applyLight };
+  const opening = [-1, 1].flatMap((sx) =>
+    [-1, 1].map((sy) => new THREE.Vector3(WINDOW.x + sx * gap, WINDOW.y + sy * gap, WINDOW.z)),
+  );
+  return { table, light: applyLight, key, opening };
 }
