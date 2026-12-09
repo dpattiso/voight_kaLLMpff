@@ -27,6 +27,11 @@ import { WINDOW } from './windowPattern';
 // the side the nose is on, its reflection lies on that side of the cornea, and
 // to glance out of the window the eye turns toward the nose.
 //
+// One liberty is taken with all this. What is outside the window is given to the subject
+// as the examiner sees it, not as it would be from the subject's own seat a little way
+// along: the same craft is in the window, in the reflection in the subject's eye, and in
+// the subject's mind to glance at, all at the same moment. From two seats it would not be.
+//
 // The examiner is square on to the subject's left, an arm's length along the
 // table: near enough to slide a photograph across, and the one place from which
 // the subject cannot watch the examiner and the lens at once.

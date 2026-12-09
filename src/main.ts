@@ -1,4 +1,4 @@
-import { ASHTRAY, MACHINE, SUBJECT, gazeToward } from './scene/layout';
+import { ASHTRAY, EXAMINER, MACHINE, SUBJECT, gazeToward } from './scene/layout';
 import type { Passing } from './sim/WindowWatcher';
 import * as THREE from 'three';
 import GUI from 'lil-gui';
@@ -97,8 +97,10 @@ const traffic = new Traffic();
 scene.add(traffic.group);
 // The view out of the window, as a picture, for the subject's eye to reflect: what is
 // really out there, not a stand-in for it.
-// (the eye reflects the window as the subject sees it, from where the subject sits)
-const windowView = new WindowView(SUBJECT);
+// (It is the window as the examiner has it, not as the subject does from their own seat: seen
+// from there a craft would come into the eye before or after it came into the window, and the
+// two have to be in step for whoever is watching both.)
+const windowView = new WindowView(EXAMINER);
 
 const sim = new SubjectSim();
 const eye = new EyeRenderer();
@@ -849,10 +851,11 @@ function frame(): void {
   // the pupil answers to all the light on the eye: the room's, and the flare of a cigarette close to the face
   sim.setLight(lights.state.level + 0.1 * cigarette.ember);
   script.update(dt);
-  // what is going past outside, as the subject has it from their seat
+  // what is going past outside the window
   passing.length = 0;
   if (!subjectGone)
-    for (const sight of traffic.sightsFrom(SUBJECT)) {
+    // (what is in the window for the examiner is what is taken to be in it for the subject: see windowView)
+    for (const sight of traffic.sightsFrom(EXAMINER)) {
       const gaze = gazeToward(sight.at);
       passing.push({ id: sight.id, kind: sight.kind, near: sight.near, gazeX: gaze.x, gazeY: gaze.y });
     }

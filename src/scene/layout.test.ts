@@ -83,7 +83,7 @@ describe('the room as it is set out', () => {
     expect(Math.hypot(EXAMINER.x - ASHTRAY.x, EXAMINER.z - ASHTRAY.z)).toBeLessThan(9);
   });
 
-  it('lets the subject see the great craft that call at the building', () => {
+  it('gives the subject the great craft that call at the building when the examiner has them, and not before', () => {
     for (const call of ['sendHauler', 'sendBarge'] as const) {
       const traffic = new Traffic(seededRng(21));
       traffic.density = 0;
@@ -92,13 +92,14 @@ describe('the room as it is set out', () => {
         most = 0;
       for (let t = 0; t < 40; t += 1 / 20) {
         traffic.update(1 / 20);
-        const sights = traffic.sightsFrom(SUBJECT).filter((s) => s.kind !== 'car');
+        // (what is outside is the same for both of them: the window as the examiner sees it)
+        const sights = traffic.sightsFrom(EXAMINER).filter((s) => s.kind !== 'car');
         if (sights.length) seen += 1 / 20;
         for (const s of sights) {
           // what the list says of where it is agrees with the room
-          const where = throughTheWindow(SUBJECT, s.at);
+          const where = throughTheWindow(EXAMINER, s.at);
           expect(s.u).toBeCloseTo(where.u, 6);
-          expect(Math.abs(s.u)).toBeLessThan(1.75); // (some of it is in the glass, if not yet the middle of it)
+          expect(Math.abs(s.u)).toBeLessThan(1.85); // (some of it is in the glass, if not yet the middle of it)
           most = Math.max(most, 1 - Math.abs(s.u));
           // and to look at it the eye turns toward the nose
           expect(gazeToward(s.at).x).toBeLessThan(-0.2);

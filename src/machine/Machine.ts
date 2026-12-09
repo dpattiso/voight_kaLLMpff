@@ -486,10 +486,9 @@ export class Machine {
     this.box(1.5, 0.1, 0.9, 0.5, 3.15, 0.5, this.casing, 0.04);
     // ribs under the main screen
     for (let i = 0; i < 5; i++) this.box(2.5, 0.028, 0.05, 0.45, 0.14 + i * 0.058, 1.76, this.chrome, 0.012);
-    // knobs along the top behind the small monitors
+    // the deck the small monitors stand on
     this.box(2.5, 0.5, 1.4, -2.0, 1.25, -1.3, this.casingDark, 0.08);
-    for (let i = 0; i < 3; i++) this.box(0.42, 0.22, 0.42, -2.75 + i * 0.6, 2.2, -0.9, this.casingDark, 0.05);
-    for (let i = 0; i < 3; i++) this.box(0.3, 0.03, 0.3, -2.75 + i * 0.6, 2.32, -0.9, this.chrome, 0.012);
+
     // side latches on the housing
     this.box(0.05, 0.5, 0.14, -0.86, 2.2, 0.9, this.chrome, 0.02);
     this.box(0.05, 0.5, 0.14, -0.86, 2.2, 0.1, this.chrome, 0.02);
@@ -535,6 +534,11 @@ export class Machine {
     const y = 1.525,
       front = 1.35;
     this.box(1.12, 1.05, 1.9, x, y, front - 0.95, this.casingDark, 0.07);
+    // a push-button on top of it, in the middle, sitting on the casing (and a little way into it)
+    const top = y + 1.05 / 2,
+      middle = front - 0.95;
+    this.box(0.42, 0.22, 0.42, x, top + 0.1, middle, this.casingDark, 0.05);
+    this.box(0.3, 0.03, 0.3, x, top + 0.22, middle, this.chrome, 0.012);
     const w = 0.84,
       h = 0.66;
     this.box(w + 0.14, h + 0.14, 0.06, x, y + 0.02, front, this.matte, 0.03);
