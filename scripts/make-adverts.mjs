@@ -1,7 +1,8 @@
-// Record what the advertising barge announces, once, to files the game ships
-// with (public/adverts). Nothing is synthesised while the game is running.
+// Record what the advertising barge announces, and the blimp, once, to files the game
+// ships with (public/adverts). Nothing is synthesised while the game is running.
 //
-//   npm run adverts
+//   npm run adverts            (records whatever is not there yet)
+//   npm run adverts -- --all   (records everything afresh)
 //
 // The lines are the game's own, for three brands that do not exist. Two are in
 // English. The third is in Mandarin: the speech model has Mandarin voices, but
@@ -35,7 +36,41 @@ const ADVERTS = [
     phonemes: 'weɪ↗la→ kwɑ→ŋɕɥɛ↗, kʰa↘ntɕjɛ↘n ni↗ ɕjɑ↓ŋ kʰa↘ntɕjɛ↘n tɤ.',
   },
   { file: 'kestrel-freight', voice: 'bm_fable', speed: 1.0, text: 'Kestrel Freight. Anything, anywhere, by morning.' },
+  // The blimp's announcements (src/audio/adverts.ts, BLIMP): passage to the colonies, in English, in several voices.
+  {
+    file: 'colonies-rain',
+    voice: 'af_bella',
+    speed: 0.9,
+    text: 'Tired of the rain? The colonies have room. Clean air, open ground, and a sky with a colour in it. Passage leaves every ninth day.',
+  },
+  {
+    file: 'colonies-board',
+    voice: 'bm_george',
+    speed: 0.92,
+    text: 'The Colonial Passage Board has berths for skilled hands, and for willing ones. Bring your family. Leave the weather behind.',
+  },
+  {
+    file: 'colonies-kiosk',
+    voice: 'bf_emma',
+    speed: 0.9,
+    text: 'You could be gone by the end of the month. Off-world passage. Ask at any kiosk, on any concourse.',
+  },
+  {
+    file: 'colonies-field',
+    voice: 'am_michael',
+    speed: 0.9,
+    text: 'Somewhere past the last relay, there is a field with your name on it. Sign on for the colonies. Today.',
+  },
+  {
+    file: 'colonies-ceiling',
+    voice: 'af_heart',
+    speed: 0.88,
+    text: 'No smog. No queues. No ceiling. The outer colonies are waiting for you.',
+  },
 ];
+// A recording that is already there is left alone (so adding a line does not remake the others,
+// which would come out a hair different each time). `npm run adverts -- --all` records every one afresh.
+const ALL = process.argv.includes('--all');
 
 /** A voice the library does not list: fetched from the model's home once and kept. */
 async function voiceStyle(voice, tokens) {
@@ -121,6 +156,10 @@ const tts = new KokoroTTS(net, tokenizer);
 mkdirSync(OUT, { recursive: true });
 
 for (const advert of ADVERTS) {
+  if (!ALL && existsSync(path.join(OUT, `${advert.file}.wav`))) {
+    console.log(`${advert.file}.wav  (already recorded)`);
+    continue;
+  }
   let samples;
   if (advert.phonemes) {
     const { input_ids } = tokenizer(advert.phonemes, { truncation: true });

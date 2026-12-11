@@ -571,3 +571,20 @@
 #console > #talk.min {
   grid-template-rows: auto auto;
 }
+
+/* the settings, folded away under the Options button */
+#options {
+  margin-top: 10px;
+  padding-top: 2px;
+  border-top: 1px solid var(--line);
+}
+#options[hidden] {
+  display: none;
+}
+#options .keys {
+  margin-top: 10px;
+  line-height: 1.5;
+}
+#dossier .row .row {
+  gap: 6px;
+}

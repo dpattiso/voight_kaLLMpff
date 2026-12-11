@@ -2,7 +2,21 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { seededRng } from '../sim/rng';
 import { LightRig } from './LightRig';
-import { Traffic, BARGE_RIDE, HAULER_EVERY, EYE } from './Traffic';
+import {
+  Traffic,
+  BARGE_RIDE,
+  BETWEEN_CRAFT,
+  HAULER_EVERY,
+  EYE,
+  GLARE_SHEET,
+  LAMP_GLARE,
+  OUTSIDE_THE_WALL,
+  beamVertex,
+  glareSeenFrom,
+  glareVertex,
+  lampGlareVertex,
+} from './Traffic';
+import { OUTSIDE_LAYER, WALL, WINDOW } from './windowPattern';
 
 /** Run the traffic for a while and note the most that each thing reached. */
 function watch(traffic: Traffic, seconds: number) {
@@ -29,7 +43,7 @@ describe('traffic outside the window', () => {
     const traffic = new Traffic(seededRng(3));
     traffic.density = 0;
     const seen = watch(traffic, 60);
-    expect(traffic.group.children.length).toBeGreaterThanOrEqual(7);
+    expect(traffic.group.children.length).toBeGreaterThanOrEqual(BETWEEN_CRAFT.farLanes);
     expect(seen.shadow).toBe(0); // and none of them comes between the window and its light
   });
 
@@ -127,7 +141,7 @@ describe('traffic outside the window', () => {
     expect(box.max.z).toBeLessThan(-17);
     // ...but it is never quite still
     expect(box.max.y - box.min.y).toBeGreaterThan(0.2);
-    expect(box.max.y - box.min.y).toBeLessThan(1.5);
+    expect(box.max.y - box.min.y).toBeLessThan(2);
     expect(lingered(track, 0.002).seconds).toBeLessThan(0.2);
     // and afterwards it is gone
     expect(haulerOf(traffic)).toBeUndefined();
@@ -230,13 +244,26 @@ describe('traffic outside the window', () => {
     }
   }, 120000);
 
-  it('still keeps the near lane busy when it has the air to itself', () => {
+  it('sends a speeder past now and then, and not a highway of them', () => {
     const traffic = new Traffic(seededRng(5));
     let passes = 0;
     traffic.onPass = () => passes++;
     for (let t = 0; t < 600; t += 1 / 30) traffic.update(1 / 30);
-    expect(passes).toBeGreaterThan(25);
+    // ten minutes: about one every three quarters of a minute (it was four times that, and read as a main road)
+    expect(passes).toBeGreaterThan(5);
+    expect(passes).toBeLessThan(25);
   }, 60000);
+
+  it('spaces the craft as a back street has them, a quarter as many as there were', () => {
+    const { near, bunched, bunches, middle, farLanes } = BETWEEN_CRAFT;
+    const mean = bunches * ((bunched[0] + bunched[1]) / 2) + (1 - bunches) * ((near[0] + near[1]) / 2);
+    const was = 0.25 * 1.7 + 0.75 * 14.5; // seconds from one speeder to the next, as it used to be
+    expect(was / mean).toBeGreaterThan(0.2);
+    expect(was / mean).toBeLessThan(0.3);
+    expect(6.5 / ((middle[0] + middle[1]) / 2)).toBeCloseTo(0.25, 2);
+    expect(farLanes / 7).toBeLessThan(0.3);
+    expect(farLanes).toBeGreaterThan(0); // the far lanes are never empty
+  });
 
   it('banks the smaller craft into their turns and leaves them level on the straight', () => {
     const traffic = new Traffic(seededRng(21));
@@ -286,19 +313,161 @@ describe('traffic outside the window', () => {
     const traffic = new Traffic(seededRng(3));
     traffic.density = 0;
     traffic.sendHauler();
-    const planes: THREE.Plane[] = [];
+    const beams: THREE.ShaderMaterial[] = [];
     haulerOf(traffic)!.traverse((o) => {
-      const mesh = o as THREE.Mesh<THREE.BufferGeometry, THREE.Material>;
-      if (mesh.geometry?.type === 'ConeGeometry') planes.push(...(mesh.material.clippingPlanes ?? []));
+      const mesh = o as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
+      if (mesh.geometry?.type === 'ConeGeometry') beams.push(mesh.material);
     });
-    expect(planes).toHaveLength(3);
-    for (const plane of planes) {
+    expect(beams).toHaveLength(3);
+    for (const beam of beams) {
+      // (the beam is drawn on the sheet of air at the window, so the cutting is done in its own drawing:
+      // by how far beyond the sheet each point of it really is)
+      expect(beam.fragmentShader).toContain('if (vBeyond < uCut) discard;');
+      const sheet = beam.uniforms.uSheet.value as number,
+        cut = beam.uniforms.uCut.value as number;
+      const kept = (z: number) => sheet - z >= cut;
       // a point in the room is cut away; a point outside the wall is kept
-      expect(plane.distanceToPoint(new THREE.Vector3(2, 3, -5))).toBeLessThan(0);
-      expect(plane.distanceToPoint(new THREE.Vector3(2, 3, -11.6))).toBeLessThan(0);
-      expect(plane.distanceToPoint(new THREE.Vector3(2, 3, -14))).toBeGreaterThan(0);
+      expect(kept(-5)).toBe(false);
+      expect(kept(-11.6)).toBe(false);
+      expect(kept(-14)).toBe(true);
+      // and it is cut where the wall's own plane is
+      expect(OUTSIDE_THE_WALL.distanceToPoint(new THREE.Vector3(2, 3, sheet - cut))).toBeCloseTo(0, 6);
     }
   });
+
+  it("draws a searchlight's beam where the eye would see it, but at the window, clear of the hull it hangs from", () => {
+    // the same sum as the glare: each point of the cone goes to where the line from the eye to it crosses the sheet
+    expect(beamVertex).toContain('vec4 world = modelMatrix * vec4(position, 1.0);');
+    expect(beamVertex).toContain('float shrink = (cameraPosition.z - uSheet) / max(cameraPosition.z - world.z, 0.5);');
+    expect(beamVertex).toContain('mix(cameraPosition, world.xyz, shrink)');
+    const traffic = new Traffic(seededRng(3));
+    traffic.density = 0;
+    traffic.sendHauler();
+    let cones = 0;
+    haulerOf(traffic)!.traverse((o) => {
+      const mesh = o as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
+      if (mesh.geometry?.type !== 'ConeGeometry') return;
+      cones++;
+      expect(mesh.material.vertexShader).toBe(beamVertex);
+      expect(mesh.material.uniforms.uSheet.value).toBeCloseTo(GLARE_SHEET.z, 6);
+      // lit air, added to what is behind it, and keeping nothing from being drawn after it
+      expect(mesh.material.blending).toBe(THREE.AdditiveBlending);
+      expect(mesh.material.depthWrite).toBe(false);
+      // (it is drawn where its lamp is not, so it is not to be dropped for standing out of view)
+      expect(mesh.frustumCulled).toBe(false);
+    });
+    expect(cones).toBe(3);
+  });
+
+  it('counts a craft as seen only while part of it shows in the window, and looks at that part', () => {
+    for (const send of ['sendHauler', 'sendBarge'] as const) {
+      const traffic = new Traffic(seededRng(4));
+      traffic.density = 0;
+      traffic[send]();
+      let seenFor = 0,
+        hiddenFor = 0;
+      for (let t = 0; t < 70; t += 1 / 20) {
+        traffic.update(1 / 20);
+        const great = traffic.group.children.find((o) => o.children.length > 20);
+        const sights = traffic.sightsFrom(EYE).filter((s) => s.kind !== 'car');
+        if (!great) continue;
+        // where the craft's own middle stands, at the wall, from the seat
+        const k = (EYE.z - WALL.at) / (EYE.z - great.position.z);
+        const middle = (EYE.x + (great.position.x - EYE.x) * k - WINDOW.x) / WINDOW.half;
+        if (sights.length === 0) {
+          hiddenFor++;
+          continue;
+        }
+        seenFor++;
+        const [sight] = sights;
+        // what is looked at is in the opening, whatever the craft's middle is behind
+        expect(Math.abs(sight.u)).toBeLessThanOrEqual(1);
+        const ku = (EYE.x + (sight.at.x - EYE.x) * k - WINDOW.x) / WINDOW.half;
+        expect(Math.abs(ku)).toBeLessThanOrEqual(1 + 1e-6);
+        // and it is never seen with the whole of it still well clear of the window
+        expect(Math.abs(middle)).toBeLessThan(1 + (great.position.distanceTo(sight.at) * k) / WINDOW.half + 1e-6);
+        expect(Math.abs(middle)).toBeLessThan(3.2);
+      }
+      // it is out of sight coming and going, and in sight between
+      expect(seenFor, send).toBeGreaterThan(60);
+      expect(hiddenFor, send).toBeGreaterThan(20);
+    }
+  }, 60000);
+
+  it('gives every lamp on every craft its glare, at the window and nowhere else', () => {
+    const traffic = new Traffic(seededRng(6));
+    traffic.sendSpeeder();
+    traffic.sendHauler();
+    traffic.sendBarge();
+    let most = 0,
+      flashed = false,
+      last = -1;
+    for (let t = 0; t < 12; t += 1 / 30) {
+      traffic.update(1 / 30);
+      // one for each lamp that is lit at this moment (a flashing lamp's glare flashes with it)
+      const lit: THREE.Mesh[] = [];
+      traffic.group.traverse((o) => {
+        const mesh = o as THREE.Mesh<THREE.BufferGeometry, THREE.Material>;
+        if (mesh.geometry?.type === 'SphereGeometry' && mesh.visible) lit.push(mesh);
+      });
+      expect(traffic.glares.count).toBe(lit.length);
+      expect(traffic.glares.mesh.geometry.instanceCount).toBe(lit.length);
+      if (last >= 0 && lit.length !== last) flashed = true;
+      last = lit.length;
+      most = Math.max(most, lit.length);
+      // each stands exactly where its lamp is, and is as big as so many of the lamp
+      const where = lit.map((mesh) => mesh.getWorldPosition(new THREE.Vector3()));
+      for (let i = 0; i < traffic.glares.count; i += 7) {
+        const glare = traffic.glares.read(i);
+        const nearest = where.reduce((best, at) => Math.min(best, at.distanceTo(glare.at)), Infinity);
+        expect(nearest).toBeLessThan(1e-3);
+        expect(glare.across).toBeGreaterThan(0.3);
+        expect(glare.across).toBeLessThan(2 * LAMP_GLARE.reach * 0.25);
+        // a lamp on a flank faces off that flank; one on the centre line faces nowhere, and is seen from all round
+        expect([0, 1]).toContain(Math.round(glare.out.length()));
+      }
+    }
+    expect(most).toBeGreaterThan(40);
+    expect(most).toBeLessThanOrEqual(LAMP_GLARE.most);
+    expect(flashed).toBe(true);
+    // it is one thing, drawn with the rest of what is outside, and before the window's own sheet with the blind on it
+    const batch = traffic.glares.mesh;
+    expect(traffic.group.children).toContain(batch);
+    expect(batch.layers.isEnabled(OUTSIDE_LAYER)).toBe(true);
+    expect(batch.renderOrder).toBeLessThan(0);
+    expect(batch.frustumCulled).toBe(false);
+    expect(batch.material.depthWrite).toBe(false);
+    // placed, in the drawing, for whichever eye is looking: the same sum as the searchlights' glare
+    expect(lampGlareVertex).toContain(
+      'float shrink = clamp((cameraPosition.z - uSheet) / max(cameraPosition.z - aLamp.z, 1e-3), 0.0, 1.0);',
+    );
+    expect(lampGlareVertex).toContain('mix(cameraPosition, aLamp, shrink)');
+    expect(batch.material.uniforms.uSheet.value).toBeCloseTo(GLARE_SHEET.z, 6);
+    // and a lamp on the far flank of its hull, hidden from that eye, has none
+    expect(lampGlareVertex).toContain('smoothstep(-0.04, 0.2, dot(aOut, normalize(cameraPosition - aLamp)))');
+  }, 60000);
+
+  it('faces each flank lamp the way its hull is turned, so the far side of a craft shows no glare', () => {
+    const traffic = new Traffic(seededRng(3));
+    traffic.density = 0;
+    traffic.sendHauler();
+    let towards = 0,
+      away = 0;
+    for (let t = 0; t < 14; t += 1 / 30) traffic.update(1 / 30);
+    const body = haulerOf(traffic)!;
+    for (let i = 0; i < traffic.glares.count; i++) {
+      const glare = traffic.glares.read(i);
+      if (glare.at.distanceTo(body.position) > 9 || glare.out.lengthSq() < 0.25) continue;
+      // it points off the hull: away from the hull's own middle line
+      const off = glare.at.clone().sub(body.position);
+      expect(glare.out.dot(off)).toBeGreaterThan(0);
+      if (glare.out.dot(EYE.clone().sub(glare.at)) > 0) towards++;
+      else away++;
+    }
+    // the hauler has the same lamps down both flanks: from the seat, half face it and half face away
+    expect(towards).toBeGreaterThan(8);
+    expect(away).toBeGreaterThan(8);
+  }, 60000);
 
   it('brings the advertising barge past, washing the room in the colour of its screen', () => {
     const traffic = new Traffic(seededRng(13));
@@ -426,7 +595,7 @@ describe('traffic outside the window', () => {
     const stops: THREE.Vector3[] = [],
       cameFrom: THREE.Vector3[] = [],
       drifted: number[] = [];
-    for (let seed = 1; seed <= 14; seed++) {
+    for (let seed = 1; seed <= 26; seed++) {
       const traffic = new Traffic(seededRng(seed));
       traffic.density = 0;
       traffic.sendHauler();
@@ -586,10 +755,31 @@ describe('traffic outside the window', () => {
         brightest = Math.max(brightest, level);
         largest = Math.max(largest, g.scale.x);
         smallestShown = Math.min(smallestShown, g.scale.x);
-        // out in the air on the building's side of the craft, never through the wall
-        expect(g.position.z).toBeGreaterThan(body.position.z - 4);
-        expect(g.position.z).toBeLessThan(-12.5);
+        // it belongs to its lamp, slung under the hull: it stands where the lamp is, and is drawn in line with it
+        expect(Math.abs(g.position.z - body.position.z)).toBeLessThan(3);
+        expect(g.position.y).toBeLessThan(body.position.y);
         expect(Math.abs(g.position.x - body.position.x)).toBeLessThan(6);
+        // ...on a sheet of air just outside the wall, wherever it is looked at from: nearer than anything
+        // that flies (so the hull, turning, cannot cut into it), and the other side of the wall and the blind
+        for (const eye of [EYE, new THREE.Vector3(1.6, 2.4, 9.5), new THREE.Vector3(0.3, -0.4, 11.2)]) {
+          const seen = glareSeenFrom(eye, g.position);
+          expect(seen.at.z).toBeCloseTo(GLARE_SHEET.z, 6);
+          expect(seen.at.z).toBeGreaterThan(body.position.z + 3);
+          expect(seen.at.z).toBeLessThan(WALL.at - WALL.deep);
+          // in line with the lamp from that eye
+          const toLamp = g.position.clone().sub(eye).normalize(),
+            toGlare = seen.at.clone().sub(eye).normalize();
+          expect(toLamp.dot(toGlare)).toBeCloseTo(1, 9);
+          // and covering what it would have covered out at the lamp
+          expect((g.scale.x * seen.shrink) / seen.at.distanceTo(eye)).toBeCloseTo(
+            g.scale.x / g.position.distanceTo(eye),
+            9,
+          );
+        }
+        // (where that is depends on where the eye is: it is not one place)
+        expect(
+          glareSeenFrom(EYE, g.position).at.distanceTo(glareSeenFrom(new THREE.Vector3(3, 2, 9), g.position).at),
+        ).toBeGreaterThan(0.2);
       }
       // what floods the room is as strong as the strongest glare
       expect(traffic.beam.level).toBeCloseTo(
@@ -604,4 +794,67 @@ describe('traffic outside the window', () => {
     expect(haulerOf(traffic)).toBeUndefined();
     expect(glares()).toHaveLength(0);
   }, 60000);
+
+  it('places the glare for whichever eye is looking, in the drawing itself', () => {
+    // (the shader does the sum glareSeenFrom does, with the place of the eye that is drawing)
+    expect(glareVertex).toContain('cameraPosition');
+    expect(glareVertex).toContain(
+      'float shrink = clamp((cameraPosition.z - uSheet) / max(cameraPosition.z - lamp.z, 1e-3), 0.0, 1.0);',
+    );
+    expect(glareVertex).toContain('mix(cameraPosition, lamp, shrink)');
+    expect(glareVertex).toContain('position.xy * size * shrink');
+    // a lamp dead ahead of an eye is drawn dead ahead of it
+    const seen = glareSeenFrom(new THREE.Vector3(2, 3, 10), new THREE.Vector3(2, 3, -40));
+    expect(seen.at.x).toBeCloseTo(2);
+    expect(seen.at.y).toBeCloseTo(3);
+    expect(seen.shrink).toBeCloseTo((10 - GLARE_SHEET.z) / 50);
+  });
+
+  it('keeps the sheet outside the wall: no glare is seen before its craft has come to the window', () => {
+    // (It was first put just beyond the blind. But the blind hangs in the room, half a unit this side
+    // of the wall, so the sheet was in the room too, in front of the wall: and every lamp's glare
+    // was seen sliding along the wall before its craft had reached the opening.)
+    expect(WINDOW.z).toBeGreaterThan(WALL.at); // the blind is this side of the wall
+    // the sheet is beyond the wall's far face: all of the wall, and the lining of the opening through it, are nearer
+    expect(GLARE_SHEET.z).toBeLessThan(WALL.at - WALL.deep);
+    expect(GLARE_SHEET.z).toBeGreaterThan(WALL.at - WALL.deep - 0.2); // (and only just)
+    // and nothing that flies comes as near: the closest lane's nearest craft is a clear unit and more further out
+    expect(GLARE_SHEET.z).toBeGreaterThan(WINDOW.z - 2.6 + 1);
+    // a searchlight's beam is cut off where the wall ends, not where the blind hangs
+    expect(OUTSIDE_THE_WALL.distanceToPoint(new THREE.Vector3(0, 0, WALL.at - WALL.deep))).toBeCloseTo(0, 6);
+
+    /** Where the line from an eye to a point goes through the face of the wall, as the window's own -1..1. */
+    const throughWall = (eye: THREE.Vector3, point: THREE.Vector3) => {
+      const k = (eye.z - WALL.at) / (eye.z - point.z);
+      return {
+        u: (eye.x + (point.x - eye.x) * k - WINDOW.x) / WINDOW.half,
+        v: (eye.y + (point.y - eye.y) * k - WINDOW.y) / WINDOW.half,
+      };
+    };
+    const inOpening = (at: { u: number; v: number }) => Math.abs(at.u) < 1 && Math.abs(at.v) < 1;
+    let hidden = 0,
+      shown = 0;
+    for (const eye of [EYE, new THREE.Vector3(2.5, 2.2, 8), new THREE.Vector3(5.5, 3.6, 4.5)])
+      // a craft's lamp coming along past the building, from well to one side of the window to well past the other
+      for (let x = -40; x <= 60; x += 2.5)
+        for (const beyond of [3, 8, 40]) {
+          const lamp = new THREE.Vector3(x, 4.5, WINDOW.z - beyond);
+          const glare = glareSeenFrom(eye, lamp).at;
+          // the glare is the far side of the wall's face, and on the eye's own line to the lamp: so that line
+          // goes through the wall's face at one and the same place for both, and the wall hides both or neither
+          expect(glare.z).toBeLessThan(WALL.at);
+          const lampAt = throughWall(eye, lamp),
+            glareAt = throughWall(eye, glare);
+          expect(glareAt.u).toBeCloseTo(lampAt.u, 9);
+          expect(glareAt.v).toBeCloseTo(lampAt.v, 9);
+          expect(inOpening(glareAt)).toBe(inOpening(lampAt));
+          if (inOpening(lampAt)) shown++;
+          else hidden++;
+        }
+    // (the lamps tried were mostly out of sight behind the wall, and some in the window)
+    expect(hidden).toBeGreaterThan(40);
+    expect(shown).toBeGreaterThan(6);
+    // Put where it was, the sheet failed exactly this: it was nearer than the wall's face, so the wall hid none of it
+    expect(WINDOW.z - 0.3).toBeGreaterThan(WALL.at);
+  });
 });

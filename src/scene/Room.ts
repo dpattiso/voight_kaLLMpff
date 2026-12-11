@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { makeSurroundings } from './Surroundings';
 import type { LightState } from './LightRig';
 import { EYE, SKY } from './Traffic';
-import { BLIND, CORDS, OUTSIDE_LAYER, SLAT_SOLID, WINDOW, WINDOW_SLATS } from './windowPattern';
+import { BLIND, CORDS, OUTSIDE_LAYER, SLAT_SOLID, WALL, WINDOW, WINDOW_SLATS } from './windowPattern';
 
 export { SLAT_SOLID };
 import { Table } from './Table';
@@ -17,6 +17,8 @@ uniform float uSweepX;
 uniform float uTime;
 uniform vec2 uBlind[${WINDOW_SLATS + 1}];   // each slat, from the bottom: how much of its pitch it covers, and how far it sags
 float hash1(float n) { return fract(sin(n * 127.1) * 43758.5453); }
+// how brightly a drop on the glass shows against the street's glow with no light turned on it
+const float RAIN_GLINTS = 0.55;
 // Rain on the glass. The pane is divided into narrow columns; down each one a
 // drop runs in fits and starts, leaving a trail that thins out behind it, and
 // between the runs small beads sit where they landed. Returns how much light
@@ -24,7 +26,8 @@ float hash1(float n) { return fract(sin(n * 127.1) * 43758.5453); }
 float rain(vec2 uv, float t) {
   float lit = 0.0;
   for (int layer = 0; layer < 2; layer++) {
-    float cols = layer == 0 ? 30.0 : 47.0;
+    // (broad enough to be seen from across the room, through a lens that is focused on the machine)
+    float cols = layer == 0 ? 23.0 : 35.0;
     float gx = uv.x * cols + float(layer) * 0.37;
     float col = floor(gx);
     float h = hash1(col + float(layer) * 91.0);
@@ -33,16 +36,16 @@ float rain(vec2 uv, float t) {
     // most of the time it creeps, then it lets go
     float run = t * (0.05 + 0.09 * h) + 0.06 * sin(t * (0.5 + h) + h * 30.0) + h * 13.0;
     float behind = fract(uv.y + run);                        // 0 at the drop, rising up its trail
-    float head = exp(-x * x * 40.0) * exp(-behind * behind * 2600.0);
-    float trail = exp(-x * x * 160.0) * exp(-behind * 6.0) * (0.5 + 0.5 * hash1(floor(uv.y * 90.0) + col));
+    float head = exp(-x * x * 11.0) * exp(-behind * behind * 700.0);
+    float trail = exp(-x * x * 22.0) * exp(-behind * 5.0) * (0.5 + 0.5 * hash1(floor(uv.y * 60.0) + col));
     // only some columns have a drop on them at any time
     float live = step(0.45, hash1(col * 3.1 + floor(run) * 7.0 + float(layer)));
     lit += (head * 1.6 + trail * 0.8) * live;
   }
   // beads that have not started to run
-  vec2 cell = floor(uv * vec2(70.0, 56.0));
+  vec2 cell = floor(uv * vec2(56.0, 45.0));
   float bh = hash1(cell.x * 1.7 + cell.y * 57.0);
-  vec2 bp = fract(uv * vec2(70.0, 56.0)) - 0.5 - (vec2(hash1(bh * 11.0), hash1(bh * 23.0)) - 0.5) * 0.5;
+  vec2 bp = fract(uv * vec2(56.0, 45.0)) - 0.5 - (vec2(hash1(bh * 11.0), hash1(bh * 23.0)) - 0.5) * 0.5;
   lit += step(0.8, bh) * exp(-dot(bp, bp) * 22.0) * 0.8;
   return lit;
 }
@@ -75,8 +78,15 @@ void main() {
   // Rain on the glass. Against the glow of the street water shows dark: each
   // drop bends the light away. Only when a searchlight crosses does it blaze.
   float wet = min(1.0, rain(vUv, uTime));
-  open *= 1.0 - 0.7 * wet;
+  // (Dark enough to show: the glow behind the glass is many times brighter than the picture can hold, and
+  // a drop that kept back only most of it was still as white as the rest.)
+  open *= 1.0 - 0.97 * wet;
   col += wet * (1.0 - slat) * edge * vec3(0.75, 0.86, 1.0) * uSweep * beam * 2.5;
+  // And at any time each drop is a small lens with the city behind it: it gathers the glow of the
+  // street into a bright point at its foot. Faint, but it is what shows that the glass is wet when
+  // no searchlight is on it. (Between the slats only: there is no light on the room's side of a slat.)
+  float bead = min(1.0, rain(vUv + vec2(0.0, 0.006), uTime));
+  col += vec3(1.0, 0.88, 0.7) * RAIN_GLINTS * max(wet - 0.55 * bead, 0.0) * (1.0 - slat) * edge;
   // (the colour is added to whatever is behind, which shows through by 'open')
   gl_FragColor = vec4(col, 1.0 - open);
 }
@@ -120,7 +130,7 @@ void main() {
  * it, how far the sill comes into the room, how thick its glazing bars are, and where they
  * cross the opening (-1..1 across it and up it).
  */
-export const WINDOW_FIT = { deep: 0.7, frame: 0.34, sill: 0.72, bar: 0.11, upright: 0.08, across: 0.3 };
+export const WINDOW_FIT = { deep: WALL.deep, frame: 0.34, sill: 0.72, bar: 0.11, upright: 0.08, across: 0.3 };
 
 /**
  * The far wall's paint, which is years old: uneven, darker in drifts, streaked where water has
@@ -249,7 +259,7 @@ export function buildRoom(scene: THREE.Scene, renderer: THREE.WebGLRenderer): Ro
     new THREE.ShapeGeometry(wallShape),
     new THREE.MeshStandardMaterial({ color: 0x131f22, roughness: 0.95, map: wallPicture() }),
   );
-  wall.position.set(0, 0, -12);
+  wall.position.set(0, 0, WALL.at);
   // (the wall is what keeps the window's light to the window)
   wall.castShadow = true;
   scene.add(wall);
@@ -277,7 +287,7 @@ export function buildRoom(scene: THREE.Scene, renderer: THREE.WebGLRenderer): Ro
     part.castShadow = part.receiveShadow = true;
     scene.add(part);
   };
-  const wallAt = -12;
+  const wallAt = WALL.at;
   const { deep, frame, sill, bar } = WINDOW_FIT;
   // the lining of the opening, through the wall's thickness
   for (const side of [-1, 1]) {

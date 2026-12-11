@@ -36,7 +36,11 @@ export const CHARACTERS: Character[] = [
     irisSeed: 7.3,
     voice: { gender: 'f', pitch: 1.15, rate: 1.1, kokoro: 'af_sarah' },
     look: {
-      skin: [0.56, 0.42, 0.31],
+      heritage: 'mediterranean',
+      // (how they live, as it shows under the eye)
+      nights: 0.45,
+      sex: 'f',
+      skin: [0.5, 0.35, 0.25],
       age: 0.35,
       liner: 0,
       bloodshot: 0.45,
@@ -87,6 +91,8 @@ export const CHARACTERS: Character[] = [
     irisSeed: 21.8,
     voice: { gender: 'm', pitch: 0.85, rate: 0.9, kokoro: 'bm_george' },
     look: {
+      heritage: 'northern-european',
+      sex: 'm',
       skin: [0.7, 0.52, 0.44],
       age: 0.6,
       liner: 0,
@@ -135,7 +141,12 @@ export const CHARACTERS: Character[] = [
     irisSeed: 3.9,
     voice: { gender: 'f', pitch: 1.05, rate: 0.88, kokoro: 'af_nicole' },
     look: {
-      skin: [0.36, 0.24, 0.17],
+      heritage: 'african',
+      // (how they live, as it shows under the eye)
+      nights: 0.65,
+      concealer: 0.85,
+      sex: 'f',
+      skin: [0.21, 0.125, 0.08],
       age: 0.2,
       liner: 0.9,
       bloodshot: 0.05,
@@ -191,6 +202,8 @@ export const CHARACTERS: Character[] = [
     irisSeed: 14.2,
     voice: { gender: 'm', pitch: 0.95, rate: 1.15, kokoro: 'am_puck' },
     look: {
+      heritage: 'northern-european',
+      sex: 'm',
       skin: [0.62, 0.45, 0.37],
       age: 0.5,
       liner: 0,
@@ -241,6 +254,8 @@ export const CHARACTERS: Character[] = [
     irisSeed: 33.1,
     voice: { gender: 'f', pitch: 0.9, rate: 0.85, kokoro: 'bf_emma' },
     look: {
+      heritage: 'northern-european',
+      sex: 'f',
       skin: [0.7, 0.52, 0.44],
       age: 0.8,
       liner: 0.15,
@@ -290,7 +305,11 @@ export const CHARACTERS: Character[] = [
     irisSeed: 41.6,
     voice: { gender: 'm', pitch: 1.1, rate: 0.95, kokoro: 'am_echo' },
     look: {
-      skin: [0.5, 0.36, 0.27],
+      heritage: 'middle-eastern',
+      // (how they live, as it shows under the eye)
+      nights: 0.2,
+      sex: 'm',
+      skin: [0.4, 0.265, 0.18],
       age: 0.1,
       liner: 0,
       bloodshot: 0.4,
@@ -340,7 +359,9 @@ export const CHARACTERS: Character[] = [
     irisSeed: 27.4,
     voice: { gender: 'f', pitch: 1.0, rate: 1.0, kokoro: 'af_kore' },
     look: {
-      skin: [0.56, 0.42, 0.31],
+      heritage: 'east-asian',
+      sex: 'f',
+      skin: [0.55, 0.4, 0.28],
       age: 0.4,
       liner: 0.3,
       bloodshot: 0.1,
@@ -389,6 +410,8 @@ export const CHARACTERS: Character[] = [
     irisSeed: 9.9,
     voice: { gender: 'm', pitch: 0.8, rate: 0.8, kokoro: 'am_onyx' },
     look: {
+      heritage: 'northern-european',
+      sex: 'm',
       skin: [0.62, 0.45, 0.37],
       age: 0.55,
       liner: 0,
@@ -441,7 +464,9 @@ export const CHARACTERS: Character[] = [
     irisSeed: 18.5,
     voice: { gender: 'f', pitch: 0.92, rate: 0.9, kokoro: 'bf_isabella' },
     look: {
-      skin: [0.27, 0.17, 0.12],
+      heritage: 'african',
+      sex: 'f',
+      skin: [0.12, 0.07, 0.047],
       age: 0.65,
       liner: 0,
       bloodshot: 0.1,
@@ -489,7 +514,11 @@ export const CHARACTERS: Character[] = [
     irisSeed: 48.2,
     voice: { gender: 'm', pitch: 0.88, rate: 1.2, kokoro: 'am_fenrir' },
     look: {
-      skin: [0.5, 0.36, 0.27],
+      heritage: 'latin-american',
+      // (how they live, as it shows under the eye)
+      nights: 0.8,
+      sex: 'm',
+      skin: [0.4, 0.27, 0.19],
       age: 0.25,
       liner: 0,
       bloodshot: 0.55,
@@ -539,7 +568,11 @@ export const CHARACTERS: Character[] = [
     irisSeed: 5.1,
     voice: { gender: 'f', pitch: 1.08, rate: 0.92, kokoro: 'af_bella' },
     look: {
-      skin: [0.5, 0.36, 0.27],
+      heritage: 'south-asian',
+      // (how they live, as it shows under the eye)
+      concealer: 1,
+      sex: 'f',
+      skin: [0.33, 0.21, 0.135],
       age: 0.2,
       liner: 1.0,
       bloodshot: 0,
@@ -548,7 +581,8 @@ export const CHARACTERS: Character[] = [
       roundness: -0.5,
       hooded: 0,
       shadow: 0.95,
-      shadowColor: [0.07, 0.1, 0.16],
+      // (a wash of peacock blue over the whole lid, up to the crease: it is her trademark)
+      shadowColor: [0.16, 0.42, 0.6],
       lashes: 1.0,
       // (the face is the job: nothing is left to chance)
       lashDensity: 1.35,
@@ -598,6 +632,8 @@ export const CHARACTERS: Character[] = [
     irisSeed: 36.7,
     voice: { gender: 'm', pitch: 0.82, rate: 0.78, kokoro: 'bm_lewis' },
     look: {
+      heritage: 'northern-european',
+      sex: 'm',
       skin: [0.7, 0.52, 0.44],
       age: 0.95,
       liner: 0,
@@ -651,7 +687,9 @@ export const CHARACTERS: Character[] = [
     irisSeed: 12.6,
     voice: { gender: 'f', pitch: 0.94, rate: 1.05, kokoro: 'af_aoede' },
     look: {
-      skin: [0.56, 0.42, 0.31],
+      heritage: 'mediterranean',
+      sex: 'f',
+      skin: [0.5, 0.36, 0.27],
       age: 0.55,
       liner: 0.2,
       bloodshot: 0.35,
@@ -700,7 +738,11 @@ export const CHARACTERS: Character[] = [
     irisSeed: 29.3,
     voice: { gender: 'm', pitch: 1.12, rate: 1.18, kokoro: 'am_liam' },
     look: {
-      skin: [0.66, 0.49, 0.4],
+      heritage: 'east-asian',
+      // (how they live, as it shows under the eye)
+      nights: 0.5,
+      sex: 'm',
+      skin: [0.6, 0.44, 0.32],
       age: 0.05,
       liner: 0.35,
       bloodshot: 0.55,
@@ -756,6 +798,8 @@ export const CHARACTERS: Character[] = [
     irisSeed: 44.4,
     voice: { gender: 'm', pitch: 0.88, rate: 0.92, kokoro: 'bm_daniel' },
     look: {
+      heritage: 'northern-european',
+      sex: 'm',
       skin: [0.7, 0.52, 0.44],
       age: 0.7,
       liner: 0,
@@ -804,6 +848,10 @@ export const CHARACTERS: Character[] = [
     irisSeed: 16.8,
     voice: { gender: 'f', pitch: 1.1, rate: 1.08, kokoro: 'af_nova' },
     look: {
+      heritage: 'northern-european',
+      // (how they live, as it shows under the eye)
+      concealer: 0.6,
+      sex: 'f',
       skin: [0.66, 0.49, 0.4],
       age: 0.25,
       liner: 0.6,
@@ -856,6 +904,8 @@ export const CHARACTERS: Character[] = [
     irisSeed: 38.9,
     voice: { gender: 'm', pitch: 0.84, rate: 0.95, kokoro: 'am_eric' },
     look: {
+      heritage: 'northern-european',
+      sex: 'm',
       skin: [0.62, 0.45, 0.37],
       age: 0.65,
       liner: 0,
@@ -905,7 +955,11 @@ export const CHARACTERS: Character[] = [
     irisSeed: 23.7,
     voice: { gender: 'f', pitch: 0.96, rate: 0.9, kokoro: 'af_jessica' },
     look: {
-      skin: [0.36, 0.24, 0.17],
+      heritage: 'african',
+      // (how they live, as it shows under the eye)
+      nights: 1,
+      sex: 'f',
+      skin: [0.165, 0.097, 0.063],
       age: 0.45,
       liner: 0.1,
       bloodshot: 0.8,

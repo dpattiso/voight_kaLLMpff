@@ -129,6 +129,7 @@ export class SubjectSim {
   private lastStimulus = -Infinity;
   private watcher: WindowWatcher;
   private passing: readonly Passing[] = [];
+  private across: { x: number; y: number } | undefined;
   private breathPhase = 0;
   private lightLevel = 1;
   /** The light as the eye has registered it (a moment behind the light itself), and what it has got used to. */
@@ -247,9 +248,17 @@ export class SubjectSim {
   /**
    * Tell the subject what is going past outside the window, as they see it from
    * where they sit. Now and then one of them takes their eye (WindowWatcher.ts).
+   * across: where their gaze goes to look to the other side of the room from the window, which
+   * they also do now and then, if it is given.
    */
-  see(passing: readonly Passing[]): void {
+  see(passing: readonly Passing[], across?: { x: number; y: number }): void {
     this.passing = passing;
+    this.across = across;
+  }
+
+  /** How many times this subject has looked the other way, across the room. */
+  get looksAcross(): number {
+    return this.watcher.asides;
   }
 
   /** How many times this subject has looked out of the window. */
@@ -362,7 +371,7 @@ export class SubjectSim {
     // Something outside the window may take their eye: but not in the moments after a
     // question, when they are occupied with it, nor while they are flinching from a light.
     const free = this.t - this.lastStimulus > QUESTION_HOLDS && b.wince < 0.2;
-    const looking = this.watcher.step(dt, this.passing, free);
+    const looking = this.watcher.step(dt, this.passing, free, this.across);
     if (looking?.kind === 'turn') this.motion.watch(looking.x, looking.y, looking.hold);
     else if (looking?.kind === 'follow') this.motion.follow(looking.x, looking.y);
 

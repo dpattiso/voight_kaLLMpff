@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { KEY, SLAT_SOLID } from './Room';
 import { loadGraphics, saveGraphics } from './graphics';
-import { WINDOW, WINDOW_SLATS } from './windowPattern';
+import { WALL, WINDOW, WINDOW_SLATS } from './windowPattern';
 
 describe('the window’s hard light', () => {
   const toLight = (swing = 0) => new THREE.Vector3(KEY.across + KEY.swing * swing, KEY.down, -1).normalize();
@@ -133,7 +133,9 @@ describe('surfaces that have been used', () => {
   it('makes the window a made thing: a sill that comes in under the blind, and bars that stand in the light', async () => {
     const { WINDOW_FIT } = await import('./Room');
     // the sill reaches into the room past where the blind hangs
-    expect(-12 + WINDOW_FIT.sill).toBeGreaterThan(WINDOW.z);
+    expect(WALL.at + WINDOW_FIT.sill).toBeGreaterThan(WINDOW.z);
+    // (the opening's depth is the wall's own thickness: one measure, kept in one place)
+    expect(WINDOW_FIT.deep).toBe(WALL.deep);
     // the bars are inside the opening, and thin beside a slat's pitch
     expect(Math.abs(WINDOW_FIT.upright)).toBeLessThan(1);
     expect(Math.abs(WINDOW_FIT.across)).toBeLessThan(1);

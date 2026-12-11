@@ -1,6 +1,9 @@
+import { serialTexture, type SerialMark } from './serial';
 import * as THREE from 'three';
 import { individualLook } from './look';
 import type { LightState } from '../scene/LightRig';
+import { DOOR, PANE_GLOW, SHADE_LETS } from '../scene/Corridor';
+import { WINDOW_CENTRE, inTheEyesPicture, placeInTheEyesPicture, wayInTheEyesPicture } from '../scene/layout';
 import type { Biometrics } from '../sim/SubjectSim';
 import {
   FIBRE_SIZE,
@@ -19,7 +22,7 @@ import {
 } from './eyeBake';
 import { VEIN_SPAN, growVeins } from './eyeVeins';
 import { growIris } from './irisFibres';
-import { IRIS_RADIUS, eyeFragment, eyeFragmentCinematic, eyeVertex } from './eyeShader';
+import { IRIS_RADIUS, WINDOW_SPAN, ownNumbers, eyeFragment, eyeFragmentCinematic, eyeVertex } from './eyeShader';
 import { flareFragment, scopeFragment } from './scopeShader';
 import { between, drawingsFor, moments, travel, type Pose } from './shutter';
 
@@ -71,13 +74,52 @@ const APERTURE = 0.022;
  */
 export const WINDOW_LIGHT = new THREE.Vector3(-0.447, 0.616, 0.648);
 
+export { WINDOW_SPAN };
+
+/**
+ * The way to the middle of the window, in the eye's picture: where its reflection lies in the eye.
+ * The window is well round to the subject's right, so it is mirrored on the nose's side; and the
+ * subject sits lower than the middle of it, with their eye about level with its sill. So the foot
+ * of the reflection is level with the pupil (nine o'clock, if the eye were a clock's face) and the
+ * rest of it stands above that. (Its light comes down from the sky, steeper still.)
+ */
+export const WINDOW_SEEN = (() => {
+  const level = inTheEyesPicture(WINDOW_CENTRE).setY(0).normalize();
+  return level.setY(WINDOW_SPAN).normalize();
+})();
+
+/** How far the iris travels in the eye's picture to look at the middle of the window: the eye makes about half the turn, and the head the rest. */
+const WINDOW_GAZE = 0.69;
+
+/**
+ * Where the subject's gaze goes, in the eye's picture, to look at something seen in the window:
+ * across and up are where it stands in the opening, -1..1 each way, as the room has it. It is
+ * worked out from where that point of the window is mirrored in the eye, so that the pupil turns
+ * toward the thing's own reflection: up and to the nose's side for the middle of the window, and
+ * across the reflection as the thing crosses the glass.
+ */
+export function gazeIntoWindow(across: number, up: number): { x: number; y: number } {
+  const wx = new THREE.Vector3(0, 1, 0).cross(WINDOW_SEEN).normalize();
+  const wy = new THREE.Vector3().crossVectors(WINDOW_SEEN, wx);
+  // (a point of the window is mirrored the other way round: see roomSeenByEye)
+  const to = WINDOW_SEEN.clone()
+    .addScaledVector(wx, -across * WINDOW_SPAN)
+    .addScaledVector(wy, up * WINDOW_SPAN)
+    .normalize();
+  return { x: WINDOW_GAZE * to.x, y: WINDOW_GAZE * to.y };
+}
+
 /**
  * The way to the machine's own lamp, in the eye's picture (as WINDOW_LIGHT): it stands beside
- * the lens, below it and a little to the nose's side: if the eye were a clock's face the lamp
- * would be between six and seven. It is low enough to rake across the face, so that the eye's
- * own roundness throws a shadow up the lid above it.
+ * the lens, below it and to the nose's side: if the eye were a clock's face the lamp would be
+ * between seven and eight. And it stands very low: its light only rakes across the eye, six
+ * degrees off its face. That is what shows an iris best. Nothing of it falls flat on the iris:
+ * it goes in through the near flank of the cornea and is thrown across on to the far side, which
+ * glows from within, while the near side lies in the shade of the eye's own rim; and every
+ * strand and hollow on the way is picked out by a light going across it. (Found by trying it:
+ * the lamp can be moved about in the debug panel.)
  */
-export const MACHINE_LAMP = new THREE.Vector3(-0.31, -0.95, 0.42).normalize();
+export const MACHINE_LAMP = new THREE.Vector3(-0.68, -0.72, 0.1).normalize();
 
 /**
  * How much the scope takes in at its widest (zoom 1): at most this much up and down (half the
@@ -171,6 +213,24 @@ export const IRIS_PRESETS: Record<string, IrisPreset> = {
 };
 
 /** What distinguishes one subject's eye area from another's. */
+/** The families of eye the cast is drawn from: see look.ts for what each tends to. */
+export type Heritage =
+  | 'northern-european'
+  | 'mediterranean'
+  | 'middle-eastern'
+  | 'south-asian'
+  | 'east-asian'
+  | 'southeast-asian'
+  | 'african'
+  | 'latin-american';
+
+/**
+ * The kinds of eye a face chart tells apart. Every family has all of them, in its own proportions
+ * (look.ts): which one a subject has is drawn from their family by their own number, unless their
+ * file says.
+ */
+export type EyeType = 'almond' | 'round' | 'upturned' | 'downturned' | 'hooded' | 'monolid' | 'deep-set' | 'prominent';
+
 export interface EyeLook {
   /** Skin colour, linear RGB. */
   skin: [number, number, number];
@@ -200,6 +260,44 @@ export interface EyeLook {
    * them further in whatever this says. Left out, the eye is ordinary.
    */
   veinReach?: number;
+  /**
+   * Where the subject's people come from, as far as it shows in the cut of an eye. A file gives this
+   * and no more; the cut itself (below) is settled from it and from the subject's own number, since
+   * no family's eyes are all alike. Left out, the eye is cut as the files' own figures say and no more.
+   */
+  heritage?: Heritage;
+  /** The subject's sex, as far as it bears on the measurements of an eye (look.ts). */
+  sex?: 'f' | 'm';
+  /**
+   * How long the eye is from corner to corner, beside its iris: 1 is two and a half irises. Settled
+   * from the measurements of the subject's family, sex and age unless the file says.
+   */
+  eyeLength?: number;
+  /** How large the pupil is beside a twenty-year-old's in the same light: it shrinks with age. */
+  pupilScale?: number;
+  /**
+   * How much of their life the subject spends awake at night, or short of sleep: 0 none .. 1 they work nights.
+   * And how much they paint over what that leaves: 0 none .. 1 a model's make-up. A file gives these; what they
+   * come to under the eye (below) is settled from them and from the subject's age.
+   */
+  nights?: number;
+  concealer?: number;
+  /** 0 none .. 1 heavy dark circles under the eye: blue, purple and smoky brown, in patches. */
+  circles?: number;
+  /** 0 none .. 1 a full bag under the eye: a pouch with a fold at its foot. */
+  bags?: number;
+  /** 0 none .. 1 deep creases under the eye: lines cut in the skin, following the lid round. */
+  creases?: number;
+  /** The kind of eye it is. It moves the file's own figures for tilt, openness, roundness and hooding, and sets the cut below. */
+  type?: EyeType;
+  /** 0 none .. 1: a fold of skin from the upper lid comes down over the inner corner and hides its flesh. */
+  fold?: number;
+  /** How plain the crease above the upper lid is: 0 a single lid with no crease .. 1 a clear one. */
+  crease?: number;
+  /** How high that crease stands above the lashes: about 0.55 (low, close to them) to 1.45 (high, a deep-set eye). 1 is ordinary. */
+  creaseHeight?: number;
+  /** How deep the lower lid's curve is: about 0.7 (nearly straight, riding up over the foot of the iris) to 1.8 (hanging clear of it, with white showing underneath). 1 is ordinary: it touches the iris. */
+  lowerCurve?: number;
   // What follows is left out of most files and settled from the subject's own
   // number instead (see look.ts): a file gives one only where it matters to
   // who the subject is.
@@ -257,6 +355,9 @@ function clearSky(): THREE.DataTexture {
 }
 
 /** Renders the procedural eye into a texture that the CRT screen samples. */
+/** How long the lids take to come after the eye when it looks up or down, in seconds. */
+export const LIDS_FOLLOW = 0.16;
+
 export class EyeRenderer {
   readonly target: THREE.WebGLRenderTarget;
   /** Shared by both versions of the eye, so switching between them carries everything over. */
@@ -431,9 +532,13 @@ export class EyeRenderer {
       uPupil: { value: 0.38 },
       uBlink: { value: 0 },
       uSeed: { value: 1.0 },
+      uOwn: { value: new THREE.Vector4().fromArray(ownNumbers(1).own) },
+      uLoose: { value: ownNumbers(1).loose },
+      uStray: { value: ownNumbers(1).stray.map((strand) => new THREE.Vector3().fromArray(strand)) },
       uBlush: { value: 0.2 },
       uPx: { value: 2 / (height * IRIS_RADIUS) },
       uGaze: { value: new THREE.Vector2() },
+      uLidFollow: { value: 0 },
       uHead: { value: new THREE.Vector2() },
       uHeadScale: { value: 1 },
       uHeadRoll: { value: 0 },
@@ -442,6 +547,7 @@ export class EyeRenderer {
       uColOuter: { value: new THREE.Vector3() },
       uColRim: { value: new THREE.Vector3() },
       uKeyDir: { value: WINDOW_LIGHT.clone() },
+      uWindowDir: { value: WINDOW_SEEN.clone() },
       uKeyCol: { value: new THREE.Vector3(1.3, 1.22, 1.1) },
       uSweepDir: { value: new THREE.Vector3(0.6, 0.3, 0.74) },
       uSweepCol: { value: new THREE.Vector3() },
@@ -458,6 +564,8 @@ export class EyeRenderer {
       uLashCol: { value: new THREE.Vector3(0.04, 0.026, 0.018) },
       uLashForm: { value: new THREE.Vector3(1, 1, 1) },
       uFlesh: { value: new THREE.Vector3(1, 0.45, 1) },
+      tSerial: { value: null as THREE.Texture | null },
+      uSerial: { value: new THREE.Vector3(0, 0, 0) },
       uSkinForm: { value: new THREE.Vector4(1, 1, 0.1, 0.05) },
       uWhite: { value: new THREE.Vector3(1, 1, 1) },
       uMascara: { value: new THREE.Vector3(0.008, 0.006, 0.006) },
@@ -466,6 +574,30 @@ export class EyeRenderer {
       uSmokeRise: { value: 1 },
       uTilt: { value: 0.04 },
       uOpen: { value: 1 },
+      uLidCut: { value: new THREE.Vector4(0, 1, 1, 1) },
+      // the door behind the examiner's left shoulder, where the eye has it (see the shader, and Corridor.ts)
+      uDoorAt: {
+        value: placeInTheEyesPicture(
+          new THREE.Vector3(DOOR.x, (DOOR.bottom + DOOR.top) / 2, (DOOR.near + DOOR.far) / 2),
+        ),
+      },
+      uDoorAcross: { value: wayInTheEyesPicture(new THREE.Vector3(0, 0, 1)) },
+      uDoorUp: { value: wayInTheEyesPicture(new THREE.Vector3(0, 1, 0)) },
+      uDoorPane: {
+        value: new THREE.Vector4(
+          (DOOR.far - DOOR.near) / 2,
+          (DOOR.top - DOOR.bottom) / 2,
+          (DOOR.bottom + DOOR.top) / 2,
+          DOOR.floor,
+        ),
+      },
+      uDoorShade: { value: new THREE.Vector2(DOOR.hem, SHADE_LETS) },
+      // (as much brighter in the eye than in the room's own picture of itself as the window is: 34 to 13)
+      uDoorGlow: { value: new THREE.Vector3(...PANE_GLOW).multiplyScalar(34 / 13) },
+      uPassing: { value: [new THREE.Vector4(), new THREE.Vector4()] },
+      uBuilds: { value: [new THREE.Vector2(1, 0), new THREE.Vector2(1, 0)] },
+      uEyeLong: { value: 1 },
+      uUnder: { value: new THREE.Vector3(0, 0, 0) },
       uRound: { value: 0 },
       uHood: { value: 0.2 },
       uShadow: { value: 0 },
@@ -535,8 +667,14 @@ export class EyeRenderer {
   update(frame: EyeFrame): void {
     const u = this.uniforms;
     const { bio, lights, smoke } = frame;
+    // The lids go up and down with the eye, but not as fast: the eye is where it is going in a
+    // fortieth of a second, and lids that went with it jumped with every glance, so that the whole
+    // opening was seen to twitch. They come after it over a sixth of a second or so.
+    const since = Math.min(Math.max(frame.time - (u.uTime.value as number), 0), 0.25);
+    u.uLidFollow.value += (bio.gazeY - (u.uLidFollow.value as number)) * (1 - Math.exp(-since / LIDS_FOLLOW));
     u.uTime.value = frame.time;
-    u.uPupil.value = bio.pupil;
+    // (drawn as large as it is at this subject's age: the instruments read the response, which is the sim's own)
+    u.uPupil.value = bio.pupil * this.pupilScale;
     u.uBlink.value = bio.blink;
     u.uBlush.value = bio.blush;
     (u.uGaze.value as THREE.Vector2).set(bio.gazeX, bio.gazeY);
@@ -575,6 +713,10 @@ export class EyeRenderer {
   /** The pattern of this particular eye: fibres, flecks, veins. */
   setSeed(seed: number): void {
     this.uniforms.uSeed.value = seed;
+    const { own, loose, stray } = ownNumbers(seed);
+    (this.uniforms.uOwn.value as THREE.Vector4).fromArray(own);
+    this.uniforms.uLoose.value = loose;
+    (this.uniforms.uStray.value as THREE.Vector3[]).forEach((strand, i) => strand.fromArray(stray[i]));
     this.stale.classic = this.stale.cinematic = this.stale.sclera = true;
   }
 
@@ -668,6 +810,28 @@ export class EyeRenderer {
   }
 
   /** seed: the subject's own number, from which everything their file leaves unsaid is settled. */
+  /** Give this eye a maker's serial number to carry (serial.ts), or none. show: paint where it is in bright pink, for finding it when building. */
+  setSerial(mark: SerialMark | undefined, show = false): void {
+    const u = this.uniforms;
+    (u.tSerial.value as THREE.Texture | null)?.dispose();
+    u.tSerial.value = mark ? serialTexture(mark.text) : null;
+    (u.uSerial.value as THREE.Vector3).set(mark ? (mark.where === 'iris' ? 1 : 2) : 0, mark?.at ?? 0, show ? 1 : 0);
+  }
+
+  /** Who is passing the door just now, and how each is built, for its reflection in the eye: see Corridor.inThePane. */
+  setPassing(passing: ReadonlyArray<readonly number[]>): void {
+    const held = this.uniforms.uPassing.value as THREE.Vector4[];
+    const builds = this.uniforms.uBuilds.value as THREE.Vector2[];
+    held.forEach((who, i) => {
+      const [x = 0, top = 0, stride = 0, going = 0, stout = 1, coat = 0] = passing[i] ?? [];
+      who.set(x, top, stride, going);
+      builds[i].set(stout, coat);
+    });
+  }
+
+  /** How large this subject's pupil is drawn beside the sim's figure: see EyeLook.pupilScale. */
+  private pupilScale = 1;
+
   setLook(given: EyeLook, seed = 0): void {
     const look = individualLook(given, seed);
     const u = this.uniforms;
@@ -679,6 +843,10 @@ export class EyeRenderer {
     u.uOpen.value = look.openness;
     u.uRound.value = look.roundness;
     u.uHood.value = look.hooded;
+    (u.uLidCut.value as THREE.Vector4).set(look.fold, look.crease, look.creaseHeight, look.lowerCurve);
+    u.uEyeLong.value = look.eyeLength;
+    (u.uUnder.value as THREE.Vector3).set(look.circles, look.bags, look.creases);
+    this.pupilScale = look.pupilScale;
     u.uShadow.value = look.shadow;
     (u.uShadowCol.value as THREE.Vector3).fromArray(look.shadowColor);
     u.uLash.value = look.lashes;
@@ -845,10 +1013,12 @@ export class EyeRenderer {
   }
 
   /** Draw the eye straight to the canvas, bypassing the scene. For inspecting the shader. */
-  renderToScreen(renderer: THREE.WebGLRenderer): void {
+  renderToScreen(renderer: THREE.WebGLRenderer, takesIn = 1, at?: { x: number; y: number }): void {
     this.bake(renderer);
     const size = renderer.getDrawingBufferSize(new THREE.Vector2());
-    this.aim(size.x, size.y, 0, 0, 1);
+    // (takesIn: more than 1 stands back, to show the whole eye from corner to corner)
+    // (at: where to look, for a close look at one part of it)
+    this.aim(size.x, size.y, at?.x ?? (takesIn > 1 ? 0.16 : 0), at?.y ?? 0, takesIn);
     renderer.setRenderTarget(null);
     renderer.render(this.scene, this.camera);
   }

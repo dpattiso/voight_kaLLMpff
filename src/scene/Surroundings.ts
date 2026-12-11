@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { DOOR, PANE_GLOW, SHADE_LETS } from './Corridor';
 import { KEY } from './Room';
 import { SLAT_SOLID, WINDOW, WINDOW_SLATS } from './windowPattern';
 
@@ -83,6 +84,22 @@ export function makeSurroundings(renderer: THREE.WebGLRenderer): THREE.Texture {
   sheet(90, 60, glowing(0.008, 0.012, 0.014), 0, 16, 5, 0, Math.PI / 2);
   // the wall behind the examiner: all there is for a face turned to the lens to mirror
   sheet(90, 50, glowing(0.2, 0.235, 0.25), 0, 8, 24, Math.PI);
+  // The door, in the side wall behind the examiner's left shoulder: its pane, glowing dully through the
+  // shade drawn down over it, and the bright strip of bare glass under the shade's hem. (Nobody passing:
+  // this picture of the room is made once. The subject's eye, which can see the door, mirrors it as it is.)
+  const along = (DOOR.near + DOOR.far) / 2,
+    tall = DOOR.top - DOOR.bottom;
+  const dull = PANE_GLOW.map((v) => v * SHADE_LETS) as [number, number, number];
+  sheet(DOOR.far - DOOR.near, tall, glowing(...dull), DOOR.x + 0.1, (DOOR.bottom + DOOR.top) / 2, along, Math.PI / 2);
+  sheet(
+    DOOR.far - DOOR.near,
+    tall * DOOR.hem,
+    glowing(...PANE_GLOW),
+    DOOR.x + 0.15,
+    DOOR.bottom + (tall * DOOR.hem) / 2,
+    along,
+    Math.PI / 2,
+  );
   // the table, and the window's light where it lies on it and bounces
   sheet(90, 60, glowing(0.022, 0.014, 0.01), 0, 0.06, 5, 0, -Math.PI / 2);
   const reach = 0 - WINDOW.z + 3;

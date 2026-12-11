@@ -27,6 +27,8 @@ export interface HudActions {
   setTubeStyle(style: TubeStyle): void;
   setGraphics(level: Graphics): void;
   setView(view: View): void;
+  /** Take the whole screen, or give it back. */
+  toggleFullscreen(): void;
   /** Run the last response back in the scope, slowly (or stop doing so). */
   /** A user gesture happened: audio may now be started. */
   activateAudio(): void;
@@ -115,7 +117,8 @@ export class Hud {
     'select',
     {
       ariaLabel: 'View',
-      title: 'Room: the whole machine. Monitor (F3): its screen, close up. Scope (F2): the eye itself; scroll to zoom.',
+      title:
+        'Room (1): the whole machine. Monitor (2): its screen, close up. Scope (3): the eye itself. Scroll to zoom, and on through to the next view; drag to move about.',
     },
     el('option', { value: 'room' }, 'View: room'),
     el('option', { value: 'monitor' }, 'View: monitor'),
@@ -151,6 +154,18 @@ export class Hud {
     el('option', { value: 'crt' }, 'Screens: CRT'),
     el('option', { value: 'sharp' }, 'Screens: sharp'),
   );
+  private readonly fullscreenButton = el(
+    'button',
+    { type: 'button', title: 'Fill the whole screen (F)' },
+    'Full screen',
+  );
+  /** The game's settings, kept out of the way until asked for. */
+  private readonly options = el('div', { id: 'options', hidden: true });
+  private readonly optionsButton = el(
+    'button',
+    { type: 'button', title: 'Voice, sound, picture, view and the rest' },
+    'Options',
+  );
   // What the examiner has pinned from the subject's answers, to put back to them later.
   private readonly notesBox = el('div', { id: 'notes', hidden: true });
   private notes: string[] = [];
@@ -183,15 +198,32 @@ export class Hud {
       this.blurb,
       el('div', { className: 'label' }, 'Verdict'),
       el('div', { className: 'row verdicts' }, this.humanButton, this.replicantButton),
-      el('div', { className: 'row spaced' }, this.count, manual),
+      el('div', { className: 'row spaced' }, this.count, el('span', { className: 'row' }, this.optionsButton, manual)),
       el('div', { className: 'row spaced' }, this.composure),
       el('div', { className: 'row spaced' }, this.careerLine, this.nextButton),
-      el('div', { className: 'row spaced' }, this.voiceSelect, this.soundSelect),
-      el('div', { className: 'row spaced' }, this.eyeSelect, this.viewSelect),
-      el('div', { className: 'row spaced' }, this.musicSelect, this.tubeSelect),
-      el('div', { className: 'row spaced' }, this.graphicsSelect),
+      this.options,
       el('div', { className: 'row spaced' }, this.voiceStatus),
     );
+    this.options.append(
+      el('div', { className: 'row spaced' }, this.viewSelect, this.fullscreenButton),
+      el('div', { className: 'row spaced' }, this.voiceSelect, this.soundSelect),
+      el('div', { className: 'row spaced' }, this.musicSelect, this.eyeSelect),
+      el('div', { className: 'row spaced' }, this.graphicsSelect, this.tubeSelect),
+      el('div', { className: 'count keys' }, '1 room · 2 monitor · 3 scope · scroll to zoom through · F full screen'),
+    );
+    this.optionsButton.setAttribute('aria-expanded', 'false');
+    this.optionsButton.addEventListener('click', () => {
+      this.options.hidden = !this.options.hidden;
+      this.optionsButton.classList.toggle('on', !this.options.hidden);
+      this.optionsButton.setAttribute('aria-expanded', String(!this.options.hidden));
+      this.optionsButton.blur(); // so the keys go back to the game
+      this.actions.layoutChanged();
+    });
+    this.fullscreenButton.hidden = !document.documentElement.requestFullscreen;
+    this.fullscreenButton.addEventListener('click', () => {
+      this.actions.toggleFullscreen();
+      this.fullscreenButton.blur();
+    });
     const cards = this.panel('cards', 'Questions', undefined, this.cards);
     this.eyeSelect.addEventListener('change', () => this.actions.setEyeQuality(this.eyeSelect.value as EyeQuality));
     this.graphicsSelect.addEventListener('change', () => {
@@ -497,6 +529,12 @@ export class Hud {
 
   setEye(quality: EyeQuality): void {
     this.eyeSelect.value = quality;
+  }
+
+  /** Whether the game has the whole screen. */
+  setFullscreen(on: boolean): void {
+    this.fullscreenButton.textContent = on ? 'Leave full screen' : 'Full screen';
+    this.fullscreenButton.classList.toggle('on', on);
   }
 
   setView(view: View): void {

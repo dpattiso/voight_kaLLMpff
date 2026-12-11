@@ -82,6 +82,21 @@ export function inTheEyesPicture(point: THREE.Vector3, into = new THREE.Vector3(
   return into.set(-into.x, into.y, into.z).normalize();
 }
 
+/**
+ * A point of the room, and a direction in it, in the axes of the eye's picture (x to the picture's right,
+ * which is the subject's left; y up; z out toward the lens), measured from the eye and not made to unit
+ * length: for placing in the eye's reflections something that has a place and a size in the room.
+ */
+export function placeInTheEyesPicture(point: THREE.Vector3, into = new THREE.Vector3()): THREE.Vector3 {
+  fromTheSeat(point, into);
+  return into.set(-into.x, into.y, into.z);
+}
+export function wayInTheEyesPicture(way: THREE.Vector3, into = new THREE.Vector3()): THREE.Vector3 {
+  ahead.copy(LENS).sub(SUBJECT).setY(0).normalize();
+  right.crossVectors(ahead, UP);
+  return into.set(-way.dot(right), way.y, way.dot(ahead));
+}
+
 /** How far round to their right, and how far up, the subject must look to see it: both in radians. */
 export function bearingFromTheSeat(point: THREE.Vector3): { round: number; up: number } {
   const p = fromTheSeat(point, to);
@@ -105,6 +120,16 @@ export function gazeToward(point: THREE.Vector3): { x: number; y: number } {
   const turn = THREE.MathUtils.clamp(round * EYES_SHARE, -EYES_LIMIT, EYES_LIMIT);
   const lift = THREE.MathUtils.clamp(up * EYES_SHARE, -EYES_LIMIT, EYES_LIMIT);
   return { x: -IRIS_TRAVEL * Math.sin(turn), y: IRIS_TRAVEL * Math.sin(lift) };
+}
+
+/**
+ * Where the subject's gaze goes to look the other way from the window: as far round to their
+ * other hand as the window is to this one, near enough, and lower, at the table and the
+ * examiner's side of it and not at the wall. Nothing flies past there. They look all the same.
+ */
+export function gazeAcross(): { x: number; y: number } {
+  const window = gazeToward(WINDOW_CENTRE);
+  return { x: -0.85 * window.x, y: window.y - 0.1 };
 }
 
 /**

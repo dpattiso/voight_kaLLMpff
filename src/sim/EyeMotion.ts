@@ -88,6 +88,10 @@ interface Saccade {
  * each time. A wide spread in that threshold gives a person's uneven rhythm;
  * a narrow one gives the even tick of something imitating a blink.
  */
+/** The most of its travel the lid is shown to cover in one frame, coming down and going up. */
+const LID_DOWN = 0.62;
+const LID_UP = 0.4;
+
 export class EyeMotion {
   readonly pose: EyePose = { gazeX: 0, gazeY: 0, headX: 0, headY: 0, headScale: 1, headRoll: 0, blink: 0 };
   autoBlink = true;
@@ -121,6 +125,9 @@ export class EyeMotion {
   private nextMicro = 0.5;
   // blink
   private blinkT = -1;
+  /** The lid as it is shown: see update. And how far down it has been without having been shown there yet. */
+  private lidShown = 0;
+  private lidOwed = 0;
   private blinkDepth = 1;
   private blinkClose = 0.08;
   private blinkHold = 0.03;
@@ -226,11 +233,28 @@ export class EyeMotion {
   update(dt: number, p: EyeMotionParams, breath: number): void {
     // fixed small steps keep the springs stable and the motion identical at any frame rate
     let remaining = Math.min(dt, 0.25);
+    let shut = 0;
     while (remaining > 1e-6) {
       const h = Math.min(remaining, 1 / 120);
       this.step(h, p, breath);
       remaining -= h;
+      shut = Math.max(shut, this.pose.blink);
     }
+    // A blink is over in a fifth of a second, and a game drawn slowly (30 frames a second, when the
+    // machine is running hot) saw the lid shut within a single frame, or never saw it shut at all:
+    // the eye's outline jumped, and it read as a spasm and not as a blink. So what is shown of the
+    // lid is held to what a frame can carry: it comes down over two frames at least, it is always
+    // seen as far down as it went, and it goes back up over three. At 60 frames a second a blink
+    // moves less than this in a frame anyway, and nothing is changed.
+    this.lidOwed = Math.max(this.lidOwed, shut);
+    if (this.lidShown < this.lidOwed) {
+      this.lidShown = Math.min(this.lidOwed, this.lidShown + LID_DOWN);
+      if (this.lidShown >= this.lidOwed) this.lidOwed = 0;
+    } else {
+      this.lidOwed = 0;
+      this.lidShown = Math.max(this.pose.blink, this.lidShown - LID_UP);
+    }
+    this.pose.blink = this.lidShown;
   }
 
   private step(dt: number, p: EyeMotionParams, breath: number): void {

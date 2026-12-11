@@ -1,6 +1,14 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { WINDOW_LIGHT, scopeFraming, scopeWide, SCOPE_STOPS, SCOPE_WIDE } from '../eye/EyeRenderer';
+import {
+  WINDOW_LIGHT,
+  WINDOW_SEEN,
+  WINDOW_SPAN,
+  scopeFraming,
+  scopeWide,
+  SCOPE_STOPS,
+  SCOPE_WIDE,
+} from '../eye/EyeRenderer';
 import { seededRng } from '../sim/rng';
 import { Traffic } from './Traffic';
 import {
@@ -12,11 +20,11 @@ import {
   WINDOW_CENTRE,
   bearingFromTheSeat,
   fromTheSeat,
+  gazeAcross,
   gazeToward,
   inTheEyesPicture,
-  throughTheWindow,
 } from './layout';
-import { WINDOW } from './windowPattern';
+import { WALL, WINDOW } from './windowPattern';
 
 const degrees = (radians: number) => (radians * 180) / Math.PI;
 
@@ -56,6 +64,16 @@ describe('the room as it is set out', () => {
     expect(light).toBeLessThan(right);
   });
 
+  it("mirrors the window in the eye on the nose's side, with its foot level with the pupil", () => {
+    // (it was once mirrored where its light comes from, which is the sky: up at eleven o'clock, as if the subject sat on the floor;
+    // and then with its middle level with the pupil, as if their eye were half way up the window)
+    const foot = Math.atan2(WINDOW_SEEN.y, Math.hypot(WINDOW_SEEN.x, WINDOW_SEEN.z)) - Math.atan(WINDOW_SPAN);
+    expect(Math.abs(foot)).toBeLessThan(0.01);
+    expect(WINDOW_SEEN.x).toBeLessThan(-0.4);
+    expect(WINDOW_SEEN.z).toBeGreaterThan(0.4);
+    expect(WINDOW_LIGHT.y).toBeGreaterThan(WINDOW_SEEN.y);
+  });
+
   it('turns the eye toward the nose, and not out of its socket, to look out of the window', () => {
     const gaze = gazeToward(WINDOW_CENTRE);
     expect(gaze.x).toBeLessThan(-0.3);
@@ -65,6 +83,18 @@ describe('the room as it is set out', () => {
     expect(lens.x).toBeCloseTo(0, 6);
     // higher things are looked up at
     expect(gazeToward(new THREE.Vector3(WINDOW.x, WINDOW.y + 8, WINDOW.z - 10)).y).toBeGreaterThan(gaze.y + 0.05);
+  });
+
+  it('has somewhere for the subject to look the other way: across the room, and lower', () => {
+    const window = gazeToward(WINDOW_CENTRE),
+      across = gazeAcross();
+    // the other side, and about as far round
+    expect(Math.sign(across.x)).toBe(-Math.sign(window.x));
+    expect(Math.abs(across.x)).toBeGreaterThan(0.25);
+    expect(Math.abs(across.x)).toBeLessThanOrEqual(Math.abs(window.x));
+    // down at the table, not level with the window
+    expect(across.y).toBeLessThan(window.y - 0.04);
+    expect(across.y).toBeGreaterThan(-0.2);
   });
 
   it('seats the subject at the end of the table, beside the examiner and out of their view', () => {
@@ -96,10 +126,10 @@ describe('the room as it is set out', () => {
         const sights = traffic.sightsFrom(EXAMINER).filter((s) => s.kind !== 'car');
         if (sights.length) seen += 1 / 20;
         for (const s of sights) {
-          // what the list says of where it is agrees with the room
-          const where = throughTheWindow(EXAMINER, s.at);
-          expect(s.u).toBeCloseTo(where.u, 6);
-          expect(Math.abs(s.u)).toBeLessThan(1.85); // (some of it is in the glass, if not yet the middle of it)
+          // what the list says of where to look agrees with the room: measured at the wall, whose opening it is seen through
+          const k = (EXAMINER.z - WALL.at) / (EXAMINER.z - s.at.z);
+          expect(s.u).toBeCloseTo((EXAMINER.x + (s.at.x - EXAMINER.x) * k - WINDOW.x) / WINDOW.half, 6);
+          expect(Math.abs(s.u)).toBeLessThanOrEqual(1); // (what is looked at is the part in the window, never a part behind the wall)
           most = Math.max(most, 1 - Math.abs(s.u));
           // and to look at it the eye turns toward the nose
           expect(gazeToward(s.at).x).toBeLessThan(-0.2);

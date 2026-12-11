@@ -706,6 +706,31 @@ export class Machine {
     for (const m of this.crts) m.uniforms.uPhosphor.value = style === 'crt' ? 1 : 0;
   }
 
+  /**
+   * The knobs on the set: how the main screen's picture is turned up or down, and coloured. (For the debug
+   * panel: a look is found by trying.) all: the two small screens as well.
+   */
+  setScreenLook(
+    look: { brightness: number; contrast: number; colour: number; black: number; cast: [number, number, number] },
+    all = false,
+  ): void {
+    this.crts.forEach((m, i) => {
+      const own = all || i === 0;
+      (m.uniforms.uSet.value as THREE.Vector4).set(
+        own ? look.brightness : 1,
+        own ? look.contrast : 1,
+        own ? look.colour : 1,
+        own ? look.black : 0,
+      );
+      (m.uniforms.uCast.value as THREE.Vector3).fromArray(own ? look.cast : [1, 1, 1]);
+    });
+  }
+
+  /** The main screen's tube, for the debug panel to turn its other knobs (scan lines, noise, and so on). */
+  get eyeScreen(): THREE.ShaderMaterial {
+    return this.crts[0];
+  }
+
   /** The eye feed is a camera: its exposure lags changes in light, and its focus hunts. */
   setEyeCamera(gain: number, softness: number): void {
     const u = this.crts[0].uniforms;

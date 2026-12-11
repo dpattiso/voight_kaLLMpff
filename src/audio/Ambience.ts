@@ -1,5 +1,5 @@
 import type { Biometrics } from '../sim/SubjectSim';
-import { ADVERTS, type Muffle } from './adverts';
+import { ADVERTS, BLIMP, BLIMP_LEVEL, blimpWait, nextBlimpAdvert, type Muffle } from './adverts';
 
 const STORAGE_KEY = 'vk-sound';
 
@@ -28,18 +28,54 @@ export function advertTimes(
  * files to ship: rain on the window, room tone, the machine's hum, the bellows
  * breathing with the subject, a soft pulse, and cues for questions and verdicts.
  */
+/**
+ * The rain, as it is heard: a light shower. wash: the level of the steady sound of it falling outside
+ * (next to nothing: at any level that could be noticed it is only hiss). The rest is single drops:
+ * how many a second on the whole, how many of those fall on the sill and not the glass, and how
+ * loud a drop of each kind is at its loudest.
+ */
+export const RAIN = { wash: 0.003, aSecond: 11, onSill: 0.13, glass: 0.03, sill: 0.022 };
+
+/**
+ * The hum of the main screen's tube: how loud it is at its loudest (which is not loud), and how fast it
+ * falls away as the examiner draws back from the glass. It falls away very fast: at nine tenths of
+ * the way in it is a third of what it is right up against the glass, at three quarters a tenth, and
+ * at half way in it is not there to be heard.
+ */
+export const TUBE_HUM = { loudest: 0.02, falls: 10 };
+export function tubeHum(near: number): number {
+  const n = Math.min(1, Math.max(0, near));
+  return n <= 0 ? 0 : TUBE_HUM.loudest * Math.exp(-TUBE_HUM.falls * (1 - n));
+}
+
+/** How loud the corridor is in the room at its loudest: behind a shut door, it is never loud. */
+export const CORRIDOR_LEVEL = 0.11;
+/** What a door lets through, in hertz: the thump of a footstep and little of its scuff; the hum of a voice and none of its consonants. */
+export const FOOTSTEP_THROUGH_DOOR = 420;
+export const VOICE_THROUGH_DOOR = 560;
+
 export class Ambience {
   enabled: boolean;
   private ctx: AudioContext | undefined;
   private master: GainNode | undefined;
   private bellows: GainNode | undefined;
+  private tube: GainNode | undefined;
   private lastBreath = 0;
   private lastHeartPhase = 0;
   /** Seconds until the machine next makes a noise of its own. */
   private nextWhirr = 4 + 6 * Math.random();
+  private nextDrop = 0.5;
   /** What the advertising barge announces, one recording for each advert on its screen. Empty until loaded. */
   private adverts: AudioBuffer[] = [];
   private advertsAsked = false;
+  /** What the blimp announces, somewhere out over the city. Empty until loaded. */
+  private blimpAdverts: AudioBuffer[] = [];
+  private blimpAsked = false;
+  /** Seconds until the blimp is next heard (the first time soon, so that it is heard at all in a short sitting). */
+  private nextBlimp = 25 + 30 * Math.random();
+  private lastBlimp = -1;
+  /** Until when (on the sound's own clock) the barge is going by, with its own announcer. */
+  private bargeUntil = 0;
 
   constructor() {
     const saved = (() => {
@@ -114,24 +150,20 @@ export class Ambience {
       return g;
     };
 
-    // rain: hiss through the glass, swelling slowly
-    // kept low and with the top rolled off: bright noise at any real level reads as tape hiss, not rain
-    const rainGain = gain(0.011);
+    // Rain: a light shower, and heard as one. Under it all there is the faintest wash of it falling
+    // outside, far too quiet to be taken for the hiss of a tape; what is heard is the drops, one at a
+    // time, on the glass and on the sill (update lets them fall: see drop).
+    const rainGain = gain(RAIN.wash);
     this.noise(4, false)
-      .connect(filter('highpass', 700))
-      .connect(filter('lowpass', 2800))
+      .connect(filter('highpass', 500))
+      .connect(filter('lowpass', 1900))
       .connect(rainGain)
       .connect(master);
     const swell = ctx.createOscillator();
     swell.frequency.value = 0.07;
-    const swellDepth = gain(0.004);
+    const swellDepth = gain(RAIN.wash * 0.35);
     swell.connect(swellDepth).connect(rainGain.gain);
     swell.start();
-    // heavier drops on the sill
-    this.noise(3, false)
-      .connect(filter('bandpass', 320, 0.9))
-      .connect(gain(0.014))
-      .connect(master);
 
     // room tone: the building, the traffic far below
     this.noise(6, true).connect(filter('lowpass', 160)).connect(gain(0.5)).connect(master);
@@ -148,6 +180,31 @@ export class Ambience {
       osc.connect(gain(level)).connect(master);
       osc.start();
     }
+
+    // The main screen's tube, which sings to anybody who puts their head right up to it: the whine of
+    // its line scan, up at the top of hearing; the buzz of its coils under that; and the hiss of the
+    // charge on its face. Silent from where the examiner sits: see setTubeNear.
+    const tube = (this.tube = gain(0));
+    tube.connect(master);
+    const whine = ctx.createOscillator();
+    whine.type = 'sine';
+    whine.frequency.value = 15625;
+    whine.connect(gain(0.5)).connect(tube);
+    whine.start();
+    const coils = ctx.createOscillator();
+    coils.type = 'sawtooth';
+    coils.frequency.value = 100;
+    coils
+      .connect(filter('bandpass', 2300, 1.6))
+      .connect(gain(0.55))
+      .connect(tube);
+    coils.start();
+    const low = ctx.createOscillator();
+    low.type = 'sine';
+    low.frequency.value = 50;
+    low.connect(gain(0.6)).connect(tube);
+    low.start();
+    this.noise(2, false).connect(filter('highpass', 6500)).connect(gain(0.16)).connect(tube);
 
     // bellows: air moving, driven by the subject's breathing in update()
     this.bellows = gain(0);
@@ -171,6 +228,175 @@ export class Ambience {
     osc.connect(g).connect(this.master);
     osc.start(t);
     osc.stop(t + duration + 0.05);
+  }
+
+  /**
+   * How near the examiner's head is to the main screen: 0 where they sit, or anywhere but at the screen
+   * .. 1 as close in as it goes. The tube's hum is heard only at the last: see tubeHum.
+   */
+  setTubeNear(near: number): void {
+    if (!this.ctx || !this.tube) return;
+    this.tube.gain.setTargetAtTime(this.enabled ? tubeHum(near) : 0, this.ctx.currentTime, 0.12);
+  }
+
+  /** A short length of hiss, made once: the stuff a footstep's scuff is cut from, and a raindrop's tick. */
+  private scuffStuff: AudioBuffer | undefined;
+  private hiss(): AudioBuffer {
+    const ctx = this.ctx!;
+    if (!this.scuffStuff) {
+      this.scuffStuff = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 0.25), ctx.sampleRate);
+      const data = this.scuffStuff.getChannelData(0);
+      for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+    }
+    return this.scuffStuff;
+  }
+
+  /**
+   * One raindrop. On the glass it is a tick: a few thousandths of a second of nothing much, each
+   * at its own pitch, no two alike. On the sill, where the water gathers and falls in bigger
+   * drops, it is a plink with a note to it. The window is ahead and to the right.
+   */
+  private drop(onSill: boolean): void {
+    if (!this.ctx || !this.master || !this.enabled) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime + 0.02 * Math.random();
+    const side = ctx.createStereoPanner();
+    side.pan.value = 0.25 + 0.45 * Math.random();
+    const level = ctx.createGain();
+    side.connect(level).connect(this.master);
+    if (onSill) {
+      const loud = RAIN.sill * (0.4 + 0.6 * Math.random());
+      const note = ctx.createOscillator();
+      note.type = 'sine';
+      const pitch = 520 + 900 * Math.random();
+      note.frequency.setValueAtTime(pitch * 1.5, t);
+      note.frequency.exponentialRampToValueAtTime(pitch, t + 0.02);
+      level.gain.setValueAtTime(0.0001, t);
+      level.gain.exponentialRampToValueAtTime(loud, t + 0.003);
+      level.gain.exponentialRampToValueAtTime(0.0001, t + 0.05 + 0.05 * Math.random());
+      note.connect(side);
+      note.start(t);
+      note.stop(t + 0.12);
+      return;
+    }
+    const loud = RAIN.glass * (0.25 + 0.75 * Math.random() * Math.random());
+    const tick = ctx.createBufferSource();
+    tick.buffer = this.hiss();
+    const pane = ctx.createBiquadFilter();
+    pane.type = 'bandpass';
+    pane.frequency.value = 1400 + 3200 * Math.random();
+    pane.Q.value = 2.5;
+    level.gain.setValueAtTime(0.0001, t);
+    level.gain.exponentialRampToValueAtTime(loud, t + 0.001);
+    level.gain.exponentialRampToValueAtTime(0.0001, t + 0.008 + 0.014 * Math.random());
+    tick.connect(pane).connect(side);
+    tick.start(t, Math.random() * 0.2);
+    tick.stop(t + 0.03);
+  }
+
+  /**
+   * A footstep out in the corridor, heard through the door behind the examiner: the dull thud the
+   * floor makes of it, and as much of the sole's scuff as a door lets through, which is not much.
+   * loud: 0..1, as it is at the door. pan: -1 to the examiner's left .. 1 to their right.
+   * heavy: 0 a light tread .. 1 a heavy one.
+   */
+  footstep(loud: number, pan = 0, heavy = 0.5): void {
+    if (!this.ctx || !this.master || !this.enabled || loud <= 0) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    const side = ctx.createStereoPanner();
+    side.pan.value = pan;
+    const level = ctx.createGain();
+    level.gain.value = CORRIDOR_LEVEL * loud;
+    side.connect(level).connect(this.master);
+    const thud = ctx.createOscillator();
+    thud.type = 'sine';
+    thud.frequency.setValueAtTime(96 - 26 * heavy + 8 * Math.random(), t);
+    thud.frequency.exponentialRampToValueAtTime(50 - 8 * heavy, t + 0.09);
+    const body = ctx.createGain();
+    body.gain.setValueAtTime(0.0001, t);
+    body.gain.exponentialRampToValueAtTime(0.9 + 0.3 * heavy, t + 0.01);
+    body.gain.exponentialRampToValueAtTime(0.0001, t + 0.17);
+    thud.connect(body).connect(side);
+    thud.start(t);
+    thud.stop(t + 0.2);
+    const scuff = ctx.createBufferSource();
+    scuff.buffer = this.hiss();
+    const door = ctx.createBiquadFilter();
+    door.type = 'lowpass';
+    door.frequency.value = FOOTSTEP_THROUGH_DOOR;
+    door.Q.value = 0.5;
+    const brush = ctx.createGain();
+    brush.gain.setValueAtTime(0.0001, t);
+    brush.gain.exponentialRampToValueAtTime(0.5, t + 0.012);
+    brush.gain.exponentialRampToValueAtTime(0.0001, t + 0.11);
+    scuff.connect(door).connect(brush).connect(side);
+    scuff.start(t, Math.random() * 0.1);
+    scuff.stop(t + 0.14);
+  }
+
+  /**
+   * Voices in the corridor, through the door: the rise and fall of somebody talking, a syllable at
+   * a time, and none of the words. Made here, not recorded: a buzz at a voice's pitch, shaped as
+   * a mouth shapes it, with everything above a few hundred hertz left on the other side of the
+   * door. voices: one speaks, or two, the second answering the first.
+   */
+  murmur(seconds: number, loud: number, pan = 0, voices: 1 | 2 = 2): void {
+    if (!this.ctx || !this.master || !this.enabled || loud <= 0) return;
+    const ctx = this.ctx;
+    const side = ctx.createStereoPanner();
+    side.pan.value = pan;
+    const door = ctx.createBiquadFilter();
+    door.type = 'lowpass';
+    door.frequency.value = VOICE_THROUGH_DOOR;
+    door.Q.value = 0.6;
+    const level = ctx.createGain();
+    level.gain.value = CORRIDOR_LEVEL * 0.8 * loud;
+    door.connect(side).connect(level).connect(this.master);
+    const speak = (from: number, lasts: number, pitch: number) => {
+      const voice = ctx.createOscillator();
+      voice.type = 'sawtooth';
+      const mouth = ctx.createBiquadFilter();
+      mouth.type = 'bandpass';
+      mouth.Q.value = 1.1;
+      const said = ctx.createGain();
+      said.gain.setValueAtTime(0.0001, from);
+      // one syllable after another: each a little swell, at its own pitch and with its own vowel, with a gap now and then
+      let at = from;
+      voice.frequency.setValueAtTime(pitch, from);
+      mouth.frequency.setValueAtTime(420, from);
+      while (at < from + lasts - 0.12) {
+        const long = 0.13 + 0.17 * Math.random();
+        const stress = 0.35 + 0.65 * Math.random();
+        said.gain.exponentialRampToValueAtTime(stress, at + 0.35 * long);
+        said.gain.exponentialRampToValueAtTime(0.03, at + long);
+        // (a voice falls over a phrase, and wanders as it goes)
+        const through = (at - from) / lasts;
+        voice.frequency.linearRampToValueAtTime(
+          pitch * (1.08 - 0.2 * through + 0.12 * (Math.random() - 0.5)),
+          at + long,
+        );
+        mouth.frequency.linearRampToValueAtTime(300 + 420 * Math.random(), at + long);
+        at += long + (Math.random() < 0.14 ? 0.12 + 0.2 * Math.random() : 0);
+      }
+      said.gain.exponentialRampToValueAtTime(0.0001, at + 0.08);
+      voice.connect(mouth).connect(said).connect(door);
+      voice.start(from);
+      voice.stop(at + 0.12);
+    };
+    const t = ctx.currentTime;
+    // (a low voice or a high one; and if there are two, they are not alike, and the second waits for the first)
+    const first = Math.random() < 0.5 ? 100 + 30 * Math.random() : 175 + 45 * Math.random();
+    if (voices === 1) speak(t, seconds, first);
+    else {
+      const share = 0.4 + 0.2 * Math.random();
+      speak(t, seconds * share, first);
+      speak(
+        t + seconds * share + 0.1,
+        seconds * (1 - share),
+        first > 150 ? 105 + 25 * Math.random() : 180 + 40 * Math.random(),
+      );
+    }
   }
 
   /** A breath, heard close: in before speaking, a sigh out, or a pull on a cigarette. */
@@ -370,6 +596,7 @@ export class Ambience {
    * they have arrived (or if they cannot be had) the barge plays its jingle alone.
    */
   async loadAdverts(): Promise<void> {
+    void this.loadBlimp();
     if (this.advertsAsked || this.adverts.length || !this.ctx) return;
     this.advertsAsked = true;
     const ctx = this.ctx;
@@ -385,6 +612,63 @@ export class Ambience {
       this.adverts = [];
       this.advertsAsked = false; // ask again another time
     }
+  }
+
+  /** Fetch the blimp's announcements: recordings too, and kept apart from the barge's, so that neither waits on the other. */
+  private async loadBlimp(): Promise<void> {
+    if (this.blimpAsked || this.blimpAdverts.length || !this.ctx) return;
+    this.blimpAsked = true;
+    const ctx = this.ctx;
+    try {
+      this.blimpAdverts = await Promise.all(
+        BLIMP.map(async (advert) => {
+          const res = await fetch(`${import.meta.env.BASE_URL}adverts/${advert.file}`);
+          if (!res.ok) throw new Error(`advert not found (${res.status})`);
+          return ctx.decodeAudioData(await res.arrayBuffer());
+        }),
+      );
+    } catch {
+      this.blimpAdverts = [];
+      this.blimpAsked = false;
+    }
+  }
+
+  /**
+   * One announcement from the advertising blimp, which is never seen: it is somewhere out
+   * over the city, and what reaches the room is a voice a long way off, low, slowed, and as
+   * much echo as voice, selling passage to the colonies. It comes up out of the rain, says
+   * its piece and is gone. Returns which announcement it was (-1 if it could not be played).
+   * which: the announcement to make (by default any but the last one made).
+   */
+  blimp(which = nextBlimpAdvert(this.lastBlimp, Math.random())): number {
+    if (!this.ctx || !this.master || !this.enabled) return -1;
+    const buffer = this.blimpAdverts[which];
+    if (!buffer) return -1;
+    this.lastBlimp = which;
+    const ctx = this.ctx;
+    const t = ctx.currentTime + 0.05;
+    const muffle = BLIMP[which].muffle;
+    const length = buffer.duration / muffle.rate;
+    // off to one side, and drifting a little as it goes round
+    const from = Math.random() < 0.5 ? -1 : 1;
+    const pan = ctx.createStereoPanner();
+    pan.pan.setValueAtTime(from * 0.55, t);
+    pan.pan.linearRampToValueAtTime(from * 0.15, t + length + 3);
+    // it swells in, holds for as long as the words last, and dies away with its echoes
+    const level = ctx.createGain();
+    level.gain.setValueAtTime(0.0001, t);
+    level.gain.exponentialRampToValueAtTime(BLIMP_LEVEL, t + 1.4);
+    level.gain.setValueAtTime(BLIMP_LEVEL, t + Math.max(1.5, length));
+    level.gain.exponentialRampToValueAtTime(0.0001, t + length + 3);
+    level.connect(pan).connect(this.master);
+    // the streets are a canyon: besides each advert's own echo, a later and fainter one from further down it
+    const far = ctx.createDelay(2);
+    far.delayTime.value = 0.93;
+    const farLevel = ctx.createGain();
+    farLevel.gain.value = 0.3;
+    level.connect(far).connect(farLevel).connect(pan);
+    this.muffled(buffer, muffle, level, t + 0.3);
+    return which;
   }
 
   /**
@@ -461,6 +745,7 @@ export class Ambience {
     this.flyby(seconds * 0.8, from);
     const ctx = this.ctx;
     const t = ctx.currentTime;
+    this.bargeUntil = t + seconds;
     const pan = ctx.createStereoPanner();
     pan.pan.setValueAtTime(from * 0.8, t);
     pan.pan.linearRampToValueAtTime(-from * 0.8, t + seconds);
@@ -587,11 +872,25 @@ export class Ambience {
       this.blip(48, 0.2, 0.05, 'sine', 0.11);
     }
     this.lastHeartPhase = bio.heartPhase;
+    // the rain: drops as they come, in no order, thicker and thinner as the shower gusts
+    const gust = 0.65 + 0.35 * Math.sin(this.ctx.currentTime * 0.44) * Math.sin(this.ctx.currentTime * 0.13 + 1);
+    this.nextDrop -= dt;
+    for (let fell = 0; this.nextDrop <= 0 && fell < 6; fell++) {
+      this.drop(Math.random() < RAIN.onSill);
+      this.nextDrop += -Math.log(1 - Math.random()) / (RAIN.aSecond * gust);
+    }
     // now and then the machine does something of its own accord; sometimes twice in quick succession
     this.nextWhirr -= dt;
     if (this.nextWhirr <= 0) {
       this.whirr();
       this.nextWhirr = Math.random() < 0.25 ? 0.5 + 0.6 * Math.random() : 7 + 16 * Math.random();
+    }
+    // every minute or two the blimp is heard, out over the city (but not over the barge's own announcer)
+    this.nextBlimp -= dt;
+    if (this.nextBlimp <= 0) {
+      const heard = this.ctx.currentTime > this.bargeUntil + 4 && this.blimp() >= 0;
+      // (if it could not be played just now, it is tried again shortly)
+      this.nextBlimp = heard ? blimpWait(Math.random()) : 12;
     }
   }
 }

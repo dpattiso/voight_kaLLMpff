@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { WOOD_TILE, makeMahogany } from './wood';
 import { WORN, makeWear } from './wear';
+import { WALL } from './windowPattern';
 
 // The table top: dark polished mahogany, lit the way a polished top is.
 //
@@ -38,6 +39,7 @@ export const TABLE_TOP = 0.06;
 export const MAX_LAMPS = 8;
 
 const DECLARATIONS = /* glsl */ `
+const float WALL_AT = ${WALL.at.toFixed(2)};
 uniform sampler2D tMirror;
 uniform mat4 uMirrorMatrix;
 uniform vec3 uLampPos[${MAX_LAMPS}];
@@ -90,6 +92,13 @@ const LIGHTING = /* glsl */ `
     // (and the window's light, glancing off the varnish toward the lens, is the glare of a source
     // the mirror already shows as the window: left whole it burns a hole in the picture)
     reflectedLight.directSpecular *= 0.3;
+    // No light from outside reaches the foot of the window's wall: what comes in by the window
+    // comes down as it comes forward and lands well out on the table. But the wall has no thickness
+    // to the light, and a line of it got in under the wall, all along it: a bright strip at the
+    // back of the room with nothing to make it, that came and went with whatever flew past outside.
+    float underTheWall = smoothstep(WALL_AT, WALL_AT + 1.8, vTablePos.z);
+    reflectedLight.directDiffuse *= underTheWall;
+    reflectedLight.directSpecular *= underTheWall;
     // the lamps' light on the wood itself
     reflectedLight.directDiffuse += lampLight(vTablePos) * material.diffuseColor;
     // Close in under the machine's edge the table sees little but the machine: the room's
@@ -107,7 +116,10 @@ const LIGHTING = /* glsl */ `
     float blur = mix(0.4, 0.8 + material.roughness * 8.0, smoothstep(0.0, 1.6, away));
     // (a searchlight flooding the window is many times brighter than anything else in the room:
     // its picture in the varnish is held down, as varnish that is not a true mirror holds it)
-    vec3 mirrored = min(textureLod(tMirror, seen.xy / seen.w, blur).rgb, vec3(4.0));
+    // (So is the glint off anything polished that stands on the table. Seen from beneath, as the
+    // mirror sees it, a chrome switch throws the window's light straight down: a white spark in the
+    // wood under the machine, brighter than the switch itself, which reads as light getting in under it.)
+    vec3 mirrored = min(textureLod(tMirror, seen.xy / seen.w, blur).rgb, vec3(mix(1.3, 4.0, smoothstep(0.4, 2.2, away))));
     float smoothness = 1.0 - material.roughness;
     float glance = 0.045 + 0.955 * pow(1.0 - saturate(dot(geometryNormal, geometryViewDir)), 5.0);
     reflectedLight.indirectSpecular += mirrored * glance * smoothness * smoothness * 1.2;
@@ -118,6 +130,12 @@ export class Table {
   readonly mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshStandardMaterial>;
   private readonly mirror: THREE.WebGLRenderTarget;
   private readonly mirrorCamera = new THREE.PerspectiveCamera();
+  /** Ground beyond the far wall, for the mirror alone: see reflect. */
+  private readonly outside = new THREE.Mesh(
+    new THREE.PlaneGeometry(800, 400).rotateX(-Math.PI / 2).translate(0, TABLE_TOP + 0.002, WALL.at - 200),
+    // (the mirror looks up at it from underneath)
+    new THREE.MeshBasicMaterial({ color: 0x000000, side: THREE.DoubleSide }),
+  );
   private readonly uniforms = {
     tMirror: { value: null as THREE.Texture | null },
     uMirrorMatrix: { value: new THREE.Matrix4() },
@@ -250,10 +268,17 @@ export class Table {
 
     const hidden = [this.mesh, ...this.unreflected].filter((o) => o.visible);
     for (const o of hidden) o.visible = false;
+    // Cutting the view off at the table top also cuts the foot off the far wall, and from as low as
+    // the mirror looks it saw out under the wall to the city: a strip of the sky's glow, and of
+    // whatever flew past, lying along the back of the table where it meets the wall. So for this
+    // drawing only there is ground outside, black, at the table's own height from the wall back.
+    if (!this.outside.parent) scene.add(this.outside);
+    this.outside.visible = true;
     const previous = renderer.getRenderTarget();
     renderer.setRenderTarget(this.mirror);
     renderer.render(scene, m);
     renderer.setRenderTarget(previous);
     for (const o of hidden) o.visible = true;
+    this.outside.visible = false;
   }
 }

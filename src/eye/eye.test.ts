@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { CHARACTERS } from '../../server/characters';
-import { DEFAULT_LOOK, MACHINE_LAMP, loadEyeQuality, saveEyeQuality } from './EyeRenderer';
-import { individualLook } from './look';
-import { IRIS_RADIUS, eyeFragment, eyeFragmentCinematic } from './eyeShader';
+import { DEFAULT_LOOK, MACHINE_LAMP, gazeIntoWindow, loadEyeQuality, saveEyeQuality } from './EyeRenderer';
+import { type EYE_FAMILIES, EYE_KINDS, EYE_MEASURES, individualLook } from './look';
+import { IRIS_RADIUS, eyeFragment, eyeFragmentCinematic, numberFrom, ownNumbers } from './eyeShader';
 import { growVeins } from './eyeVeins';
 import { FibreKind, growIris } from './irisFibres';
 import { SHUTTER, between, drawingsFor, moments, travel, type Pose } from './shutter';
@@ -62,7 +62,7 @@ describe('eye shaders', () => {
     expect(Math.abs(number('CARUNCLE_X'))).toBeLessThan(Math.abs(number('X_IN')));
     // the fold is a crescent with its hollow toward the iris: in the middle of the opening its edge
     // stands back toward the nose, so the white of the ball runs on into the corner there
-    expect(eyeFragmentCinematic).toContain('return PLICA_EDGE - 0.085 * (1.0 - across * across);');
+    expect(eyeFragmentCinematic).toContain('return PLICA_EDGE + cornerOut - 0.085 * (1.0 - across * across);');
     expect(Math.abs(number('PLICA_EDGE')) + 0.085).toBeLessThan(ball);
     // and the caruncle is small: about a seventh of the iris across
     const size = eyeFragmentCinematic.split('const vec2 CARUNCLE_SIZE = vec2(')[1].split(')')[0].split(',').map(Number);
@@ -172,14 +172,20 @@ describe('the face round the eye', () => {
   });
 
   it("is lit by the machine's own lamp, from the bottom left of the picture, in the cinematic eye only", () => {
-    expect(MACHINE_LAMP.x).toBeLessThan(-0.15); // a little to the nose's side
-    expect(MACHINE_LAMP.y).toBeLessThan(-0.7); // from below
-    expect(MACHINE_LAMP.z).toBeGreaterThan(0.25); // in front, but low: it rakes across the face
-    expect(MACHINE_LAMP.z).toBeLessThan(0.5);
-    // if the eye were a clock's face, the lamp is between six and seven
+    expect(MACHINE_LAMP.x).toBeLessThan(-0.5); // to the nose's side
+    expect(MACHINE_LAMP.y).toBeLessThan(-0.5); // and from below
+    // in front, but only just: it rakes across the eye, a few degrees off its face (the angle that shows an iris best)
+    expect(MACHINE_LAMP.z).toBeGreaterThan(0.05);
+    expect(MACHINE_LAMP.z).toBeLessThan(0.25);
+    // if the eye were a clock's face, the lamp is between seven and eight
     const hour = 6 + (Math.atan2(-MACHINE_LAMP.x, -MACHINE_LAMP.y) * 180) / Math.PI / 30;
-    expect(hour).toBeGreaterThan(6.2);
-    expect(hour).toBeLessThan(7);
+    expect(hour).toBeGreaterThan(7);
+    expect(hour).toBeLessThan(8);
+    // and what rakes across the eye is thrown by the cornea on to the far side of the iris, which glows with it
+    expect(cinematic).toMatch(
+      /float thrown = rakes \* rakes \* rakes \* smoothstep\(-[\d.]+, [\d.]+, dot\(flatAt\.xy, farSide\)\);/,
+    );
+    expect(cinematic).toContain('float lampIn = max(lampLit, 0.7);');
     // its beam is a pool on the eye, and the eye's own roundness shadows the lid above it
     expect(cinematic).toContain('float lampHorizon(vec2 s)');
     expect(cinematic).toContain('float lampOnSkin = lampBase * lampHorizon(s);');
@@ -188,11 +194,11 @@ describe('the face round the eye', () => {
     expect(cinematic).toContain('#define MACHINE_LAMP');
     expect(eyeFragment).not.toContain('#define MACHINE_LAMP');
     // it lights the white, the iris and the skin, and is mirrored in the cornea
-    expect(cinematic).toContain('lightOnIris(flatAt, at, nIris, uLampDir * toHead, uLampCol * lampLit, lod, thick)');
-    expect(cinematic).toContain('skinDiffuse(nSoft, n, uLampDir, uLampCol * lampLit)');
+    expect(cinematic).toContain('lightOnIris(flatAt, at, nIris, uLampDir * toHead, uLampCol * lampIn, lod, thick)');
+    expect(cinematic).toContain('skinDiffuse(nSoft, n, uLampDir, lampHere)');
     expect(cinematic).toContain('float toLamp = dot(d, uLampDir);');
     // and its light travels under the skin and in the white: a glow past the edge of what it reaches directly
-    expect(cinematic).toMatch(/vec3 under = vec3\([\d., ]+\) \* exp\(-toLamp \* toLamp/);
+    expect(cinematic).toMatch(/vec3 under = vec3\([\d., ]+\) \* max\(exp\(-toLamp \* toLamp/);
     expect(cinematic).toMatch(/white \+= albedo \* uLampCol \* lampLit \* vec3\([\d., ]+\) \* [\d.]+ \* into \* into;/);
   });
 
@@ -212,6 +218,48 @@ describe('the face round the eye', () => {
     expect(1 - thrownY * 1.7).toBeGreaterThan(2);
     expect(-thrownY * 1.7 - 1).toBeGreaterThan(0.1); // (and the lower lashes do reach the eye)
     expect(eyeFragment).not.toContain('lampThrown');
+  });
+
+  it('throws the lower lashes’ shadows on the eye soft: stripes that spread and run together, with no hard middle', () => {
+    // they are not drawn as the lashes are (a solid stroke each, and a crease where two meet) ...
+    const onEye = cinematic.slice(
+      cinematic.indexOf('float runLo ='),
+      cinematic.indexOf('The caruncle and the fold it sits on stand up'),
+    );
+    expect(onEye).not.toContain('lashStroke(');
+    expect(onEye).toContain('lashShadow(xLash + 0.11, along,');
+    // ... but as what a lamp of some size leaves behind a hair: wider the further the lash stood off
+    expect(onEye).toContain('float spread = LASH_SHADOW.x + LASH_SHADOW.y * max(stood, 0.0);');
+    const [, starts, grows, keeps] = /const vec3 LASH_SHADOW = vec3\(([\d.]+), ([\d.]+), ([\d.]+)\);/
+      .exec(cinematic)!
+      .map(Number);
+    // (the lashes stand about a twentieth of the picture apart: a shadow starts half of that wide, and
+    // by the time its lash stood a tenth of the picture off it is as wide as the gap, and they have run together)
+    expect(starts).toBeGreaterThan(0.02);
+    expect(starts).toBeLessThan(0.035);
+    expect(starts + grows * 0.1).toBeGreaterThan(0.055);
+    // a shadow that has spread is paler by as much: each lash keeps back the same light, however wide its shadow
+    expect(cinematic).toContain(
+      'kept += keeps * (1.0 - 0.82 * clamp(u, 0.0, 1.0)) / (1.7725 * spread) * exp(-off * off) * within;',
+    );
+    // (so its darkest, right at the lid, is well short of black, and where they have run together it is a faint even shade)
+    // (asked for twice: "too hard", and then "still too harsh")
+    const darkest = keeps / (1.7725 * starts);
+    expect(darkest).toBeGreaterThan(0.1);
+    expect(darkest).toBeLessThan(0.22);
+    expect(keeps * 15).toBeLessThan(0.15);
+    // the shadows add, they do not take the darkest of them: no line where two meet
+    expect(cinematic).toMatch(
+      /float lashShadow\([^)]*\) \{[\s\S]*?float kept = 0\.0;[\s\S]*?kept \+= [\s\S]*?return min\(kept, 0\.9\);/,
+    );
+    // and it comes in and goes out along the lash with no sharp end
+    expect(cinematic).toContain('float within = smoothstep(-0.14, 0.1, u) * smoothstep(1.08, 0.65, u);');
+    // their shadows on the rim of the lid, between their roots and its edge, are the same soft ones
+    expect(count(cinematic, 'lashStroke(xLash + 0.11, along,')).toBe(0);
+    expect(count(cinematic, 'lashShadow(xLash + 0.11, along,')).toBe(2);
+    expect(count(cinematic, 'float spread = LASH_SHADOW.x + LASH_SHADOW.y * max(stood, 0.0);')).toBe(2);
+    // (the lashes themselves are drawn as before)
+    expect(cinematic).toContain('vec4 lower = lashStroke(lowX + 0.11, e - 0.032,');
   });
 
   it('never takes a power of a negative number at the outer corner', () => {
@@ -578,5 +626,397 @@ describe("an eye of the subject's own", () => {
   it("reaches the picture: the shader draws lashes, skin, corner and white from the subject's own traits", () => {
     for (const uniform of ['uLashCol', 'uLashForm', 'uFlesh', 'uSkinForm', 'uWhite', 'uMascara', 'uLowerLine'])
       expect(eyeFragmentCinematic.split(uniform).length, uniform).toBeGreaterThan(2);
+  });
+});
+
+describe('the lids and a glance', () => {
+  it('has the lids come after the eye, and not jump with it', () => {
+    // (a glance up or down moves the eye in a frame or two; lids tied straight to it made the whole opening twitch)
+    expect(eyeFragmentCinematic).toContain('float follow = uLidFollow * 0.55;');
+    expect(eyeFragmentCinematic).not.toMatch(/follow = uGaze/);
+    expect(eyeFragment).not.toMatch(/follow = uGaze/);
+  });
+});
+
+describe("an eye's own numbers", () => {
+  it('are worked out off the graphics card, where they come out the same every time', () => {
+    // (worked out on it, they did not: on one browser and card the lids were seen to jump between two shapes)
+    for (const shader of [eyeFragment, eyeFragmentCinematic]) {
+      expect(shader).not.toMatch(/fract\(sin\(\(?uSeed/);
+      expect(shader).toContain('vec4 own = uOwn;');
+    }
+    const first = ownNumbers(27.4),
+      again = ownNumbers(27.4);
+    expect(again).toEqual(first);
+    for (const n of [...first.own, first.loose, ...first.stray.flat()]) {
+      expect(n).toBeGreaterThanOrEqual(0);
+      expect(n).toBeLessThan(1);
+    }
+    expect(first.own).toHaveLength(4);
+    expect(first.stray).toHaveLength(5);
+    // no two eyes are cut alike
+    expect(ownNumbers(27.5).own).not.toEqual(first.own);
+    expect(numberFrom(1)).toBeCloseTo(Math.sin(1) * 43758.5453 - Math.floor(Math.sin(1) * 43758.5453), 1);
+  });
+});
+
+describe('the cut of an eye and where its owner is from', () => {
+  const cast = CHARACTERS.map((c) => ({ c, look: individualLook(c.look, c.irisSeed) }));
+
+  it('is not an almond: the corners sit below the middle of the iris, and the lower lid hangs less than the upper lid arches', () => {
+    const low = Number(/const float CORNERS_LOW = ([\d.]+);/.exec(eyeFragmentCinematic)![1]);
+    expect(low).toBeGreaterThan(0.12);
+    expect(low).toBeLessThan(0.3);
+    expect(eyeFragmentCinematic).toContain('0.63 + CORNERS_LOW');
+    expect(eyeFragmentCinematic).toContain('0.64 - CORNERS_LOW');
+  });
+
+  it('gives every character a family, and the cast more than one or two of them', () => {
+    for (const { c } of cast) expect(c.look.heritage, c.name).toBeDefined();
+    const families = new Set(cast.map(({ c }) => c.look.heritage));
+    expect(families.size).toBeGreaterThanOrEqual(6);
+    // no one family is most of the cast
+    for (const family of families)
+      expect(cast.filter(({ c }) => c.look.heritage === family).length).toBeLessThanOrEqual(cast.length / 2);
+  });
+
+  it('gives every eye a kind, cut as that kind is, and no two eyes alike', () => {
+    for (const { c, look } of cast) {
+      expect(Object.keys(EYE_KINDS), c.name).toContain(look.type);
+      expect(look.crease).toBeGreaterThanOrEqual(0);
+      expect(look.crease).toBeLessThanOrEqual(1);
+      expect(look.fold).toBeGreaterThanOrEqual(0);
+      expect(look.fold).toBeLessThanOrEqual(1);
+      expect(look.openness).toBeGreaterThan(0.75);
+      expect(look.openness).toBeLessThan(1.25);
+    }
+    expect(new Set(cast.map(({ look }) => look.creaseHeight.toFixed(3))).size).toBeGreaterThan(cast.length - 6);
+    // the cast has several kinds of eye among it, and no one kind is most of it
+    const kinds = cast.map(({ look }) => look.type);
+    expect(new Set(kinds).size).toBeGreaterThanOrEqual(5);
+    for (const kind of new Set(kinds))
+      expect(kinds.filter((k) => k === kind).length).toBeLessThanOrEqual(cast.length / 2);
+  });
+
+  it('makes each kind of eye what a face chart shows it to be', () => {
+    const of = (type: keyof typeof EYE_KINDS) =>
+      individualLook({ ...DEFAULT_LOOK, heritage: 'mediterranean', type }, 6.1);
+    const almond = of('almond');
+    // the outer corner up, or down: far enough down to be below the inner one
+    expect(of('upturned').tilt).toBeGreaterThan(almond.tilt + 0.07);
+    expect(of('downturned').tilt).toBeLessThan(-0.15);
+    // (the corners stand -0.10 - tilt/2 and 0.05 + tilt/2 high: level at -0.15)
+    expect(eyeFragmentCinematic).toContain('mix(-0.10 - 0.5 * uTilt, 0.05 + 0.5 * uTilt, u)');
+    // round and prominent: wider open, rounder, the lower lid lower
+    for (const wide of [of('round'), of('prominent')]) {
+      expect(wide.openness).toBeGreaterThan(almond.openness + 0.05);
+      expect(wide.roundness).toBeGreaterThan(almond.roundness + 0.2);
+      expect(wide.lowerCurve).toBeGreaterThan(almond.lowerCurve + 0.1);
+    }
+    expect(of('prominent').lowerCurve).toBeGreaterThan(of('round').lowerCurve);
+    // hooded: the fold down on the lashes; deep-set: the crease high and the lid bare under it
+    expect(of('hooded').hooded).toBeGreaterThanOrEqual(0.8);
+    expect(of('deep-set').creaseHeight).toBeGreaterThanOrEqual(1.4);
+    expect(of('deep-set').hooded).toBeLessThanOrEqual(0.25);
+    // a single lid: no crease to speak of, and a fold over the inner corner
+    expect(of('monolid').crease).toBeLessThanOrEqual(0.15);
+    expect(of('monolid').fold).toBeGreaterThanOrEqual(0.55);
+  });
+
+  it('tells the families apart on the whole, and not one eye from its family alone', () => {
+    const many = (heritage: keyof typeof EYE_FAMILIES) =>
+      Array.from({ length: 200 }, (_, i) => individualLook({ ...DEFAULT_LOOK, heritage }, 1 + i * 0.37));
+    const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
+    const east = many('east-asian'),
+      north = many('northern-european'),
+      south = many('south-asian');
+    // a fold over the inner corner is common in one and all but unknown in another
+    expect(mean(east.map((l) => l.fold))).toBeGreaterThan(mean(north.map((l) => l.fold)) + 0.3);
+    // a single lid: getting on for half of one family, none of another
+    const singles = east.filter((l) => l.type === 'monolid').length / east.length;
+    expect(singles).toBeGreaterThan(0.3);
+    expect(singles).toBeLessThan(0.6);
+    expect(north.filter((l) => l.type === 'monolid')).toHaveLength(0);
+    // and every family has most kinds of eye in it
+    for (const family of [east, north, south])
+      expect(new Set(family.map((l) => l.type)).size).toBeGreaterThanOrEqual(5);
+    // a high crease over a deep-set eye in some; a low one, near the lashes, in others
+    expect(mean(north.map((l) => l.creaseHeight))).toBeGreaterThan(mean(east.map((l) => l.creaseHeight)) + 0.3);
+    // darker round the eye
+    expect(mean(south.map((l) => l.underEye))).toBeGreaterThan(mean(north.map((l) => l.underEye)) + 0.1);
+    // and within a family they still differ
+    expect(Math.max(...east.map((l) => l.fold)) - Math.min(...east.map((l) => l.fold))).toBeGreaterThan(0.3);
+  });
+
+  it('has the lower lid touch the iris in most eyes, hide more of it in some, and hang clear of it in a few', () => {
+    const lids = Array.from(
+      { length: 400 },
+      (_, i) => individualLook({ ...DEFAULT_LOOK, heritage: 'mediterranean', type: 'almond' }, 1 + i * 0.41).lowerCurve,
+    );
+    const clear = lids.filter((l) => l > 1.35).length / lids.length;
+    expect(clear).toBeGreaterThan(0.07);
+    expect(clear).toBeLessThan(0.22);
+    expect(lids.filter((l) => l < 0.93).length / lids.length).toBeGreaterThan(0.08);
+    expect(Math.max(...lids)).toBeLessThanOrEqual(1.8);
+    expect(Math.min(...lids)).toBeGreaterThan(0.65);
+  });
+
+  it('leaves an eye with no family named as it always was, and lets a file overrule its family', () => {
+    const plain = individualLook(DEFAULT_LOOK, 4.2);
+    expect(plain.fold).toBe(0);
+    expect(plain.crease).toBe(1);
+    expect(plain.type).toBe('almond');
+    const said = individualLook({ ...DEFAULT_LOOK, heritage: 'east-asian', type: 'almond', fold: 0.1, crease: 1 }, 4.2);
+    expect(said.fold).toBe(0.1);
+    expect(said.crease).toBe(1);
+    // (the rest of that eye is what it was before families were told apart)
+    expect(individualLook({ ...DEFAULT_LOOK, heritage: 'northern-european' }, 4.2).lashDensity).toBe(plain.lashDensity);
+  });
+});
+
+describe('an eye of the right size', () => {
+  const many = (look: Parameters<typeof individualLook>[0]) =>
+    Array.from({ length: 300 }, (_, i) => individualLook(look, 1 + i * 0.29));
+  const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
+
+  it('keeps every family within what has been measured of living eyes', () => {
+    for (const m of Object.values(EYE_MEASURES)) {
+      // the iris 11 to 12.5 mm across; the opening 26 to 32 long and 8.5 to 12 high
+      expect(m.iris).toBeGreaterThan(11);
+      expect(m.iris).toBeLessThan(12.5);
+      expect(m.length).toBeGreaterThan(26);
+      expect(m.length).toBeLessThan(32);
+      expect(m.height).toBeGreaterThan(8.5);
+      expect(m.height).toBeLessThan(12);
+    }
+  });
+
+  it("makes a man's eye longer beside its iris than a woman's, on the whole, and one family's than another's", () => {
+    const base = { ...DEFAULT_LOOK, heritage: 'mediterranean' as const };
+    expect(mean(many({ ...base, sex: 'm' }).map((l) => l.eyeLength))).toBeGreaterThan(
+      mean(many({ ...base, sex: 'f' }).map((l) => l.eyeLength)),
+    );
+    expect(mean(many({ ...DEFAULT_LOOK, heritage: 'african' }).map((l) => l.eyeLength))).toBeGreaterThan(
+      mean(many({ ...DEFAULT_LOOK, heritage: 'east-asian' }).map((l) => l.eyeLength)) + 0.05,
+    );
+    // and no two alike: how much white shows beside the iris differs from one subject to the next
+    const lengths = many(base).map((l) => l.eyeLength);
+    expect(Math.max(...lengths) - Math.min(...lengths)).toBeGreaterThan(0.12);
+    expect(Math.min(...lengths)).toBeGreaterThanOrEqual(0.86);
+    expect(Math.max(...lengths)).toBeLessThanOrEqual(1.14);
+  });
+
+  it('shrinks the pupil with age, by about four tenths of a millimetre in ten years', () => {
+    const at = (age: number) => individualLook({ ...DEFAULT_LOOK, age }, 2.2).pupilScale;
+    expect(at(0.2)).toBeCloseTo(1, 2);
+    expect(at(0.7)).toBeLessThan(at(0.3));
+    expect(at(0.3) - at(0.4)).toBeCloseTo(0.089, 2);
+    expect(at(0.95)).toBeGreaterThanOrEqual(0.6);
+  });
+
+  it('turns the eye to where a thing in the window is mirrored in it', () => {
+    const middle = gazeIntoWindow(0, 0);
+    // the window is mirrored on the nose's side and above the pupil: the eye goes that way
+    expect(middle.x).toBeLessThan(-0.3);
+    expect(middle.y).toBeGreaterThan(0.1);
+    // a thing crossing the glass is followed across its reflection, the other way round
+    expect(gazeIntoWindow(1, 0).x).toBeLessThan(gazeIntoWindow(-1, 0).x - 0.15);
+    // and one high in the window is looked up at
+    expect(gazeIntoWindow(0, 1).y).toBeGreaterThan(gazeIntoWindow(0, -1).y + 0.15);
+    // never so far as to turn the eye out of its socket
+    for (const u of [-1, 0, 1])
+      for (const v of [-1, 0, 1]) expect(Math.hypot(gazeIntoWindow(u, v).x, gazeIntoWindow(u, v).y)).toBeLessThan(0.7);
+  });
+});
+
+describe('light in the body of the eye', () => {
+  it('lights the iris from inside as well as off its strands, so that it is not a net of threads over a hole', () => {
+    // the light that reaches a part of the iris is kept count of, apart from how any one strand takes it
+    expect(eyeFragmentCinematic).toContain('vec3 irisArrived = vec3(0.0);');
+    expect(eyeFragmentCinematic).toMatch(/irisArrived \+= lightCol \* passed \* gathered \* \(open \+ throughRim\)/);
+    // and comes back out of the body of the iris, in the colour the iris is thereabouts, most of all in the hollows
+    expect(eyeFragmentCinematic).toContain('within * soaked * IRIS_BODY * mix(1.0, 0.45, h)');
+    const body = Number(/const float IRIS_BODY = ([\d.]+);/.exec(eyeFragmentCinematic)![1]);
+    expect(body).toBeGreaterThan(0.25);
+    expect(body).toBeLessThan(0.7);
+    // (the classic eye is as it was)
+    expect(eyeFragment).not.toContain('irisArrived');
+  });
+
+  it('lets a little light through the rim of the white, and shades the white beyond the cornea from a low lamp', () => {
+    expect(eyeFragmentCinematic).toMatch(/vec3 throughRim = \(1\.0 - open\) \* 0\.\d+ \* vec3\(1\.0, 0\.50, 0\.34\);/);
+    expect(eyeFragmentCinematic).toContain('lampLit *= 1.0 - 0.6 * inDome;');
+    // (and puts the lamp back as it was for everything else it lights)
+    expect(eyeFragmentCinematic).toContain('lampLit = lampReaches;');
+  });
+
+  it('has the white thin out over the rim of the iris, and not stop at an edge', () => {
+    const [, outer, inner] = /float throughCornea = smoothstep\(([\d.]+), ([\d.]+), rhoC\);/.exec(
+      eyeFragmentCinematic,
+    )!;
+    expect(Number(outer) - Number(inner)).toBeGreaterThan(0.12);
+  });
+});
+
+describe('the white of the eye', () => {
+  it('is not one even white, but only just: clouded, creamier here and greyer there, a little yellowed where it is bare', () => {
+    const varies = Number(/const float WHITE_VARIES = ([\d.]+);/.exec(eyeFragmentCinematic)![1]);
+    // enough to be seen close up, and nowhere near enough to stop it being white
+    expect(varies).toBeGreaterThan(0.06);
+    expect(varies).toBeLessThan(0.2);
+    expect(eyeFragmentCinematic).toContain('albedo *= 1.0 + WHITE_VARIES * (1.0 * cloud + 0.35 * grain);');
+    // each eye's own: the clouds are placed by its number
+    expect(eyeFragmentCinematic).toMatch(/vec2 on = hg\.xy \* [\d.]+ \+ [\d.]+ \* uSeed;/);
+    // and the yellowing comes with the years
+    expect(eyeFragmentCinematic).toMatch(/bare \* \(0\.\d+ \+ 0\.\d+ \* uAge\)/);
+  });
+});
+
+describe('light under the skin', () => {
+  it('gives a shadow on skin a soft, warm edge: red is kept back least by what stands in the lamp’s way', () => {
+    const [, red, green, blue] = /vec3 keptEach = pow\(vec3\(kept\), vec3\(([\d.]+), ([\d.]+), ([\d.]+)\)\);/.exec(
+      eyeFragmentCinematic,
+    )!;
+    expect(Number(red)).toBeLessThan(Number(green));
+    expect(Number(green)).toBeLessThan(Number(blue));
+    expect(Number(blue)).toBeLessThanOrEqual(1);
+    // (kept is measured against the lamp with nothing in its way at that point of the face)
+    expect(eyeFragmentCinematic).toContain('float kept = clamp(lampLit / max(lampFalls, 1e-4), 0.0, 1.0);');
+    expect(eyeFragmentCinematic).toContain('lampFalls = lampReach(s);');
+  });
+
+  it('has skin glow from inside round where the lamp falls, in its shadows too, and not the whole face glow for the lamp being low', () => {
+    const glows = Number(/const float SKIN_GLOWS = ([\d.]+);/.exec(eyeFragmentCinematic)![1]);
+    expect(glows).toBeGreaterThan(0.05);
+    expect(glows).toBeLessThan(0.35);
+    expect(eyeFragmentCinematic).toMatch(
+      /lit \+= deep \* uLampCol \* SKIN_GLOWS \* round \* \(0\.\d+ \+ 0\.\d+ \* pow\(kept, 0\.\d+\)\)/,
+    );
+    // skin lying flat to the lens is not counted as skin turning away from a lamp that is level with it
+    expect(eyeFragmentCinematic).toContain('float flatTo = exp(-uLampDir.z * uLampDir.z / 0.10);');
+    // (the classic eye has none of this)
+    expect(eyeFragment).not.toContain('SKIN_GLOWS');
+  });
+});
+
+describe('the lids in their own shade', () => {
+  it('has each lid throw the shadow of its own fold on itself, from every light that falls across it', () => {
+    // each light is followed back across the lid's own shape: the window's, a flyer's and the lamp's
+    expect(eyeFragmentCinematic).toContain('vec3 toLight = k == 0 ? uKeyDir : k == 1 ? uSweepDir : uLampDir;');
+    // the upper lid by its crease (a groove, and a roll of skin over it), the lower by its swell and the hollow under that
+    expect(eyeFragmentCinematic).toContain('#define LID_LIES(a)');
+    expect(eyeFragmentCinematic).toContain('#define UNDER_LIES(q)');
+    expect(eyeFragmentCinematic).toContain('LID_LIES(above + goes * d) - liesHere - climbs * d');
+    expect(eyeFragmentCinematic).toContain('UNDER_LIES(e - goes * d) - liesHere - climbs * d');
+    // it comes off that light alone, and the lamp is given back whole to whatever is drawn next
+    expect(eyeFragmentCinematic).toContain('shade * selfShade.xy');
+    expect((eyeFragmentCinematic.match(/lampLit \*= selfShade\.z;/g) ?? []).length).toBe(2);
+    // a shadow on skin is never black
+    const most = Number(/const float LID_SELF_SHADE = ([\d.]+);/.exec(eyeFragmentCinematic)![1]);
+    expect(most).toBeGreaterThan(0.4);
+    expect(most).toBeLessThan(0.9);
+    expect(eyeFragment).not.toContain('LID_LIES');
+  });
+});
+
+describe('under the eye', () => {
+  const look = (c: (typeof CHARACTERS)[number]) => individualLook(c.look, c.irisSeed);
+  const named = (id: string) => look(CHARACTERS.find((c) => c.id === id)!);
+
+  it('shows the nights worked as dark circles, which make-up hides', () => {
+    // those who work nights have them; a nurse on the night shift most of all
+    expect(named('june-abara').circles).toBeGreaterThan(0.8);
+    expect(named('hector-lund').circles).toBeGreaterThan(0.6);
+    // the model has none to be seen, and nor has anybody who paints over them
+    expect(named('noor-castellane').circles).toBeLessThan(0.05);
+    const tired = individualLook({ ...DEFAULT_LOOK, nights: 1 }, 3.1).circles;
+    expect(individualLook({ ...DEFAULT_LOOK, nights: 1, concealer: 1 }, 3.1).circles).toBeLessThan(0.12 * tired + 0.02);
+    // and somebody who sleeps at night has little
+    expect(individualLook({ ...DEFAULT_LOOK, nights: 0 }, 3.1).circles).toBeLessThan(0.25);
+    // they are of more than one colour: blue, purple, and a smoky brown where they are worst
+    expect(eyeFragmentCinematic).toContain(
+      'vec3 stain = mix(vec3(0.60, 0.70, 0.96), vec3(0.80, 0.56, 0.84), smoothstep(0.35, 0.65, blot));',
+    );
+    expect(eyeFragmentCinematic).toMatch(
+      /stain = mix\(stain, vec3\(0\.50, 0\.44, 0\.46\), 0\.\d+ \* smoothstep\(0\.45, 0\.8, soot\)\);/,
+    );
+  });
+
+  it('gives the old bags and creases, as shapes and not as paint, whatever they put on their faces', () => {
+    const at = (age: number, more = {}) => individualLook({ ...DEFAULT_LOOK, age, ...more }, 5.5);
+    expect(at(0.25).bags).toBeLessThan(0.05);
+    expect(at(0.25).creases).toBe(0);
+    expect(at(0.7).bags).toBeGreaterThan(0.6);
+    expect(at(0.7).creases).toBeGreaterThan(0.7);
+    // make-up hides a colour and not a shape
+    expect(at(0.7, { concealer: 1 }).bags).toBe(at(0.7).bags);
+    // and nights worked put a little of the bag there early
+    expect(at(0.3, { nights: 1 }).bags).toBeGreaterThan(at(0.3).bags + 0.15);
+    for (const c of CHARACTERS) {
+      const l = look(c);
+      if (c.age >= 60) expect(l.bags, c.name).toBeGreaterThan(0.5);
+      if (c.age < 30) expect(l.creases, c.name).toBe(0);
+    }
+    // the bag is a pouch with a fold at its foot, and the creases are cut into the skin: both are in how the skin lies
+    expect(eyeFragmentCinematic).toContain('float underLies(float q, float x) {');
+    expect(eyeFragmentCinematic).toContain('float underCreases(float q, float x) {');
+    expect(eyeFragmentCinematic).toContain(
+      'float hgt = 0.022 * crinkle + underLies(e, s.x) + underCreases(e, s.x) - 0.014 * crow;',
+    );
+    // (and the bag throws its shadow, as the rest of the lid does)
+    expect(eyeFragmentCinematic).toContain('#define UNDER_LIES(q) underLies(max(q, 0.0), s.x)');
+  });
+});
+
+describe('the brow and the nose', () => {
+  it('gives the face a brow that is a shelf over the eye, and the side of a nose beside it', () => {
+    expect(eyeFragmentCinematic).toContain('vec3 browShelf(vec2 s) {');
+    expect(eyeFragmentCinematic).toContain('vec3 noseSide(vec2 s) {');
+    // they stand well forward of the eye: a face is not flat
+    const brow = Number(/const float BROW_STANDS = ([\d.]+);/.exec(eyeFragmentCinematic)![1]);
+    const nose = Number(/const float NOSE_STANDS = ([\d.]+);/.exec(eyeFragmentCinematic)![1]);
+    expect(brow).toBeGreaterThan(1);
+    expect(nose).toBeGreaterThan(brow);
+    // the one shape is used for how the face lies and for how it slopes, so that the light agrees with the form
+    expect(eyeFragmentCinematic).toContain('g += browShelf(s).yz + noseSide(s).yz;');
+    expect(eyeFragmentCinematic).toContain('z += browShelf(s).x + noseSide(s).x;');
+    // the nose's foot bows away from the eye above and below the inner corner: not a ruled line down the face
+    expect(eyeFragmentCinematic).toContain('float bow = min(0.2 * from * from, 0.8);');
+  });
+
+  it('lets the lamp, which is close and in front of the face, reach the eye past the nose', () => {
+    expect(eyeFragmentCinematic).toContain('float faceDepthByTheEye(vec2 s) {');
+    const horizon = eyeFragmentCinematic.slice(eyeFragmentCinematic.indexOf('float lampHorizon(vec2 s) {'));
+    expect(horizon.slice(0, horizon.indexOf('\n}\n'))).not.toMatch(/faceDepth\(/);
+    // and gives it a wide dim skirt, to find the brow and the nose by
+    expect(eyeFragmentCinematic).toMatch(/float skirt = 0\.\d+ \* exp\(-dot\(off, off\) \/ \(2\.5 \* 2\.5\)\);/);
+  });
+});
+
+describe('an eye turned as far as it will go', () => {
+  it('turns as far as a real eye does, and no further', () => {
+    const most = Number(/const float EYE_TURNS = ([\d.]+);/.exec(eyeFragmentCinematic)![1]);
+    const degrees = (Math.asin(most) * 180) / Math.PI;
+    expect(degrees).toBeGreaterThan(45);
+    expect(degrees).toBeLessThan(55);
+    // (the old limit stopped it at a glance, well short of the corner of the eye)
+    expect(eyeFragmentCinematic).not.toContain('clamp(uGaze / (ZL * IRIS_R), -0.6, 0.6)');
+    expect(eyeFragmentCinematic).toContain('turn *= min(1.0, EYE_TURNS / max(length(turn), 1e-4));');
+  });
+
+  it("does not take the buried half of the cornea's sphere for the cornea when seen from the side", () => {
+    expect(eyeFragmentCinematic).toContain('float rhoC = tCornea > 0.0 && hc.z > CD ? length(hc.xy) : 9.0;');
+  });
+
+  it('holds the white back from burning out when it turns into the lamp', () => {
+    expect(eyeFragmentCinematic).toMatch(/const float WHITE_HOLDS = 0\.\d+;/);
+    expect(eyeFragmentCinematic).toContain('float over = max(bright - WHITE_HOLDS, 0.0) / (1.0 - WHITE_HOLDS);');
+  });
+
+  it('takes the lids down with an eye that looks well down, in the cinematic eye only', () => {
+    expect(eyeFragmentCinematic).toContain('float wellDown = min(uLidFollow + LIDS_GLANCE, 0.0);');
+    // the classic eye has no such constant, and is left as it was
+    expect(eyeFragment).not.toContain('const float LIDS_GLANCE');
+    expect(eyeFragment).toContain('#ifdef MACHINE_LAMP');
   });
 });

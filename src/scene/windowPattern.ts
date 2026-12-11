@@ -5,6 +5,13 @@
 export const WINDOW = { x: 6.8, y: 3.9, z: -11.5, half: 3.25 };
 
 /**
+ * The wall the window is set in: where its face toward the room stands (z), and how thick it
+ * is. WINDOW.z is where the blind hangs, which is in the room, half a unit this side of the
+ * wall. Outside does not begin there. It begins at the wall's far face.
+ */
+export const WALL = { at: -12, deep: 0.7 };
+
+/**
  * The layer everything outside the window is on, as well as the usual one, so
  * that the view out can be drawn by itself for the eye to reflect (WindowView.ts).
  */

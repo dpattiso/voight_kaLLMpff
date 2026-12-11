@@ -31,6 +31,11 @@ uniform float uStatic;   // 0 clean .. 1 snow, rolling interference and line dro
 uniform float uSignal;   // 1 a picture .. 0 nothing coming down the cable: snow only
 uniform float uRoll;     // 0 a steady picture .. 1 the scan seen crawling down it, as a tube looks to a camera
 uniform vec3 uTint;
+// The set's own knobs, as whoever owns it has them turned (x brightness, y contrast, z colour: 0 a grey
+// picture .. 1 as it comes .. more, w black level: how far the dark of the picture is lifted), and the
+// cast of the whole picture. All at rest, they change nothing.
+uniform vec4 uSet;
+uniform vec3 uCast;
 uniform sampler2D envMap; // the room, as the machine's shiny parts see it (set when the room has been built)
 uniform float uMirror;   // how strongly the glass mirrors it
 #include <cube_uv_reflection_fragment>
@@ -163,6 +168,10 @@ void main() {
   // tube vignette and phosphor colour
   col *= 1.0 - 0.42 * pow(length(c * vec2(0.92, 1.0)), 3.0);
   col = col * uTint * uGain + vec3(0.010, 0.016, 0.018);
+  col *= uSet.x;
+  col = max((col - 0.18) * uSet.y + 0.18, 0.0);                  // contrast, about a middle grey
+  col = max(mix(vec3(dot(col, vec3(0.30, 0.59, 0.11))), col, uSet.z), 0.0);
+  col = col * uCast + uSet.w;
   col *= mask;
 
   // The glass. A tube's face is a mirror, weakly: it shows the room in front of it, which here
@@ -255,6 +264,8 @@ export function createCrtMaterial(map: THREE.Texture, opts: CrtOptions = {}): TH
       uSignal: { value: 1 },
       uRoll: { value: opts.roll ?? 0 },
       uTint: { value: new THREE.Color(opts.tint ?? 0xffffff) },
+      uSet: { value: new THREE.Vector4(1, 1, 1, 0) },
+      uCast: { value: new THREE.Vector3(1, 1, 1) },
       uPhosphor: { value: 1 },
       envMap: { value: null },
       uMirror: { value: 0 },

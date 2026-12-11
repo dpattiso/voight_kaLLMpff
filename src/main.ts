@@ -1,4 +1,4 @@
-import { ASHTRAY, EXAMINER, MACHINE, SUBJECT, gazeToward } from './scene/layout';
+import { ASHTRAY, EXAMINER, MACHINE, SUBJECT, gazeAcross, throughTheWindow } from './scene/layout';
 import type { Passing } from './sim/WindowWatcher';
 import * as THREE from 'three';
 import GUI from 'lil-gui';
@@ -7,6 +7,10 @@ import { ShaftsEffect } from './scene/Shafts';
 import { OcclusionEffect } from './scene/Occlusion';
 import { loadGraphics, saveGraphics, type Graphics } from './scene/graphics';
 import { Connection } from './game/connection';
+import { Corridor } from './scene/Corridor';
+import { PictureCheck, lookAtPicture } from './scene/pictureCheck';
+import { VIEWS, ZoomThrough } from './game/viewZoom';
+import { rollSerial, serialFor, type SerialMark } from './eye/serial';
 import {
   BloomEffect,
   ChromaticAberrationEffect,
@@ -20,7 +24,17 @@ import {
   VignetteEffect,
   BlendFunction,
 } from 'postprocessing';
-import { DEFAULT_LOOK, EyeRenderer, IRIS_PRESETS, loadEyeQuality, saveEyeQuality, scopeWide } from './eye/EyeRenderer';
+import {
+  DEFAULT_LOOK,
+  EyeRenderer,
+  type EyeLook,
+  IRIS_PRESETS,
+  MACHINE_LAMP,
+  gazeIntoWindow,
+  loadEyeQuality,
+  saveEyeQuality,
+  scopeWide,
+} from './eye/EyeRenderer';
 import { Readouts } from './crt/Readouts';
 import { Machine } from './machine/Machine';
 import { LightRig } from './scene/LightRig';
@@ -95,6 +109,8 @@ const room = buildRoom(scene, renderer);
 const lights = new LightRig();
 // everything that flies past outside the window
 const traffic = new Traffic();
+// the door in the wall behind the examiner, and whoever walks past it (Corridor.ts)
+const corridor = new Corridor(Math.random);
 scene.add(traffic.group);
 // The view out of the window, as a picture, for the subject's eye to reflect: what is
 // really out there, not a stand-in for it.
@@ -134,6 +150,11 @@ const scopePan = { x: 0, y: 0 };
 let monitorZoom = 1;
 const monitorPan = { x: 0, y: 0 };
 const MONITOR_CLOSEST = 4;
+/** How far the machine's left edge (past its two small screens) is from the middle of its main screen. */
+const MACHINE_LEFT = 3.7;
+/** The closest each view zooms. */
+const CLOSEST: Record<View, number> = { room: 1, monitor: MONITOR_CLOSEST, scope: 4.5 };
+const zoomThrough = new ZoomThrough();
 // The main screen: where it is, and where the camera goes to look at it close up (worked out in resize()).
 const SCREEN = { x: 0.45, y: 1.38, z: 1.815, width: 2.3 + 0.34, height: 1.725 + 0.34 };
 const closeCamera = new THREE.Vector3(SCREEN.x, SCREEN.y, 8);
@@ -273,6 +294,49 @@ function applyGraphics(level: Graphics): void {
 }
 applyGraphics(graphics);
 
+// The film picture checks itself, and if most of it is coming out black it finds which of
+// its parts is doing it and carries on without that part: see pictureCheck.ts. The parts
+// are in the order they would least be missed.
+const pictureCheck = new PictureCheck(
+  [
+    { name: 'smoothing', plainly: 'the smoothing of edges', set: (out) => (composer.multisampling = out ? 0 : 4) },
+    { name: 'glass', plainly: 'the clear glass of the ashtray', set: (out) => ashtray.setClear(!out) },
+    { name: 'occlusion', plainly: 'the shading in corners', set: (out) => (occlusionPass.enabled = !out) },
+    { name: 'lens', plainly: "the lens's depth of focus", set: (out) => (lensPass.enabled = !out) },
+    {
+      name: 'shafts',
+      plainly: 'the shafts of light in the air',
+      set: (out) => {
+        shaftsPass.enabled = !out;
+        paintedShafts = out ? 1 : 0;
+      },
+    },
+    {
+      name: 'film',
+      plainly: 'the film picture (it is the plain one now)',
+      set: (out) => {
+        applyGraphics(out ? 'plain' : 'film');
+        hud.setGraphics(graphics);
+      },
+    },
+  ],
+  (finding) => {
+    const cause = typeof finding.cause === 'string' ? finding.cause : finding.cause.name;
+    telemetry.event('picture-check', {
+      cause,
+      readings: finding.readings.map((r) => `${r.without} ${r.lit.toFixed(2)}`).join(', '),
+      view,
+      canvas: `${canvas.width}x${canvas.height}`,
+    });
+    if (typeof finding.cause !== 'string')
+      hud.showNotice(
+        `The picture was coming out black in this browser, so the game is now drawing it without ${finding.cause.plainly}. Choosing the picture again puts it back.`,
+      );
+  },
+);
+
+/** How finely the eye's own picture is drawn, as a sharpness: one of two steps (see resize). */
+let eyeDetail = MAX_RATIO;
 function resize(): void {
   const w = window.innerWidth,
     h = window.innerHeight;
@@ -298,7 +362,12 @@ function resize(): void {
   );
   screenPixels = 1.725 * pixelsPerUnit;
   // In the room the main screen covers about a third of the frame height. Either way, oversample it 1.5x.
-  eye.setHeight(Math.min(1152, (view === 'monitor' ? screenPixels : h * 0.34) * resolution.ratio * 1.5));
+  // (Not by the sharpness of the moment. That is adjusted every second or so on a machine that is struggling,
+  // and the eye's picture was remade at a new size each time: on the monitor its outline was seen to flutter.
+  // The eye is drawn at one of two sizes, and changes between them only when the sharpness has moved a long way.)
+  if (resolution.ratio < 0.7) eyeDetail = 0.75;
+  else if (resolution.ratio > 0.9) eyeDetail = MAX_RATIO;
+  eye.setHeight(Math.min(1152, (view === 'monitor' ? screenPixels : h * 0.34) * eyeDetail * 1.5));
 }
 window.addEventListener('resize', resize);
 resize();
@@ -312,6 +381,8 @@ const gui = new GUI({ title: 'VK debug' });
 gui.close();
 let consoleShown = DEBUG;
 if (!DEBUG) gui.hide();
+// (with ?debug, the room is also put where the browser's own console can get at it)
+if (DEBUG) Object.assign(window, { __vk: { scene, camera, renderer, room, lights, traffic, eye, corridor } });
 function toggleConsole(): void {
   consoleShown = !consoleShown;
   if (consoleShown) gui.show().open();
@@ -321,6 +392,13 @@ function toggleConsole(): void {
 const typing = (e: KeyboardEvent) =>
   e.target instanceof HTMLElement && !!e.target.closest('input, button, select, textarea');
 const EYE_ONLY = DEBUG && new URLSearchParams(window.location.search).has('eye');
+/** (and &wide=1.7 stands back from it, to show the whole eye from corner to corner) */
+const EYE_TAKES_IN = Number(new URLSearchParams(window.location.search).get('wide') ?? 1) || 1;
+/** (and &at=x,y looks at one part of it: &wide=0.5&at=-1.6,-0.2 is the inner corner, close) */
+const EYE_AT = (() => {
+  const at = new URLSearchParams(window.location.search).get('at')?.split(',').map(Number);
+  return at && at.length === 2 && at.every(Number.isFinite) ? { x: at[0], y: at[1] } : undefined;
+})();
 const ui = {
   iris: 'hazel',
   seed: 1,
@@ -370,6 +448,9 @@ function seatSubject(profile: SubjectProfile, character?: PublicCharacter, smoke
   // (everything about the eye that the subject's file leaves unsaid is settled from their own number)
   const own = character?.irisSeed ?? Math.round(Math.random() * 500) / 10;
   eye.setLook(character?.look ?? DEFAULT_LOOK, own);
+  // (one replicant in ten still has its maker's number on it, for an examiner who looks closely enough)
+  serial = serialFor(profile.nature);
+  eye.setSerial(serial);
   cigarette.light(smoker);
   sim.setModel(buildModel(profile, Math.random, character?.blink));
   readouts.aidLevel = aidLevelForDifficulty(ui.difficulty);
@@ -391,6 +472,18 @@ function seatSubject(profile: SubjectProfile, character?: PublicCharacter, smoke
 // What was asked this interview, with what the machine measured for each.
 // The subject has walked out: the chair is empty and the lens sees nothing.
 let subjectGone = false;
+/** The serial number the subject in the chair carries, if they carry one. */
+let serial: SerialMark | undefined;
+/** Where the eye is held turned, in the one-eye debug view. */
+let eyeHeld: { x: number; y: number; byHand?: boolean } | undefined;
+/** Where the eye has got to while it is being turned by hand (it goes after the stick as an eye does, quickly, and not in no time). */
+const handAt = new THREE.Vector2();
+let handLids = 0;
+/** Where the head is held, and how near the lens, by the sticks in the debug panel; and where it has got to. */
+let headHeld: { x: number; y: number } | undefined;
+let headNear: number | undefined;
+const headAt = new THREE.Vector2();
+let headNearNow = 1;
 let asked: AskedQuestion[] = [];
 let lastQuestion = '';
 
@@ -437,8 +530,185 @@ fEye.add(sim, 'manualBlink', 0, 1, 0.01);
 fEye.add(ui, 'blink');
 fEye.add(eye, 'lamp', 0, 2, 0.01);
 fEye.add(eye, 'fill', 0, 1, 0.01);
+// Two sticks, for the eye and for the head: drag in a pad and the eye looks that way (the lids going
+// with it, as they do), or the head moves that way in front of the lens. For seeing how the eye is
+// drawn when it is turned, and how the picture holds up when the subject will not sit still. Let go
+// and the subject has their eye and their head back, unless they are to be kept where they were put.
+{
+  const stick = { keep: false, near: 1 };
+  /** A pad with a knob in it. turned: where the knob is, -1..1 across and up; undefined when it is let go. */
+  const pad = (
+    says: string,
+    turned: (to: { across: number; up: number } | undefined) => void,
+    // (stays: it is left where it is put, whatever is ticked; home: where it starts and where a double click puts it)
+    stays?: { home: { across: number; up: number }; round?: boolean },
+  ) => {
+    const box = document.createElement('div');
+    box.title = says;
+    box.style.cssText =
+      'position:relative;width:150px;height:104px;margin:6px auto 8px;border:1px solid #4a6068;border-radius:6px;' +
+      'background:radial-gradient(circle at 50% 50%,#16242a 0,#0a1013 70%);touch-action:none;cursor:crosshair';
+    for (const line of ['left:50%;top:0;width:1px;height:100%', 'top:50%;left:0;height:1px;width:100%']) {
+      const hair = document.createElement('div');
+      hair.style.cssText = `position:absolute;${line};background:#2a3a40;pointer-events:none`;
+      box.appendChild(hair);
+    }
+    const knob = document.createElement('div');
+    knob.style.cssText =
+      'position:absolute;width:14px;height:14px;margin:-7px 0 0 -7px;border-radius:50%;background:#ffb347;' +
+      'box-shadow:0 0 6px #ffb347;pointer-events:none;left:50%;top:50%';
+    box.appendChild(knob);
+    const place = (across: number, up: number) => {
+      knob.style.left = `${50 + 50 * across}%`;
+      knob.style.top = `${50 - 50 * up}%`;
+    };
+    const letGo = () => {
+      place(stays?.home.across ?? 0, stays?.home.up ?? 0);
+      turned(stays?.home);
+    };
+    if (stays) place(stays.home.across, stays.home.up);
+    if (stays?.round) box.style.cssText += ';width:120px;height:120px;border-radius:50%';
+    const turnTo = (e: PointerEvent) => {
+      const edge = box.getBoundingClientRect();
+      let across = THREE.MathUtils.clamp(((e.clientX - edge.left) / edge.width) * 2 - 1, -1, 1),
+        up = THREE.MathUtils.clamp(1 - ((e.clientY - edge.top) / edge.height) * 2, -1, 1);
+      // (a round pad: the knob does not leave the circle)
+      const out = Math.hypot(across, up);
+      if (stays?.round && out > 1) {
+        across /= out;
+        up /= out;
+      }
+      place(across, up);
+      turned({ across, up });
+    };
+    box.addEventListener('pointerdown', (e) => {
+      box.setPointerCapture(e.pointerId);
+      turnTo(e);
+    });
+    box.addEventListener('pointermove', (e) => {
+      if (box.hasPointerCapture(e.pointerId)) turnTo(e);
+    });
+    const done = (e: PointerEvent) => {
+      if (box.hasPointerCapture(e.pointerId)) box.releasePointerCapture(e.pointerId);
+      if (!stick.keep && !stays) letGo();
+    };
+    box.addEventListener('pointerup', done);
+    box.addEventListener('pointercancel', done);
+    // (a double click puts it back in the middle and gives it back)
+    box.addEventListener('dblclick', letGo);
+    const label = document.createElement('div');
+    label.textContent = says;
+    label.style.cssText = 'padding:4px 8px 0;opacity:0.75';
+    fEye.$children.append(label, box);
+    return letGo;
+  };
+  /** How far each stick goes at its full travel, across and up, in the eye's picture. */
+  // (the eye as far as an eye goes: fifty degrees to either side and down, and rather less up, which is all a lid allows)
+  const REACH = { eye: { across: 1.06, up: 0.85, down: 1.06 }, head: { across: 0.55, up: 0.4 } };
+  const eyeBack = pad('turn the eye (drag)', (to) => {
+    eyeHeld = to && {
+      x: to.across * REACH.eye.across,
+      y: to.up * (to.up > 0 ? REACH.eye.up : REACH.eye.down),
+      byHand: true,
+    };
+  });
+  const headBack = pad('move the head (drag)', (to) => {
+    headHeld = to && { x: to.across * REACH.head.across, y: to.up * REACH.head.up };
+  });
+  // The machine's lamp. The pad is the eye seen from the lens: the knob is where the lamp stands round
+  // it. In the middle it shines straight in from the lens; at the rim it rakes across the eye from
+  // that side, level with its surface. It stays where it is put (a double click puts it back where
+  // the machine has it), and what is written under the pad is the setting, to be copied down.
+  const lampSays = document.createElement('div');
+  lampSays.style.cssText = 'padding:0 8px 6px;opacity:0.75;font-variant-numeric:tabular-nums';
+  pad(
+    'aim the lamp (drag; double click to reset)',
+    (to) => {
+      if (!to) return;
+      // (never quite level with the eye: light that only grazes it lights nothing)
+      const flat = Math.min(Math.hypot(to.across, to.up), 0.995);
+      const scale = flat / Math.max(Math.hypot(to.across, to.up), 1e-6);
+      const aim = new THREE.Vector3(to.across * scale, to.up * scale, Math.sqrt(1 - flat * flat));
+      (eye.uniforms.uLampDir.value as THREE.Vector3).copy(aim);
+      const hour = ((Math.round((Math.atan2(aim.x, aim.y) / (2 * Math.PI)) * 12) + 11) % 12) + 1;
+      const rise = THREE.MathUtils.radToDeg(Math.asin(aim.z));
+      lampSays.textContent =
+        flat < 0.03
+          ? `lamp: straight in from the lens (${aim.x.toFixed(2)}, ${aim.y.toFixed(2)}, ${aim.z.toFixed(2)})`
+          : `lamp: at ${hour} o'clock, ${rise.toFixed(0)}° off the eye's face (${aim.x.toFixed(2)}, ${aim.y.toFixed(2)}, ${aim.z.toFixed(2)})`;
+    },
+    { home: { across: MACHINE_LAMP.x, up: MACHINE_LAMP.y }, round: true },
+  )();
+  fEye.$children.append(lampSays);
+  fEye
+    .add(stick, 'keep')
+    .name('keep them where they are put')
+    .onChange((keep: boolean) => {
+      if (keep) return;
+      eyeBack();
+      headBack();
+    });
+  // (nearer the lens or further from it: 1 is where the subject sits, and gives that back to them)
+  fEye
+    .add(stick, 'near', 0.8, 1.25, 0.01)
+    .name('head nearer the lens')
+    .onChange((near: number) => {
+      headNear = Math.abs(near - 1) < 0.005 ? undefined : near;
+    });
+}
 fEye.close();
 
+// The monitor's own knobs: for finding a look for the picture on the main screen by trying. (They hold for
+// this visit only: when the look is found, the button copies the settings, to be made the machine's own.)
+{
+  const set = { brightness: 1, contrast: 1, colour: 1, black: 0, cast: '#ffffff', all: false };
+  const tube = machine.eyeScreen.uniforms;
+  const turned = () => {
+    const cast = new THREE.Color(set.cast);
+    machine.setScreenLook({ ...set, cast: [cast.r, cast.g, cast.b] }, set.all);
+  };
+  const fMonitor = gui.addFolder('Monitor');
+  fMonitor.add(set, 'brightness', 0.2, 3, 0.01).onChange(turned);
+  fMonitor.add(set, 'contrast', 0.4, 2.5, 0.01).onChange(turned);
+  fMonitor.add(set, 'colour', 0, 2.5, 0.01).name('colour (saturation)').onChange(turned);
+  fMonitor.add(set, 'black', -0.1, 0.3, 0.005).name('black level').onChange(turned);
+  fMonitor.addColor(set, 'cast').name('cast of the picture').onChange(turned);
+  fMonitor.add(set, 'all').name('the small screens too').onChange(turned);
+  // (and the tube itself)
+  fMonitor.add(tube.uLines, 'value', 80, 700, 1).name('scan lines');
+  fMonitor.add(tube.uNoise, 'value', 0, 0.4, 0.005).name('noise');
+  fMonitor.add(tube.uStatic, 'value', 0, 1, 0.01).name('interference');
+  fMonitor.add(tube.uBleach, 'value', 0, 1, 0.01).name('washed out');
+  fMonitor.add(tube.uRoll, 'value', 0, 1, 0.01).name('scan seen rolling');
+  fMonitor.add(tube.uCurve, 'value', 0, 0.3, 0.005).name('bulge of the glass');
+  fMonitor.add(tube.uTriads, 'value', 120, 900, 1).name('phosphor stripes');
+  fMonitor
+    .add(
+      {
+        copy: () => {
+          const now = {
+            ...set,
+            lines: tube.uLines.value as number,
+            noise: tube.uNoise.value as number,
+            interference: tube.uStatic.value as number,
+            washedOut: tube.uBleach.value as number,
+            rolling: tube.uRoll.value as number,
+            bulge: tube.uCurve.value as number,
+            stripes: tube.uTriads.value as number,
+          };
+          const text = JSON.stringify(now);
+          console.log('monitor settings', text);
+          void navigator.clipboard?.writeText(text).then(
+            () => hud.showNotice('Monitor settings copied.'),
+            () => hud.showNotice('Monitor settings are in the browser console.'),
+          );
+        },
+      },
+      'copy',
+    )
+    .name('copy these settings');
+  fMonitor.close();
+}
 const fAtmo = gui.addFolder('Atmosphere');
 fAtmo.add(ui, 'smoke', 0, 3, 0.01);
 fAtmo.add(ui, 'smokeSpeed', 0, 4, 0.01);
@@ -453,6 +723,22 @@ fAtmo.add({ flyer: () => lights.trigger() }, 'flyer').name('send a flyer past');
 fAtmo.add({ speeder: () => traffic.sendSpeeder() }, 'speeder').name('send a speeder past');
 fAtmo.add({ hauler: () => traffic.sendHauler() }, 'hauler').name('send the hauler past');
 fAtmo.add({ barge: () => traffic.sendBarge() }, 'barge').name('send the advert barge past');
+fAtmo.add({ blimp: () => ambience.blimp() }, 'blimp').name('play a blimp advert');
+fAtmo.add({ pass: () => corridor.send() }, 'pass').name('send somebody past the door');
+fAtmo.add({ meet: () => corridor.send('meet') }, 'meet').name('have two meet at the door');
+fAtmo.add({ pair: () => corridor.send('together') }, 'pair').name('send two past, talking');
+// (the serial number is made to be hard to find: these write one where it can be looked for, and light it up in pink)
+const serialShown = { pink: false };
+const writeSerial = (where: 'lash' | 'iris') => {
+  serial = { text: rollSerial(), where, at: where === 'iris' ? 0.06 : 0.2 };
+  eye.setSerial(serial, serialShown.pink);
+};
+fAtmo.add({ lash: () => writeSerial('lash') }, 'lash').name('write a serial on a lower lash');
+fAtmo.add({ iris: () => writeSerial('iris') }, 'iris').name('write a serial in the iris');
+fAtmo
+  .add(serialShown, 'pink')
+  .name('light the serial up in pink')
+  .onChange(() => eye.setSerial(serial, serialShown.pink));
 fAtmo.add(lights, 'traffic', 0, 4, 0.1).onChange((v: number) => {
   traffic.density = v;
 });
@@ -485,6 +771,58 @@ window.addEventListener('keydown', (e) => {
 });
 
 seatSubject(rollProfile());
+// (?debug&bare hides everything but the picture; &passer=x stands somebody still in the corridor, x along it
+// from the middle of the door's pane; &nodoor puts the corridor's light out; &view=monitor goes straight to the screen.
+// For looking at the door in the tubes' glass, in stills.)
+if (DEBUG) {
+  const asked = new URLSearchParams(window.location.search);
+  if (asked.has('bare')) {
+    const bare = document.createElement('style');
+    bare.textContent = 'body *:not(canvas) { visibility: hidden !important; }';
+    document.head.appendChild(bare);
+  }
+  if (asked.has('passer')) {
+    corridor.send();
+    // (&stride=0..1 is how far through a stride they are stood)
+    Object.assign(corridor.walkers[0], {
+      x: Number(asked.get('passer')) || 0,
+      speed: 1e-6,
+      pace: 1e-6,
+      top: 10,
+      step: 2 * (Number(asked.get('stride')) || 0.2),
+      // (&stout=1.4 and &coat set how they are built)
+      stout: Number(asked.get('stout')) || 1,
+      coat: asked.has('coat'),
+    });
+  }
+  // (&hem=0..1 hangs the door's shade that far up its pane: 1 is no shade at all, to see who is behind it)
+  if (asked.has('hem')) (eye.uniforms.uDoorShade.value as THREE.Vector2).x = Number(asked.get('hem')) || 0;
+  if (asked.has('nodoor')) (eye.uniforms.uDoorGlow.value as THREE.Vector3).set(0, 0, 0);
+  // (&doorglow=k makes the corridor's light k times what it is: to find it in a tube's glass)
+  if (asked.has('doorglow'))
+    (eye.uniforms.uDoorGlow.value as THREE.Vector3).multiplyScalar(Number(asked.get('doorglow')) || 1);
+  if (asked.get('view') === 'monitor') setView('monitor');
+}
+// (?debug&eye&look={...}&seed=n draws one eye, cut as given, with nothing over it: for looking at the cut of the lids)
+if (EYE_ONLY) {
+  const asked = new URLSearchParams(window.location.search);
+  const look = asked.get('look');
+  if (look) {
+    const seed = Number(asked.get('seed') ?? 3.3);
+    eye.setLook({ ...DEFAULT_LOOK, ...(JSON.parse(look) as Partial<EyeLook>) }, seed);
+    if (asked.has('own')) eye.setSeed(seed);
+    // (&lamp=x,y,z stands the machine's lamp there: the way to it, in the eye's picture)
+    const lampAt = asked.get('lamp')?.split(',').map(Number);
+    if (lampAt && lampAt.length === 3 && lampAt.every(Number.isFinite))
+      (eye.uniforms.uLampDir.value as THREE.Vector3).set(lampAt[0], lampAt[1], lampAt[2]).normalize();
+    // (&gaze=x,y holds the eye turned that way)
+    const held = asked.get('gaze')?.split(',').map(Number);
+    if (held && held.length === 2 && held.every(Number.isFinite)) eyeHeld = { x: held[0], y: held[1] };
+    const bare = document.createElement('style');
+    bare.textContent = 'body *:not(canvas) { visibility: hidden !important; }';
+    document.head.appendChild(bare);
+  }
+}
 
 // ---------- interview ----------
 let career = loadCareer();
@@ -508,6 +846,8 @@ const hud = new Hud({
     telemetry.event('music', { level });
   },
   setGraphics: (level) => {
+    // (chosen by hand: whatever the picture's check of itself had left out is put back, to be tried again)
+    pictureCheck.reset();
     applyGraphics(level);
     saveGraphics(level);
     telemetry.event('graphics', { level });
@@ -523,6 +863,7 @@ const hud = new Hud({
     telemetry.event('eye-quality', { quality });
   },
   setView: (to) => setView(to),
+  toggleFullscreen,
   newSubject: (difficulty) => startRound(difficulty),
   verdict: (call) => void interview.callVerdict(call),
   // a close-up is fitted to the part of the window the panels leave clear
@@ -585,59 +926,87 @@ hud.setView(view);
 clearArea = () => hud.clearArea;
 resize();
 
-function setView(to: View): void {
+/** zoom: how far in the view starts (for one reached by zooming out of the view beyond it). */
+function setView(to: View, zoom = 1): boolean {
   // the scope looks at whoever is in the chair
   if (to === 'scope' && subjectGone) {
     hud.showNotice('Nobody is at the lens.');
     hud.setView(view);
-    return;
+    return false;
   }
   view = to;
+  zoomThrough.reset();
   if (to === 'scope') zoomSoft = 0.6; // (and it has to find it when the scope is first put to the eye)
-  scopeZoom = 1;
+  scopeZoom = to === 'scope' ? zoom : 1;
   scopePan.x = scopePan.y = 0;
-  monitorZoom = 1;
+  monitorZoom = to === 'monitor' ? zoom : 1;
   monitorPan.x = monitorPan.y = 0;
   hud.setView(to);
   resize(); // the eye is drawn sharper for a close-up
   telemetry.event('view', { view: to });
+  return true;
 }
+/** The whole window, or back out of it, where the browser allows. */
+function toggleFullscreen(): void {
+  if (document.fullscreenElement) void document.exitFullscreen();
+  else
+    void document.documentElement
+      .requestFullscreen?.()
+      .catch(() => hud.showNotice('This browser would not go full screen.'));
+}
+document.addEventListener('fullscreenchange', () => hud.setFullscreen(!!document.fullscreenElement));
 window.addEventListener('keydown', (e) => {
+  // (the plain keys are for the game only when nobody is writing in a box, and not with a modifier held)
+  const writing = e.target instanceof HTMLElement && !!e.target.closest('input, textarea, select');
+  const plain = !writing && !e.ctrlKey && !e.metaKey && !e.altKey;
   if (e.key === 'F2' || e.key === 'F3') {
     e.preventDefault();
     const wanted: View = e.key === 'F2' ? 'scope' : 'monitor';
     setView(view === wanted ? 'room' : wanted);
+  } else if (plain && (e.key === '1' || e.key === '2' || e.key === '3')) {
+    e.preventDefault();
+    setView(VIEWS[Number(e.key) - 1]);
+  } else if (plain && e.key.toLowerCase() === 'f') {
+    e.preventDefault();
+    toggleFullscreen();
   } else if (e.key === 'Escape' && view !== 'room' && !hud.modalOpen) setView('room');
 });
 canvas.addEventListener(
   'wheel',
   (e) => {
-    if (view === 'room') return;
     e.preventDefault();
     const by = Math.exp(-e.deltaY * 0.0012);
+    // within the view as far as it goes; pushed against its stop, through to the next (viewZoom.ts)
+    const was = view === 'scope' ? scopeZoom : view === 'monitor' ? monitorZoom : 1;
+    const turned = zoomThrough.turn(view, was, CLOSEST[view], by, performance.now(), CLOSEST);
+    if (turned.to) {
+      setView(turned.to, turned.zoom);
+      return;
+    }
     if (view === 'scope') {
-      const was = scopeZoom;
-      scopeZoom = THREE.MathUtils.clamp(scopeZoom * by, 1, 4.5);
+      scopeZoom = turned.zoom;
       // the lens has been moved: the picture goes soft, and the focus has to find the eye again
       zoomSoft = THREE.MathUtils.clamp(zoomSoft + ZOOM_SOFTENS * Math.log(scopeZoom / was), -0.9, 0.9);
-    } else monitorZoom = THREE.MathUtils.clamp(monitorZoom * by, 1, MONITOR_CLOSEST);
+    } else if (view === 'monitor') monitorZoom = turned.zoom;
     boundMonitorPan();
   },
   { passive: false },
 );
 /** How far the monitor view can be moved off centre at this zoom, and how many screen pixels a unit of the room is there. */
-function monitorRoom(): { x: number; y: number; pixelsPerUnit: number } {
+function monitorRoom(): { x: number; left: number; y: number; pixelsPerUnit: number } {
   const vHalf = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
   const half = (closeCamera.z - SCREEN.z) * vHalf; // half the height seen at the screen, with no zoom
   return {
     x: half * camera.aspect * (1 - 1 / monitorZoom),
+    // (to the left there are the two small screens: zoomed in, the picture can be taken over as far as the machine's left edge)
+    left: Math.max(half * camera.aspect * (1 - 1 / monitorZoom), MACHINE_LEFT - (half * camera.aspect) / monitorZoom),
     y: half * (1 - 1 / monitorZoom),
     pixelsPerUnit: (window.innerHeight * monitorZoom) / (2 * half),
   };
 }
 function boundMonitorPan(): void {
   const room = monitorRoom();
-  monitorPan.x = THREE.MathUtils.clamp(monitorPan.x, -room.x, room.x);
+  monitorPan.x = THREE.MathUtils.clamp(monitorPan.x, -room.left, room.x);
   monitorPan.y = THREE.MathUtils.clamp(monitorPan.y, -room.y, room.y);
 }
 // Dragging moves the picture with the pointer.
@@ -774,9 +1143,21 @@ interview
   .catch((err: unknown) => hud.showNotice(`Could not load subjects: ${err instanceof Error ? err.message : err}`));
 
 // ---------- telemetry: a record that outlives a crash ----------
+/** For the log: the least of the picture seen lit, the most seen black, and its lowest middle level (-1 each when it was not looked at). */
+function pictureSeen(): { lit: number; black: number; median: number } {
+  const worst = pictureCheck.takeWorst();
+  return worst
+    ? { lit: Number(worst.lit.toFixed(2)), black: Number(worst.black.toFixed(2)), median: worst.median }
+    : { lit: -1, black: -1, median: -1 };
+}
 const telemetry = new Telemetry(() => ({
   ratio: Number(resolution.ratio.toFixed(2)),
   canvas: `${canvas.width}x${canvas.height}`,
+  picture: graphics,
+  view,
+  // the picture's own check of itself: the worst seen since the last report, and what it is being drawn without
+  ...pictureSeen(),
+  without: pictureCheck.leftOut.join(' '),
   textures: renderer.info.memory.textures,
   geometries: renderer.info.memory.geometries,
   programs: renderer.info.programs?.length ?? 0,
@@ -830,6 +1211,8 @@ const FOCUS_REACH = 6;
 const FOCUS_SEEKS = 5.5;
 let frameIndex = 0;
 const roomCamera = new THREE.Vector3();
+/** Where the subject looks when they look the other way from the window. */
+const ACROSS_THE_ROOM = gazeAcross();
 // what the instruments are left reading once the chair is empty
 const stilled = { ...sim.bio };
 const aim = new THREE.Vector3();
@@ -846,6 +1229,12 @@ function frame(): void {
   const t = clock.elapsedTime;
 
   traffic.update(dt);
+  // the corridor behind the examiner's left shoulder: who is passing the door, for the eye to mirror, and what is heard of them
+  for (const heard of corridor.update(dt)) {
+    if (heard.kind === 'step') ambience.footstep(heard.loud, heard.pan, heard.heavy);
+    else ambience.murmur(heard.seconds, heard.loud, heard.pan, heard.voices);
+  }
+  eye.setPassing(corridor.inThePane());
   lights.setTraffic(traffic.shadow, traffic.beam, traffic.glow);
   lights.update(dt);
   room.light(lights.state, t);
@@ -868,10 +1257,12 @@ function frame(): void {
   if (!subjectGone)
     // (what is in the window for the examiner is what is taken to be in it for the subject: see windowView)
     for (const sight of traffic.sightsFrom(EXAMINER)) {
-      const gaze = gazeToward(sight.at);
+      // (the eye turns to where the thing is mirrored in it: to the middle of the craft, in the middle of its own reflection)
+      const seenAt = throughTheWindow(EXAMINER, sight.at);
+      const gaze = gazeIntoWindow(seenAt.u, seenAt.v);
       passing.push({ id: sight.id, kind: sight.kind, near: sight.near, gazeX: gaze.x, gazeY: gaze.y });
     }
-  sim.see(passing);
+  sim.see(passing, ACROSS_THE_ROOM);
   sim.update(dt);
   const bio = sim.bio;
 
@@ -886,6 +1277,32 @@ function frame(): void {
     smokeRise: cigarette.smokeRise,
   };
   eye.update(live);
+  if (eyeHeld?.byHand) {
+    // (turned by the stick in the debug panel: the eye goes after it, the lids after the eye, and it still blinks)
+    handAt.x += (eyeHeld.x - handAt.x) * (1 - Math.exp(-dt / 0.045));
+    handAt.y += (eyeHeld.y - handAt.y) * (1 - Math.exp(-dt / 0.045));
+    (eye.uniforms.uGaze.value as THREE.Vector2).copy(handAt);
+    handLids += (handAt.y - handLids) * (1 - Math.exp(-dt / 0.16));
+    eye.uniforms.uLidFollow.value = handLids;
+  } else if (eyeHeld) {
+    (eye.uniforms.uGaze.value as THREE.Vector2).set(eyeHeld.x, eyeHeld.y);
+    eye.uniforms.uLidFollow.value = eyeHeld.y;
+    eye.uniforms.uBlink.value = 0;
+  } else {
+    // (so that the stick, when it is next taken up, starts from where the eye is)
+    handAt.copy(eye.uniforms.uGaze.value as THREE.Vector2);
+    handLids = eye.uniforms.uLidFollow.value as number;
+  }
+  // (and the head, which is heavier: it comes after its stick over a fifth of a second)
+  if (headHeld) {
+    headAt.x += (headHeld.x - headAt.x) * (1 - Math.exp(-dt / 0.2));
+    headAt.y += (headHeld.y - headAt.y) * (1 - Math.exp(-dt / 0.2));
+    (eye.uniforms.uHead.value as THREE.Vector2).copy(headAt);
+  } else headAt.copy(eye.uniforms.uHead.value as THREE.Vector2);
+  if (headNear !== undefined) {
+    headNearNow += (headNear - headNearNow) * (1 - Math.exp(-dt / 0.25));
+    eye.uniforms.uHeadScale.value = headNearNow;
+  } else headNearNow = eye.uniforms.uHeadScale.value as number;
 
   // The eye camera: exposure catches up with a change in light over about a second,
   // so a flyer's beam flares the picture and its passing leaves it briefly dark;
@@ -907,6 +1324,8 @@ function frame(): void {
   // with the chair empty the instruments hold their last trace and the bellows stop
   if (!subjectGone) readouts.update(dt, bio, sim.records);
   ambience.update(dt, subjectGone ? stilled : bio);
+  // (right up against the main screen its tube can be heard: only there)
+  ambience.setTubeNear(view === 'monitor' ? (closeUp * (monitorZoom - 1)) / (CLOSEST.monitor - 1) : 0);
   machine.update(t, subjectGone ? stilled : bio);
 
   smokeTime += dt * ui.smokeSpeed;
@@ -935,7 +1354,9 @@ function frame(): void {
   for (const l of smokeLayers) l.present(smokeTime);
 
   // slow handheld drift; for the close-up the camera pushes in on the main screen and steadies
-  closeUp += ((view === 'monitor' ? 1 : 0) - closeUp) * (1 - Math.exp(-dt / 0.28));
+  // (the scope is further in again than the monitor: the room's camera stays pushed in behind it, so that
+  // coming back out of the scope lands on the monitor as it was left, and not on a move in from across the room)
+  closeUp += ((view === 'room' ? 0 : 1) - closeUp) * (1 - Math.exp(-dt / 0.28));
   const push = closeUp * closeUp * (3 - 2 * closeUp);
   const drift = 1 - 0.85 * push;
   roomCamera.set(0.3 + 0.14 * drift * Math.sin(t * 0.11), 1.75 + 0.05 * drift * Math.sin(t * 0.17 + 1.0), CAM_DIST);
@@ -952,13 +1373,15 @@ function frame(): void {
   camera.lookAt(aim);
 
   // ?debug&eye shows the eye texture alone, full screen
-  if (EYE_ONLY) eye.renderToScreen(renderer);
+  if (EYE_ONLY) eye.renderToScreen(renderer, EYE_TAKES_IN, EYE_AT);
   else if (view !== 'scope') {
     // the table is lit by the machine and mirrors the room, so both are brought up to date first
     room.table.setLamps(machine.lamps);
     room.table.reflect(renderer, scene, camera);
     composer.render(dt);
-  } else
+    pictureCheck.frame(graphics === 'film' || pictureCheck.searching, () => lookAtPicture(renderer.getContext()));
+  } else {
+    pictureCheck.frame(false, () => ({ lit: 1, black: 0, median: 255 }));
     eye.renderScope(renderer, {
       zoom: scopeZoom,
       pan: scopePan,
@@ -966,6 +1389,7 @@ function frame(): void {
       // the focus puller is always a moment behind a subject who leans in or back, and never quite still
       defocus: FOCUS_REACH * (bio.headScale - focus) + 0.012 * Math.sin(t * 0.7) * Math.sin(t * 0.23) + zoomSoft,
     });
+  }
   // (drawn last, for the next frame's eye: by then the room's own drawing is done with)
   windowView.render(renderer, scene);
   // (a pan the scope could not use is not kept, so the picture answers at once when dragged back)

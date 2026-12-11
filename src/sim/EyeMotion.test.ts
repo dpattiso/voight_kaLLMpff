@@ -93,6 +93,39 @@ describe('eye motion', () => {
 });
 
 describe('blinks', () => {
+  it('is seen to shut, and not in one jump, however slowly the game is drawn', () => {
+    for (const fps of [20, 30, 60]) {
+      const frames = run({ ...calm, blinkFlutter: 0 }, 120, fps);
+      let blinks = 0;
+      for (let i = 1; i < frames.length; i++) {
+        if (frames[i - 1].blink !== 0 || frames[i].blink === 0) continue;
+        // one blink, from the first frame the lid is down at all to the last
+        let end = i;
+        while (end < frames.length && frames[end].blink > 0) end++;
+        if (end === frames.length) break;
+        const lids = frames.slice(i, end).map((f) => f.blink);
+        const most = Math.max(...lids);
+        const top = lids.indexOf(most);
+        blinks++;
+        // the lid is part of the way down before it is all the way down
+        expect(top, `at ${fps} a second: ${lids.join(' ')}`).toBeGreaterThanOrEqual(1);
+        expect(lids[0], `at ${fps} a second: ${lids.join(' ')}`).toBeLessThanOrEqual(0.62);
+        // and part of the way up before it is open again
+        expect(lids.length - 1 - top).toBeGreaterThanOrEqual(2);
+      }
+      expect(blinks).toBeGreaterThan(5);
+    }
+  });
+
+  it('is all but the same at 60 frames a second for being held back at 30', () => {
+    // (at 120 a second every frame is one step of the motion, and what is shown is the motion itself)
+    const shown = run({ ...calm, blinkFlutter: 0 }, 120, 60);
+    const itself = run({ ...calm, blinkFlutter: 0 }, 120, 120);
+    let apart = 0;
+    for (let i = 0; i < shown.length; i++) apart = Math.max(apart, Math.abs(shown[i].blink - itself[2 * i + 1].blink));
+    expect(apart).toBeLessThan(0.05);
+  });
+
   it('happen a few times a minute and fully reopen', () => {
     const frames = run(calm, 60);
     let blinks = 0;
