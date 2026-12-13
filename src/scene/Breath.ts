@@ -643,6 +643,14 @@ export class BreathFluid {
     this.step(renderer, dt);
   }
 
+  /**
+   * Run the air on by so many seconds at once, as it stands: so that when it is first seen it has
+   * been going for a while, and is not an empty room that smoke is only now coming into.
+   */
+  run(renderer: THREE.WebGLRenderer, seconds: number): void {
+    for (let t = 0; t < seconds; t += 1 / 30) this.step(renderer, 1 / 30);
+  }
+
   /** Empty the block. */
   empty(renderer: THREE.WebGLRenderer): void {
     this.clear(renderer);

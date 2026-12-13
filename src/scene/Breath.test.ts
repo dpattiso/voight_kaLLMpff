@@ -235,6 +235,9 @@ describe('a cigarette left burning in the ashtray', () => {
     // ten centimetres a second at the most: not a jet (it was thirty and more, and looked like one)
     expect(THREAD_SMOKE.fastest).toBeLessThanOrEqual(1.2);
     expect(THREAD_SMOKE.speed).toBeLessThan(0.6);
+    // the room's slow currents bend it, but far less than its own rising carries it: it leans, it is not swept flat
+    expect(THREAD_SMOKE.currents).toBeGreaterThan(0);
+    expect(THREAD_SMOKE.currents).toBeLessThan(0.2 * THREAD_SMOKE.fastest);
     // straight for the first hand's length, wavering above that
     expect(THREAD_SMOKE.wavers[0]).toBeGreaterThan(0.5);
     expect(THREAD_SMOKE.wavers[1]).toBeGreaterThan(THREAD_SMOKE.wavers[0] + 1);

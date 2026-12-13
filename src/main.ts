@@ -312,6 +312,9 @@ composer.addPass(new EffectPass(camera, bloom, halation, chroma, vignette, tone,
 let graphics: Graphics = loadGraphics(GPU);
 /** How much the painted shafts in the smoke sheets show: they stand in for the traced ones when those are off. */
 let paintedShafts = 1;
+/** How many seconds of smoke there already are in the air when it is first seen, and what is waiting to be given them. */
+const SMOKE_SEEDED = 10;
+const smokeToSeed = { room: false, breath: false };
 function applyGraphics(level: Graphics): void {
   graphics = level;
   const film = level === 'film';
@@ -331,6 +334,7 @@ function applyGraphics(level: Graphics): void {
   // and is the painted thread where there is not)
   ashtray.smoke.visible = !film;
   threadSmoke.on = film;
+  if (film) smokeToSeed.room = true;
   breath.setThread(film ? threadSmoke.top : undefined);
   breath.shown = film;
 }
@@ -513,6 +517,8 @@ function seatSubject(profile: SubjectProfile, character?: PublicCharacter, smoke
   // (one replicant in ten still has its maker's number on it, for an examiner who looks closely enough)
   serial = serialFor(profile.nature);
   eye.setSerial(serial);
+  // (somebody who comes in smoking has been smoking: their last breath is already in the air)
+  if (smoker) smokeToSeed.breath = true;
   cigarette.light(
     smoker,
     character?.smoking?.manner ?? mannerOf(profile.temperament),
@@ -1444,6 +1450,16 @@ function frame(): void {
   breathWas = bio.breath;
   bellowsRise += (THREE.MathUtils.clamp(breathing, -3, 3) - bellowsRise) * (1 - Math.exp(-dt / 0.15));
   breath.setBellows(bellowsAt, bellowsRise);
+  // Smoke that is there when the picture comes up has been there a while. The cigarette in the ashtray
+  // has been burning, and a subject who smokes has been smoking: so the air is run on ten seconds before
+  // it is first shown, and is never an empty room with smoke just starting into it.
+  if (smokeToSeed.breath) {
+    breath.exhale(cigarette.manner, 'aside');
+    eyeSmoke.breathed('aside');
+  }
+  if (smokeToSeed.room || smokeToSeed.breath) breath.run(renderer, SMOKE_SEEDED);
+  if (smokeToSeed.room && threadSmoke.on) threadSmoke.settle(renderer, SMOKE_SEEDED);
+  smokeToSeed.room = smokeToSeed.breath = false;
   breath.update(renderer, dt);
   threadSmoke.update(renderer, dt);
   eyeSmoke.update(renderer, dt);

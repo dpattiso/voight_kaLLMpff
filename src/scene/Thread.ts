@@ -36,6 +36,8 @@ export const THREAD_SMOKE = {
   fades: 9,
   warmthFades: 3.5,
   /** How hard the thread is jostled, once it is well clear of the lit end: where it begins to waver, and by what height it is breaking up. */
+  /** How hard the room's slow air currents push it sideways (the room's units a second, each second). */
+  currents: 0.09,
   wanders: 0.6,
   wavers: [1.0, 2.6],
   /** How much of the room's sideways air this block's air takes on, and how quickly. */
@@ -144,6 +146,7 @@ uniform float uTipWide;
 uniform float uTipGoes;              // how fast the smoke leaves the lit end, in cells a second
 uniform float uLifts;
 uniform float uWanders;
+uniform float uCurrents;             // how hard the room's slow currents push it sideways, in cells a second, each second
 uniform vec2 uWavers;                // where above the lit end it begins to waver, and where it is breaking up (cells)
 uniform float uTakes;
 uniform float uFollows;
@@ -158,6 +161,14 @@ void main() {
   vec3 knot = floor(c / 5.0) + floor(uTime * 2.5) * vec3(3.0, 7.0, 5.0);
   vec3 jostle = fract(sin(vec3(dot(knot, vec3(17.13, 61.71, 43.37)), dot(knot, vec3(29.31, 13.97, 71.83)), dot(knot, vec3(53.77, 37.19, 11.03)))) * 43758.5453) - 0.5;
   going += uDt * uWanders * smoothstep(uWavers.x, uWavers.y, c.y - uTipAt.y) * clamp(smoke.r * 6.0, 0.0, 1.0) * jostle * vec3(1.0, 0.35, 1.0);
+  // No room's air is still. Slow currents cross it, this way at one height and that way at another,
+  // shifting all the time: far too gentle to feel, and enough to bend a thread of smoke into a long
+  // lazy S that never keeps its shape. (Hardly at all just over the lit end, and more the higher.)
+  float high = c.y - uTipAt.y;
+  vec2 current = vec2(
+    sin(high * 0.11 + uTime * 0.9) + 0.6 * sin(high * 0.23 - uTime * 1.7 + 1.3),
+    sin(high * 0.13 - uTime * 0.7 + 2.1) + 0.6 * sin(high * 0.29 + uTime * 1.3 + 0.4));
+  going.xz += uDt * uCurrents * smoothstep(0.1 * uWavers.x, 1.2 * uWavers.x, high) * current;
   // the room's air blows through it: sideways, this air goes as the room's does here
   vec3 wind = breathAt(tRoomAir, ((uBoxMin + c * uCell - uRoomMin) / uRoomSize) * GRID).xyz * uRoomCell / uCell * uTakes;
   // (not just over the lit end, where it is hottest and goes straightest)
@@ -332,6 +343,7 @@ export class ThreadFluid {
       uTipGoes: { value: 0 },
       uLifts: { value: 0 },
       uWanders: { value: 0 },
+      uCurrents: { value: 0 },
       uWavers: { value: new THREE.Vector2() },
       uTakes: { value: 0 },
       uFollows: { value: 1 },
@@ -418,6 +430,7 @@ export class ThreadFluid {
     u.uTipGoes.value = s.speed * perUnit;
     u.uLifts.value = s.lifts * perUnit;
     u.uWanders.value = s.wanders * perUnit;
+    u.uCurrents.value = s.currents * perUnit;
     (u.uWavers.value as THREE.Vector2).set(s.wavers[0] * perUnit, s.wavers[1] * perUnit);
     u.uTakes.value = s.takes;
     u.uFollows.value = s.follows;
