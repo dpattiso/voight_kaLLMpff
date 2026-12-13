@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import GUI from 'lil-gui';
 import { HalationEffect, PrintEffect } from './scene/Film';
 import { ShaftsEffect } from './scene/Shafts';
+import { ThreadFluid } from './scene/Thread';
 import { type Aim, BELLOWS, BREATH, BreathFluid, PUFF_KINDS, type Puff } from './scene/Breath';
 import { OcclusionEffect } from './scene/Occlusion';
 import { loadGraphics, saveGraphics, type Graphics } from './scene/graphics';
@@ -254,6 +255,9 @@ const breath = new BreathFluid(
   // (and the lens itself, for those who mean to blow it there)
   LENS,
 );
+// (The cigarette in the ashtray has a block of its own, finely cut: its smoke is a thread, and the room's
+// block cannot hold a thread. Thread.ts.)
+const threadSmoke = new ThreadFluid(breath, ashtray.tip);
 // (and what the lens sees of it across the eye is that same smoke, worked out again finely: EyeSmoke.ts)
 const eyeSmoke = new EyeSmoke(breath, LENS, SUBJECT);
 
@@ -271,6 +275,7 @@ composer.addPass(occlusionPass);
 const shafts = new ShaftsEffect(camera, room.key, -11.9, room.opening);
 const shaftsPass = new EffectPass(camera, shafts);
 shafts.breath = breath;
+shafts.thread = threadSmoke;
 const lens = new DepthOfFieldEffect(camera, {
   focusDistance: 9.4,
   focusRange: 13,
@@ -325,7 +330,8 @@ function applyGraphics(level: Graphics): void {
   // (the cigarette in the ashtray: its smoke is in the room's fluid with the subject's, where there is one,
   // and is the painted thread where there is not)
   ashtray.smoke.visible = !film;
-  breath.setThread(film ? ashtray.tip : undefined);
+  threadSmoke.on = film;
+  breath.setThread(film ? threadSmoke.top : undefined);
   breath.shown = film;
 }
 applyGraphics(graphics);
@@ -436,6 +442,7 @@ if (DEBUG)
       eyeSmoke,
       cigarette,
       forcePuff,
+      threadSmoke,
     },
   });
 function toggleConsole(): void {
@@ -1438,6 +1445,7 @@ function frame(): void {
   bellowsRise += (THREE.MathUtils.clamp(breathing, -3, 3) - bellowsRise) * (1 - Math.exp(-dt / 0.15));
   breath.setBellows(bellowsAt, bellowsRise);
   breath.update(renderer, dt);
+  threadSmoke.update(renderer, dt);
   eyeSmoke.update(renderer, dt);
   eye.setSmoke(eyeSmoke.active ? eyeSmoke.texture : null);
   const live = {

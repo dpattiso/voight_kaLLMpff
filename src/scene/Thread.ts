@@ -1,0 +1,467 @@
+import * as THREE from 'three';
+import { BREATH_BOX, type BreathFluid, breathLookup } from './Breath';
+import { Stage, fullscreenVertex } from './screen';
+
+// The thread of smoke from a cigarette left burning.
+//
+// It is a thin thing: a few millimetres across where it leaves the lit end, and for a hand's
+// length above that. The room's own block of air (Breath.ts) is cut a centimetre to a cell, and
+// cannot hold anything so fine: whatever is put into it is at once a cell wide, and a thread
+// becomes a column. So the thread has a block of its own, small and five times as finely cut,
+// standing over the ashtray: a little way round the lit end, and up as far as a thread stays a
+// thread. It is worked out the same way the room's is (the air carries itself and its smoke; warm
+// smoke rises; and the air goes nowhere it cannot), and the room's air blows through it: what the
+// room's fluid says the air is doing there, sideways, this block's air does too. So a breath
+// sent that way bends the thread, and the draught leans it.
+//
+// At the top of its block the thread is let go, and the room's fluid takes the smoke on from there
+// as the loose, spreading thing it has by then become.
+
+/** The block: how many cells each way, and how its layers are laid out as tiles. Five to one of the room's cells. */
+export const THREAD_GRID = { x: 39, y: 143, z: 39, tilesX: 8, tilesY: 5 };
+/** How big the block is, and how far below the cigarette's lit end it starts. */
+export const THREAD_BOX = { size: new THREE.Vector3(0.9, 3.3, 0.9), below: 0.12 };
+
+/** How the thread behaves. Lengths in the room's units (a tenth of a metre), times in seconds. */
+export const THREAD_SMOKE = {
+  /** How wide the lit end is (three millimetres), how fast the smoke leaves it, and how much smoke and warmth a second of burning gives. */
+  wide: 0.03,
+  speed: 0.5,
+  smoke: 11,
+  warmth: 6,
+  /** How hard warmth lifts the air; and the fastest the air goes (a thread climbs at a walking finger's pace, not a jet's). */
+  lifts: 0.7,
+  fastest: 1.1,
+  /** How long smoke and warmth last, left to themselves. */
+  fades: 9,
+  warmthFades: 3.5,
+  /** How hard the thread is jostled, once it is well clear of the lit end: where it begins to waver, and by what height it is breaking up. */
+  wanders: 0.6,
+  wavers: [1.0, 2.6],
+  /** How much of the room's sideways air this block's air takes on, and how quickly. */
+  takes: 0.3,
+  follows: 1.5,
+  /** How many times the pressure is gone over at each step. */
+  settles: 10,
+};
+
+const { x: NX, y: NY, z: NZ, tilesX: TX, tilesY: TY } = THREAD_GRID;
+/** The size of the picture the block is kept in. */
+export const THREAD_ATLAS = { width: NX * TX, height: NY * TY };
+
+/** Looking the thread's block up from a shader, by a place in it measured in cells. */
+export const threadLookup = /* glsl */ `
+const vec3 THREAD_GRID = vec3(${NX}.0, ${NY}.0, ${NZ}.0);
+const vec2 THREAD_TILES = vec2(${TX}.0, ${TY}.0);
+const vec2 THREAD_ATLAS = vec2(${NX * TX}.0, ${NY * TY}.0);
+vec2 threadTile(float layer) {
+  return vec2(mod(layer, THREAD_TILES.x), floor(layer / THREAD_TILES.x)) * THREAD_GRID.xy;
+}
+vec4 threadAt(highp sampler2D block, vec3 p) {
+  p = clamp(p, vec3(0.5), THREAD_GRID - 0.5);
+  float z = p.z - 0.5;
+  float below = floor(z);
+  float above = min(below + 1.0, THREAD_GRID.z - 1.0);
+  return mix(texture2D(block, (threadTile(below) + p.xy) / THREAD_ATLAS), texture2D(block, (threadTile(above) + p.xy) / THREAD_ATLAS), z - below);
+}
+`;
+
+const common = /* glsl */ `
+${threadLookup}
+// the cell this point of the picture is: its middle, in cells
+vec3 here() {
+  vec2 tile = floor(gl_FragCoord.xy / THREAD_GRID.xy);
+  return vec3(gl_FragCoord.xy - tile * THREAD_GRID.xy, tile.x + tile.y * THREAD_TILES.x + 0.5);
+}
+bool outside(vec3 c) {
+  return any(lessThan(c, vec3(0.0))) || any(greaterThan(c, THREAD_GRID));
+}
+vec4 cell(highp sampler2D block, vec3 c) {
+  c = clamp(c, vec3(0.5), THREAD_GRID - 0.5);
+  return texelFetch(block, ivec2(threadTile(floor(c.z)) + floor(c.xy)), 0);
+}
+`;
+
+const carryFragment = /* glsl */ `
+${common}
+uniform highp sampler2D tAir;
+uniform highp sampler2D tCarried;
+uniform float uDt;
+uniform vec4 uKeeps;
+void main() {
+  vec3 c = here();
+  gl_FragColor = threadAt(tCarried, c - uDt * cell(tAir, c).xyz) * uKeeps;
+}
+`;
+
+// (carried forward and back, and half the smear between the two taken off: as in Breath.ts. A thread
+// two cells wide would not last a second otherwise.)
+const sharpFragment = /* glsl */ `
+${common}
+uniform highp sampler2D tAir;
+uniform highp sampler2D tWas;
+uniform highp sampler2D tThere;
+uniform highp sampler2D tBack;
+uniform float uDt;
+uniform vec4 uKeeps;
+uniform vec3 uTipAt;               // the lit end, in cells
+uniform float uTipWide;
+uniform vec2 uPuts;                // what a second of burning adds there: smoke, and warmth
+void main() {
+  vec3 c = here();
+  vec4 better = cell(tThere, c) + 0.5 * (cell(tWas, c) - cell(tBack, c));
+  vec3 corner = floor(c - uDt * cell(tAir, c).xyz - 0.5) + 0.5;
+  vec4 least = vec4(1e9), most = vec4(-1e9);
+  for (int k = 0; k < 8; k++) {
+    vec4 one = cell(tWas, corner + vec3(float(k & 1), float((k >> 1) & 1), float((k >> 2) & 1)));
+    least = min(least, one);
+    most = max(most, one);
+  }
+  vec4 carried = clamp(better, least, most) * uKeeps;
+  // (it is let go as it comes to the top of the block: the room's fluid has it from there)
+  carried *= smoothstep(THREAD_GRID.y - 1.0, THREAD_GRID.y - 14.0, c.y);
+  vec3 off = (c - uTipAt) / uTipWide;
+  carried.rg += uPuts * uDt * exp(-dot(off, off));
+  gl_FragColor = carried;
+}
+`;
+
+const pushFragment = /* glsl */ `
+${common}
+${breathLookup}
+uniform highp sampler2D tAir;
+uniform highp sampler2D tSmoke;      // r how much smoke, g how warm
+uniform highp sampler2D tRoomAir;    // the room's own air, which blows through this block
+uniform vec3 uRoomMin;
+uniform vec3 uRoomSize;
+uniform vec3 uRoomCell;
+uniform vec3 uBoxMin;
+uniform vec3 uCell;
+uniform float uDt;
+uniform float uTime;
+uniform vec3 uTipAt;
+uniform float uTipWide;
+uniform float uTipGoes;              // how fast the smoke leaves the lit end, in cells a second
+uniform float uLifts;
+uniform float uWanders;
+uniform vec2 uWavers;                // where above the lit end it begins to waver, and where it is breaking up (cells)
+uniform float uTakes;
+uniform float uFollows;
+uniform float uFastest;
+void main() {
+  vec3 c = here();
+  vec3 going = cell(tAir, c).xyz;
+  vec2 smoke = cell(tSmoke, c).rg;
+  going.y += uDt * uLifts * smoke.g;
+  // It climbs straight, a line, for the first hand's length. Above that the least stir in the air
+  // is enough to set it wavering, and higher still it breaks into curls.
+  vec3 knot = floor(c / 5.0) + floor(uTime * 2.5) * vec3(3.0, 7.0, 5.0);
+  vec3 jostle = fract(sin(vec3(dot(knot, vec3(17.13, 61.71, 43.37)), dot(knot, vec3(29.31, 13.97, 71.83)), dot(knot, vec3(53.77, 37.19, 11.03)))) * 43758.5453) - 0.5;
+  going += uDt * uWanders * smoothstep(uWavers.x, uWavers.y, c.y - uTipAt.y) * clamp(smoke.r * 6.0, 0.0, 1.0) * jostle * vec3(1.0, 0.35, 1.0);
+  // the room's air blows through it: sideways, this air goes as the room's does here
+  vec3 wind = breathAt(tRoomAir, ((uBoxMin + c * uCell - uRoomMin) / uRoomSize) * GRID).xyz * uRoomCell / uCell * uTakes;
+  // (not just over the lit end, where it is hottest and goes straightest)
+  going.xz += (wind.xz - going.xz) * (1.0 - exp(-uDt / uFollows)) * smoothstep(0.3 * uWavers.x, uWavers.x, c.y - uTipAt.y);
+  // (and there, what would carry it sideways dies away: a thread just off a cigarette is a plumb line)
+  going.xz *= mix(exp(-uDt * 2.5), 1.0, smoothstep(0.0, uWavers.x, c.y - uTipAt.y));
+  // and at the lit end the smoke simply leaves, upward
+  vec3 off = (c - uTipAt) / uTipWide;
+  going = mix(going, vec3(0.0, uTipGoes, 0.0), clamp(1.5 * exp(-dot(off, off)), 0.0, 1.0));
+  going *= min(1.0, uFastest / max(length(going), 1e-4));
+  gl_FragColor = vec4(going, 0.0);
+}
+`;
+
+const gathersFragment = /* glsl */ `
+${common}
+uniform highp sampler2D tAir;
+vec3 airAt(vec3 c) {
+  return c.y < 0.0 ? vec3(0.0) : cell(tAir, c).xyz;
+}
+void main() {
+  vec3 c = here();
+  float gathers = 0.5 * (
+    airAt(c + vec3(1.0, 0.0, 0.0)).x - airAt(c - vec3(1.0, 0.0, 0.0)).x +
+    airAt(c + vec3(0.0, 1.0, 0.0)).y - airAt(c - vec3(0.0, 1.0, 0.0)).y +
+    airAt(c + vec3(0.0, 0.0, 1.0)).z - airAt(c - vec3(0.0, 0.0, 1.0)).z);
+  gl_FragColor = vec4(gathers, 0.0, 0.0, 0.0);
+}
+`;
+
+// (the block's sides and top are open, for the room goes on beyond them; its floor is not)
+const pressureLookup = /* glsl */ `
+uniform highp sampler2D tPressure;
+float pressureAt(vec3 c, float mine) {
+  if (c.y < 0.0) return mine;
+  if (outside(c)) return 0.0;
+  return cell(tPressure, c).r;
+}
+`;
+const pressureFragment = /* glsl */ `
+${common}
+${pressureLookup}
+uniform highp sampler2D tGathers;
+void main() {
+  vec3 c = here();
+  float mine = cell(tPressure, c).r;
+  float round =
+    pressureAt(c + vec3(1.0, 0.0, 0.0), mine) + pressureAt(c - vec3(1.0, 0.0, 0.0), mine) +
+    pressureAt(c + vec3(0.0, 1.0, 0.0), mine) + pressureAt(c - vec3(0.0, 1.0, 0.0), mine) +
+    pressureAt(c + vec3(0.0, 0.0, 1.0), mine) + pressureAt(c - vec3(0.0, 0.0, 1.0), mine);
+  gl_FragColor = vec4((round - cell(tGathers, c).r) / 6.0, 0.0, 0.0, 0.0);
+}
+`;
+const yieldsFragment = /* glsl */ `
+${common}
+${pressureLookup}
+uniform highp sampler2D tAir;
+void main() {
+  vec3 c = here();
+  float mine = cell(tPressure, c).r;
+  vec3 going = cell(tAir, c).xyz - 0.5 * vec3(
+    pressureAt(c + vec3(1.0, 0.0, 0.0), mine) - pressureAt(c - vec3(1.0, 0.0, 0.0), mine),
+    pressureAt(c + vec3(0.0, 1.0, 0.0), mine) - pressureAt(c - vec3(0.0, 1.0, 0.0), mine),
+    pressureAt(c + vec3(0.0, 0.0, 1.0), mine) - pressureAt(c - vec3(0.0, 0.0, 1.0), mine));
+  if (c.y < 1.0) going.y = max(going.y, 0.0);
+  gl_FragColor = vec4(going, 0.0);
+}
+`;
+
+// What the room's light pass is given: how much smoke is in each cell, and how much of the window's
+// light gets to it through the rest of the thread.
+const litFragment = /* glsl */ `
+${common}
+uniform highp sampler2D tSmoke;
+uniform vec3 uToLight;             // the way to the window's light, in cells
+uniform float uStops;
+void main() {
+  vec3 c = here();
+  float between = 0.0;
+  for (int i = 1; i <= 6; i++) between += threadAt(tSmoke, c + uToLight * (float(i) - 0.5) * 1.5).r;
+  gl_FragColor = vec4(cell(tSmoke, c).r, exp(-uStops * between * 1.5), 0.0, 1.0);
+}
+`;
+
+export class ThreadFluid {
+  /** Whether the cigarette is burning in air that is being worked out and drawn. */
+  on = false;
+  /** Where the block is in the room: its least corner. */
+  readonly min = new THREE.Vector3();
+  /** Where the thread is let go, at the top of the block: the room's fluid takes the smoke on from here. */
+  readonly top = new THREE.Vector3();
+  private clock = 0;
+  private cleared = true;
+  private owed = 0;
+  private skipped = false;
+  private readonly stage = new Stage();
+  private readonly air: [THREE.WebGLRenderTarget, THREE.WebGLRenderTarget];
+  private readonly smoke: THREE.WebGLRenderTarget[];
+  private readonly pressure: [THREE.WebGLRenderTarget, THREE.WebGLRenderTarget];
+  private readonly gathers: THREE.WebGLRenderTarget;
+  private readonly lit: THREE.WebGLRenderTarget;
+  private readonly carry: THREE.ShaderMaterial;
+  private readonly sharp: THREE.ShaderMaterial;
+  private readonly push: THREE.ShaderMaterial;
+  private readonly gather: THREE.ShaderMaterial;
+  private readonly press: THREE.ShaderMaterial;
+  private readonly yields: THREE.ShaderMaterial;
+  private readonly light: THREE.ShaderMaterial;
+  private readonly cell = THREAD_BOX.size.clone().divide(new THREE.Vector3(NX, NY, NZ));
+
+  /** room: the room's fluid, whose air blows through this block. tip: the cigarette's lit end, in the room. */
+  constructor(
+    private readonly room: BreathFluid,
+    tip: THREE.Vector3,
+  ) {
+    this.min.set(tip.x - THREAD_BOX.size.x / 2, tip.y - THREAD_BOX.below, tip.z - THREAD_BOX.size.z / 2);
+    this.top.set(tip.x, this.min.y + THREAD_BOX.size.y - 0.15, tip.z);
+    const target = () =>
+      new THREE.WebGLRenderTarget(THREAD_ATLAS.width, THREAD_ATLAS.height, {
+        type: THREE.HalfFloatType,
+        format: THREE.RGBAFormat,
+        minFilter: THREE.LinearFilter,
+        magFilter: THREE.LinearFilter,
+        depthBuffer: false,
+        generateMipmaps: false,
+      });
+    this.air = [target(), target()];
+    this.smoke = [target(), target(), target(), target()];
+    this.pressure = [target(), target()];
+    this.gathers = target();
+    this.lit = target();
+    const material = (fragmentShader: string, uniforms: Record<string, THREE.IUniform>) =>
+      new THREE.ShaderMaterial({
+        vertexShader: fullscreenVertex,
+        fragmentShader,
+        depthTest: false,
+        depthWrite: false,
+        uniforms,
+      });
+    const tipAt = tip.clone().sub(this.min).divide(this.cell);
+    const tipWide = THREAD_SMOKE.wide / this.cell.x;
+    this.carry = material(carryFragment, {
+      tAir: { value: null },
+      tCarried: { value: null },
+      uDt: { value: 0 },
+      uKeeps: { value: new THREE.Vector4(1, 1, 1, 1) },
+    });
+    this.sharp = material(sharpFragment, {
+      tAir: { value: null },
+      tWas: { value: null },
+      tThere: { value: null },
+      tBack: { value: null },
+      uDt: { value: 0 },
+      uKeeps: { value: new THREE.Vector4(1, 1, 1, 1) },
+      uTipAt: { value: tipAt },
+      uTipWide: { value: tipWide },
+      uPuts: { value: new THREE.Vector2() },
+    });
+    this.push = material(pushFragment, {
+      tAir: { value: null },
+      tSmoke: { value: null },
+      tRoomAir: { value: null },
+      uRoomMin: { value: BREATH_BOX.min },
+      uRoomSize: { value: BREATH_BOX.size },
+      uRoomCell: { value: room.cellSize },
+      uBoxMin: { value: this.min },
+      uCell: { value: this.cell },
+      uDt: { value: 0 },
+      uTime: { value: 0 },
+      uTipAt: { value: tipAt },
+      uTipWide: { value: tipWide },
+      uTipGoes: { value: 0 },
+      uLifts: { value: 0 },
+      uWanders: { value: 0 },
+      uWavers: { value: new THREE.Vector2() },
+      uTakes: { value: 0 },
+      uFollows: { value: 1 },
+      uFastest: { value: 1 },
+    });
+    this.gather = material(gathersFragment, { tAir: { value: null } });
+    this.press = material(pressureFragment, { tPressure: { value: null }, tGathers: { value: this.gathers.texture } });
+    this.yields = material(yieldsFragment, { tPressure: { value: null }, tAir: { value: null } });
+    this.light = material(litFragment, {
+      tSmoke: { value: null },
+      uToLight: { value: new THREE.Vector3() },
+      uStops: { value: 0.5 },
+    });
+  }
+
+  /** The block as the light pass wants it: r how much smoke, g how much of the window's light reaches it. */
+  get texture(): THREE.Texture {
+    return this.lit.texture;
+  }
+
+  /** How big one cell of the block is, in the room's units. */
+  get cellSize(): THREE.Vector3 {
+    return this.cell;
+  }
+
+  private clear(renderer: THREE.WebGLRenderer): void {
+    const previous = renderer.getRenderTarget();
+    const colour = renderer.getClearColor(new THREE.Color()),
+      alpha = renderer.getClearAlpha();
+    renderer.setClearColor(0x000000, 0);
+    for (const target of [...this.air, ...this.smoke, ...this.pressure, this.gathers, this.lit]) {
+      renderer.setRenderTarget(target);
+      renderer.clear();
+    }
+    renderer.setClearColor(colour, alpha);
+    renderer.setRenderTarget(previous);
+    this.cleared = true;
+  }
+
+  /** Take the thread on by so long. (After the room's fluid has been taken on: its air blows through this.) */
+  update(renderer: THREE.WebGLRenderer, dt: number): void {
+    if (!this.on) {
+      if (!this.cleared) this.clear(renderer);
+      return;
+    }
+    // (a thread climbs slowly: every other frame is enough)
+    this.skipped = !this.skipped;
+    if (this.skipped) {
+      this.owed += dt;
+      return;
+    }
+    dt += this.owed;
+    this.owed = 0;
+    this.step(renderer, Math.min(Math.max(dt, 1e-4), 1 / 20));
+  }
+
+  /** For building: the thread run on by so many seconds at once, from still air. */
+  settle(renderer: THREE.WebGLRenderer, seconds: number): void {
+    this.clear(renderer);
+    for (let t = 0; t < seconds; t += 1 / 30) this.step(renderer, 1 / 30);
+  }
+
+  private step(renderer: THREE.WebGLRenderer, dt: number): void {
+    this.cleared = false;
+    const previous = renderer.getRenderTarget();
+    const stage = this.stage;
+    const s = THREAD_SMOKE;
+    const perUnit = 1 / this.cell.y;
+    this.clock += dt;
+
+    let u = this.carry.uniforms;
+    u.uDt.value = dt;
+    u.tAir.value = this.air[0].texture;
+    u.tCarried.value = this.air[0].texture;
+    (u.uKeeps.value as THREE.Vector4).setScalar(Math.exp(-dt / 12));
+    stage.draw(renderer, this.carry, this.air[1]);
+
+    u = this.push.uniforms;
+    u.uDt.value = dt;
+    u.uTime.value = this.clock;
+    u.tAir.value = this.air[1].texture;
+    u.tSmoke.value = this.smoke[0].texture;
+    u.tRoomAir.value = this.room.airTexture;
+    u.uTipGoes.value = s.speed * perUnit;
+    u.uLifts.value = s.lifts * perUnit;
+    u.uWanders.value = s.wanders * perUnit;
+    (u.uWavers.value as THREE.Vector2).set(s.wavers[0] * perUnit, s.wavers[1] * perUnit);
+    u.uTakes.value = s.takes;
+    u.uFollows.value = s.follows;
+    u.uFastest.value = s.fastest * perUnit;
+    stage.draw(renderer, this.push, this.air[0]);
+
+    this.gather.uniforms.tAir.value = this.air[0].texture;
+    stage.draw(renderer, this.gather, this.gathers);
+    for (let i = 0; i < s.settles; i++) {
+      this.press.uniforms.tPressure.value = this.pressure[0].texture;
+      stage.draw(renderer, this.press, this.pressure[1]);
+      this.pressure.reverse();
+    }
+    u = this.yields.uniforms;
+    u.tPressure.value = this.pressure[0].texture;
+    u.tAir.value = this.air[0].texture;
+    stage.draw(renderer, this.yields, this.air[1]);
+    this.air.reverse();
+
+    const [was, there, back, next] = this.smoke;
+    u = this.carry.uniforms;
+    u.tAir.value = this.air[0].texture;
+    (u.uKeeps.value as THREE.Vector4).setScalar(1);
+    u.tCarried.value = was.texture;
+    stage.draw(renderer, this.carry, there);
+    u.uDt.value = -dt;
+    u.tCarried.value = there.texture;
+    stage.draw(renderer, this.carry, back);
+    u = this.sharp.uniforms;
+    u.uDt.value = dt;
+    u.tAir.value = this.air[0].texture;
+    u.tWas.value = was.texture;
+    u.tThere.value = there.texture;
+    u.tBack.value = back.texture;
+    (u.uKeeps.value as THREE.Vector4).set(Math.exp(-dt / s.fades), Math.exp(-dt / s.warmthFades), 1, 1);
+    (u.uPuts.value as THREE.Vector2).set(s.smoke, s.warmth);
+    stage.draw(renderer, this.sharp, next);
+    this.smoke[0] = next;
+    this.smoke[3] = was;
+
+    u = this.light.uniforms;
+    u.tSmoke.value = this.smoke[0].texture;
+    (u.uToLight.value as THREE.Vector3).copy(this.room.toLight).divide(this.cell).normalize();
+    stage.draw(renderer, this.light, this.lit);
+    renderer.setRenderTarget(previous);
+  }
+}

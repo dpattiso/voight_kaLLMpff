@@ -12,10 +12,10 @@ import {
   PUFFS,
   PUFF_KINDS,
   THREAD,
-  THREAD_RISES,
   breathLookup,
 } from './Breath';
 import { LENS, SUBJECT } from './layout';
+import { THREAD_ATLAS, THREAD_BOX, THREAD_GRID, THREAD_SMOKE, ThreadFluid } from './Thread';
 
 describe('the block of air a breath of smoke is worked out in', () => {
   it('is cut into near-cubes of a centimetre or so, and kept as tiles in one picture', () => {
@@ -211,25 +211,54 @@ describe('a breath, as it is blown', () => {
 });
 
 describe('a cigarette left burning in the ashtray', () => {
-  it('keeps the air worked out for as long as it burns, and its smoke is a thread beside a breath', () => {
-    const f = new BreathFluid(new THREE.Vector3(6.7, 3.1, 2.4), new THREE.Vector3(5.4, 3.4, -4.0), LENS);
-    expect(f.active).toBe(false);
-    f.setThread(new THREE.Vector3(3.0, 0.3, 2.9));
-    expect(f.active).toBe(true);
-    f.setThread();
-    expect(f.active).toBe(false);
-    // it comes from the lit end and nowhere else: a place narrower than one cell of the block, a quarter the
-    // width of a mouth
-    expect(THREAD.wide).toBeLessThan(BREATH_BOX.size.x / BREATH_GRID.x);
-    expect(THREAD.wide).toBeLessThan(PUFFS.plain.wide / 3);
-    // less smoke than a breath, and far hotter
-    expect(THREAD.smoke).toBeLessThan(PUFFS.plain.smoke / 2);
-    expect(THREAD.warmth / THREAD.smoke).toBeGreaterThan(2 * (PUFFS.plain.warmth / PUFFS.plain.smoke));
-    // and over it the hot air goes straight up in a narrow column, a good way, faster than the room's draught goes anywhere
-    expect(THREAD_RISES.across).toBeLessThan(0.3);
-    expect(THREAD_RISES.tall).toBeGreaterThan(3 * THREAD_RISES.across);
-    expect(THREAD_RISES.rises).toBeGreaterThan(10 * BREATH.draught.length());
-    // and the ashtray is inside the block: its floor is the table top
-    expect(BREATH_BOX.min.y).toBe(0);
+  const tip = new THREE.Vector3(3.0, 0.3, 2.9);
+
+  it("has a block of its own for its thread, five times as finely cut as the room's", () => {
+    const room = BREATH_BOX.size.x / BREATH_GRID.x;
+    const fine = THREAD_BOX.size.x / THREAD_GRID.x;
+    expect(room / fine).toBeGreaterThan(4.5);
+    expect(room / fine).toBeLessThan(5.6);
+    // near-cubes
+    const cell = THREAD_BOX.size.clone().divide(new THREE.Vector3(THREAD_GRID.x, THREAD_GRID.y, THREAD_GRID.z));
+    expect(Math.max(...cell.toArray()) / Math.min(...cell.toArray())).toBeLessThan(1.03);
+    expect(THREAD_GRID.tilesX * THREAD_GRID.tilesY).toBeGreaterThanOrEqual(THREAD_GRID.z);
+    expect(THREAD_ATLAS.width * THREAD_ATLAS.height).toBeLessThan(260000);
+    // tall and narrow, over the ashtray: a thread goes up
+    expect(THREAD_BOX.size.y).toBeGreaterThan(3 * THREAD_BOX.size.x);
+  });
+
+  it('gives off a thread as thin as its lit end, which climbs slowly', () => {
+    // three millimetres across (the room's unit is ten centimetres): a cell and a bit of its own block, a quarter of one of the room's
+    expect(THREAD_SMOKE.wide * 100).toBeLessThanOrEqual(4);
+    expect(THREAD_SMOKE.wide).toBeGreaterThan(THREAD_BOX.size.x / THREAD_GRID.x);
+    expect(THREAD_SMOKE.wide).toBeLessThan(0.3 * (BREATH_BOX.size.x / BREATH_GRID.x));
+    // ten centimetres a second at the most: not a jet (it was thirty and more, and looked like one)
+    expect(THREAD_SMOKE.fastest).toBeLessThanOrEqual(1.2);
+    expect(THREAD_SMOKE.speed).toBeLessThan(0.6);
+    // straight for the first hand's length, wavering above that
+    expect(THREAD_SMOKE.wavers[0]).toBeGreaterThan(0.5);
+    expect(THREAD_SMOKE.wavers[1]).toBeGreaterThan(THREAD_SMOKE.wavers[0] + 1);
+  });
+
+  it("stands over the lit end, and hands its smoke on to the room's fluid at the top", () => {
+    const room = new BreathFluid(new THREE.Vector3(6.7, 3.1, 2.4), new THREE.Vector3(5.4, 3.4, -4.0), LENS);
+    const thread = new ThreadFluid(room, tip);
+    // the lit end is inside the block, in the middle of it across and near the bottom
+    expect(tip.x - thread.min.x).toBeCloseTo(THREAD_BOX.size.x / 2, 9);
+    expect(tip.z - thread.min.z).toBeCloseTo(THREAD_BOX.size.z / 2, 9);
+    expect(tip.y - thread.min.y).toBeCloseTo(THREAD_BOX.below, 9);
+    // where it is let go is at the top, and inside the room's own block
+    expect(thread.top.y).toBeGreaterThan(tip.y + 2.5);
+    const roomTop = BREATH_BOX.min.y + BREATH_BOX.size.y;
+    expect(thread.top.y).toBeLessThan(roomTop - 1);
+    expect(room.active).toBe(false);
+    room.setThread(thread.top);
+    expect(room.active).toBe(true);
+    room.setThread();
+    expect(room.active).toBe(false);
+    // what the room is given there is loose and slow: wider than the thread by far, and little of it
+    expect(THREAD.wide).toBeGreaterThan(5 * THREAD_SMOKE.wide);
+    expect(THREAD.smoke).toBeLessThan(PUFFS.plain.smoke / 20);
+    expect(thread.on).toBe(false);
   });
 });

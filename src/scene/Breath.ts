@@ -90,14 +90,10 @@ export const IDLE_ASIDE = 0.55;
  */
 export const PAST_THE_LENS = { right: 0.5, thins: 3.5 };
 /** A cigarette left burning: the thread of smoke that climbs from it. */
-// (It comes from the lit end and from nowhere else: a place narrower than one cell of the block.)
-export const THREAD = { speed: 2.4, wide: 0.07, smoke: 18, warmth: 60, rough: 0.03 };
-/**
- * And the air over that lit end, which is hot, goes straight up in a narrow column, taking the smoke
- * with it: how far across that column is, how tall, and how fast it climbs. (Without it the smoke
- * comes off the whole length of the cigarette and lies about the ashtray.)
- */
-export const THREAD_RISES = { across: 0.2, tall: 1.1, rises: 3.2 };
+// (This block is far too coarse for the thread itself, which is a few millimetres across: that is
+// worked out in a block of its own, five times as fine, over the ashtray (Thread.ts). What comes into
+// this one is what the thread has become by the top of that block: loose, slow, already spreading.)
+export const THREAD = { speed: 0.7, wide: 0.2, smoke: 0.9, warmth: 2.2, rough: 0.15 };
 /** How many streams of smoke there can be at once: two nostrils (or one mouth), and a cigarette left burning. */
 const JETS = 3;
 
@@ -652,18 +648,9 @@ export class BreathFluid {
     this.clear(renderer);
   }
 
-  /** A cigarette is left burning with its lit end here (or, with nothing given, it is put out). */
+  /** A cigarette's smoke comes into this air here, where its own fine block lets it go (or, with nothing given, there is none). */
   setThread(at?: THREE.Vector3): void {
     this.thread = at?.clone();
-    // (and the column of hot air over it)
-    this.warmRises[1] = at ? THREAD_RISES.rises / this.cell.y : 0;
-    if (!at) return;
-    this.warmAt[1]
-      .copy(at)
-      .add(new THREE.Vector3(0, 0.75 * THREAD_RISES.tall, 0))
-      .sub(BREATH_BOX.min)
-      .divide(this.cell);
-    this.warmWide[1].set(THREAD_RISES.across, THREAD_RISES.tall, THREAD_RISES.across).divide(this.cell);
   }
 
   /** How hard smoke of this kind is being let out, this long after it began: 0 not at all .. 1. */

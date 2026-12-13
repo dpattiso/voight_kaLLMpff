@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { BlendFunction, Effect, EffectAttribute } from 'postprocessing';
 import { BREATH_BOX, type BreathFluid, breathLookup } from './Breath';
 import { Smoother, Stage, fullscreenVertex } from './screen';
+import { THREAD_BOX, type ThreadFluid, threadLookup } from './Thread';
 
 // Light in the air.
 //
@@ -47,8 +48,15 @@ uniform vec3 uBreathMin;
 uniform vec3 uBreathSize;
 uniform vec3 uBreathGlow;   // the room's own light in the smoke, from every side
 uniform float uBreathThick; // how much of what is behind it a unit's length of full smoke hides
+// The thread of smoke from the cigarette in the ashtray: a block of its own, finely cut (Thread.ts).
+uniform highp sampler2D tThread;
+uniform float uThreadOn;
+uniform vec3 uThreadMin;
+uniform vec3 uThreadSize;
+uniform float uThreadThick;
 varying vec2 vUv;
 ${breathLookup}
+${threadLookup}
 
 // one number per pixel, different every frame: where along its first step each walk starts
 float jitter(vec2 p) {
@@ -156,6 +164,39 @@ void main() {
       through *= shows;
     }
   }
+  // ---------- the thread from the ashtray ----------
+  // (the same again, through its own small block, in steps as fine as it is)
+  if (uThreadOn > 0.5) {
+    vec3 safe = sign(dir) * max(abs(dir), vec3(1e-5));
+    vec3 one = (uThreadMin - uCamPos) / safe, other = (uThreadMin + uThreadSize - uCamPos) / safe;
+    vec3 first = min(one, other), last = max(one, other);
+    float from = max(max(first.x, first.y), max(first.z, 0.0));
+    float to = min(min(last.x, last.y), min(last.z, reach));
+    if (to > from) {
+      float stride = (to - from) / float(THREAD_STEPS);
+      float t = from + stride * jitter(gl_FragCoord.xy + 31.0);
+      float shows = 1.0;
+      vec3 lit = vec3(0.0);
+      for (int i = 0; i < THREAD_STEPS; i++) {
+        vec3 p = uCamPos + dir * t;
+        vec2 smoke = threadAt(tThread, (p - uThreadMin) / uThreadSize * THREAD_GRID).rg;
+        if (smoke.r > 0.004) {
+          float hides = 1.0 - exp(-uThreadThick * smoke.r * stride);
+          vec3 s = (uShadowMatrix * vec4(p, 1.0)).xyz;
+          bool inLight = s.x > uPrism.x && s.x < uPrism.z && s.y > uPrism.y && s.y < uPrism.w && s.z < 1.0
+            && s.z - 0.0015 < unpackRGBAToDepth(texture2D(tShadow, s.xy));
+          vec3 here = uBreathGlow * (0.2 + 0.8 * smoke.g) * (0.55 + 1.5 * phase);
+          if (inLight) here += uLight * (0.3 + 1.8 * phase) * smoke.g;
+          lit += shows * hides * here;
+          shows *= 1.0 - hides;
+          if (shows < 0.01) break;
+        }
+        t += stride;
+      }
+      scattered = scattered * shows + lit;
+      through *= shows;
+    }
+  }
   gl_FragColor = vec4(scattered, through);
 }
 `;
@@ -221,6 +262,9 @@ export class ShaftsEffect extends Effect {
   strength = 1.1;
   /** A breath of smoke in the air, if the room has one to show. */
   breath?: BreathFluid;
+  /** The thread from a cigarette left burning, if there is one, and how much a unit's length of its smoke hides. */
+  thread?: ThreadFluid;
+  threadThick = 26;
   /** The room's own light as thick smoke shows it, and how much a unit's length of full smoke hides. */
   readonly breathGlow = new THREE.Color(1.55, 1.68, 1.86);
   breathThick = 6;
@@ -258,7 +302,7 @@ export class ShaftsEffect extends Effect {
     this.march = new THREE.ShaderMaterial({
       vertexShader: fullscreenVertex,
       fragmentShader: marchFragment,
-      defines: { SHAFT_STEPS: steps, BREATH_STEPS: 36 },
+      defines: { SHAFT_STEPS: steps, BREATH_STEPS: 36, THREAD_STEPS: 30 },
       depthTest: false,
       depthWrite: false,
       uniforms: {
@@ -282,6 +326,11 @@ export class ShaftsEffect extends Effect {
         uBreathSize: { value: BREATH_BOX.size },
         uBreathGlow: { value: new THREE.Vector3() },
         uBreathThick: { value: 0 },
+        tThread: { value: null },
+        uThreadOn: { value: 0 },
+        uThreadMin: { value: new THREE.Vector3() },
+        uThreadSize: { value: THREAD_BOX.size },
+        uThreadThick: { value: 0 },
       },
     });
     this.uniforms.get('tShafts')!.value = this.targets[0].texture;
@@ -347,6 +396,13 @@ export class ShaftsEffect extends Effect {
         .set(this.breathGlow.r, this.breathGlow.g, this.breathGlow.b)
         .multiplyScalar(level);
       u.uBreathThick.value = this.breathThick;
+    }
+    const thread = this.thread;
+    u.uThreadOn.value = thread?.on ? 1 : 0;
+    if (thread) {
+      u.tThread.value = thread.texture;
+      (u.uThreadMin.value as THREE.Vector3).copy(thread.min);
+      u.uThreadThick.value = this.threadThick;
     }
     u.uHaze.value = this.haze;
     u.uTime.value = this.clock;
