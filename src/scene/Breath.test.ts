@@ -1,6 +1,17 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { BREATH, BREATH_ATLAS, BREATH_BOX, BREATH_GRID, BREATH_SOLIDS, BreathFluid, breathLookup } from './Breath';
+import {
+  BREATH,
+  BREATH_ATLAS,
+  BREATH_BOX,
+  BREATH_GRID,
+  BREATH_SOLIDS,
+  BreathFluid,
+  PUFFS,
+  PUFF_KINDS,
+  THREAD,
+  breathLookup,
+} from './Breath';
 import { SUBJECT } from './layout';
 
 describe('the block of air a breath of smoke is worked out in', () => {
@@ -48,16 +59,89 @@ describe('the block of air a breath of smoke is worked out in', () => {
 });
 
 describe('a breath, as it is blown', () => {
+  const MOUTH = new THREE.Vector3(6.7, 3.1, 2.4),
+    BEHIND = new THREE.Vector3(2.2, 3.4, -4.2);
+  const fluid = () => new BreathFluid(MOUTH, BEHIND);
+
   it('comes on at once, is held, and tails off: over a second and a bit', () => {
+    const lasts = PUFFS.plain.lasts;
     expect(BreathFluid.blowing(-0.1)).toBe(0);
     expect(BreathFluid.blowing(0)).toBe(0);
     expect(BreathFluid.blowing(0.2)).toBe(1);
-    expect(BreathFluid.blowing(BREATH.lasts / 2)).toBe(1);
-    expect(BreathFluid.blowing(BREATH.lasts - 0.1)).toBeGreaterThan(0);
-    expect(BreathFluid.blowing(BREATH.lasts - 0.1)).toBeLessThan(0.5);
-    expect(BreathFluid.blowing(BREATH.lasts + 0.01)).toBe(0);
-    expect(BREATH.lasts).toBeGreaterThan(0.8);
-    expect(BREATH.lasts).toBeLessThan(2.5);
+    expect(BreathFluid.blowing(lasts / 2)).toBe(1);
+    expect(BreathFluid.blowing(lasts - 0.1)).toBeGreaterThan(0);
+    expect(BreathFluid.blowing(lasts - 0.1)).toBeLessThan(0.5);
+    expect(BreathFluid.blowing(lasts + 0.01)).toBe(0);
+    expect(lasts).toBeGreaterThan(0.8);
+    expect(lasts).toBeLessThan(2.5);
+  });
+
+  it('is blown behind the machine, and not at its screen', () => {
+    const [jet] = fluid().jetsFor('plain', 0.5);
+    // (the screen faces the room at z 1.8, and the housing behind it goes back to -0.9 and across to x 3)
+    // by the time the breath has come level with the housing's right side it is well behind its back
+    const reaches = (MOUTH.x - 3.0) / -jet.way.x;
+    expect(MOUTH.z + jet.way.z * reaches).toBeLessThan(-0.9);
+    expect(jet.way.z).toBeLessThan(-0.7);
+  });
+
+  it('is short hard puffs from a nervous smoker: several, quick, narrow, each a little differently aimed', () => {
+    const { lasts, puffs, speed, wide } = PUFFS.nervous;
+    expect(puffs).toBeGreaterThanOrEqual(2);
+    expect(speed).toBeGreaterThan(1.3 * PUFFS.plain.speed);
+    expect(wide).toBeLessThan(PUFFS.plain.wide);
+    // on, off, on: there is a catch of the breath between them
+    const each = lasts / puffs;
+    let starts = 0,
+      was = 0;
+    for (let t = 0; t <= lasts; t += 0.01) {
+      const now = BreathFluid.blowing(t, 'nervous');
+      if (now > 0 && was === 0) starts++;
+      was = now;
+    }
+    expect(starts).toBe(puffs);
+    expect(BreathFluid.blowing(0.9 * each, 'nervous')).toBe(0);
+    const f = fluid();
+    const first = f.jetsFor('nervous', 0.3 * each)[0],
+      last = f.jetsFor('nervous', (puffs - 1 + 0.3) * each)[0];
+    expect(first.way.distanceTo(last.way)).toBeGreaterThan(0.1);
+  });
+
+  it('is not blown at all by one who does not care: let go, slowly and widely, to rise', () => {
+    const [jet] = fluid().jetsFor('idle', 1);
+    expect(PUFFS.idle.speed).toBeLessThan(0.3 * PUFFS.plain.speed);
+    expect(PUFFS.idle.wide).toBeGreaterThan(1.4 * PUFFS.plain.wide);
+    expect(PUFFS.idle.lasts).toBeGreaterThan(1.5 * PUFFS.plain.lasts);
+    // it goes up more than along, and is warm, so that it rises round the face as a cloud
+    expect(jet.way.y).toBeGreaterThan(0.7);
+    expect(PUFFS.idle.warmth / PUFFS.idle.smoke).toBeGreaterThan(2 * (PUFFS.plain.warmth / PUFFS.plain.smoke));
+  });
+
+  it('comes down through the nose as two streams, side by side, going downward', () => {
+    const jets = fluid().jetsFor('nose', 0.6);
+    expect(jets.length).toBe(2);
+    const [left, right] = jets;
+    // a little apart, level with each other, above the mouth
+    expect(left.at.distanceTo(right.at)).toBeGreaterThan(0.2);
+    expect(left.at.distanceTo(right.at)).toBeLessThan(0.5);
+    expect(left.at.y).toBeCloseTo(right.at.y, 6);
+    expect(left.at.y).toBeGreaterThan(MOUTH.y);
+    for (const jet of jets) {
+      expect(jet.way.y).toBeLessThan(-0.7); // more down than anything
+      expect(jet.wide).toBeLessThan(PUFFS.plain.wide);
+    }
+    // (and they part a little as they go)
+    expect(left.way.distanceTo(right.way)).toBeGreaterThan(0.1);
+  });
+
+  it('lets nothing out once the breath is over, whatever kind it was', () => {
+    const f = fluid();
+    for (const kind of PUFF_KINDS) {
+      expect(f.jetsFor(kind, PUFFS[kind].lasts + 0.05)).toEqual([]);
+      expect(f.jetsFor(kind, 0.3 * (PUFFS[kind].lasts / PUFFS[kind].puffs)).length).toBeGreaterThan(0);
+      // nothing leaves anybody faster than the fastest the air is allowed to go
+      expect(PUFFS[kind].speed).toBeLessThanOrEqual(BREATH.speed);
+    }
   });
 
   it('is kept from feeding on itself', () => {
@@ -65,19 +149,36 @@ describe('a breath, as it is blown', () => {
     // hundred times the speed of the breath and flung the smoke out of the room)
     expect(BREATH.curls).toBeLessThan(4);
     expect(BREATH.curls).toBeGreaterThan(0);
-    // one step of the sum never carries anything more than a couple of cells
+    // one step of the sum never carries anything more than a few cells
     const cell = BREATH_BOX.size.x / BREATH_GRID.x;
-    expect((1.5 * BREATH.speed * (1 / 30)) / cell).toBeLessThan(4);
+    expect((1.5 * BREATH.speed * (1 / 24)) / cell).toBeLessThan(6.5);
   });
 
   it('hangs in the air for some while, and is let go before the block is put away', () => {
-    const fluid = new BreathFluid(new THREE.Vector3(6.7, 3.1, 2.4), new THREE.Vector3(0.8, 3.3, -2.8));
-    expect(fluid.active).toBe(false);
-    fluid.exhale();
-    expect(fluid.active).toBe(true);
+    const f = fluid();
+    expect(f.active).toBe(false);
+    f.exhale('nervous');
+    expect(f.active).toBe(true);
     expect(BREATH.hangs).toBeGreaterThan(15);
     expect(BREATH.lastGoes).toBeLessThan(BREATH.hangs / 2);
     // by the time it is put away the quick letting-go has taken it down to a few parts in a hundred
     expect(Math.exp(-BREATH.lastGoes / (BREATH.lastGoes / 4))).toBeLessThan(0.03);
+  });
+});
+
+describe('a cigarette left burning in the ashtray', () => {
+  it('keeps the air worked out for as long as it burns, and its smoke is a thread beside a breath', () => {
+    const f = new BreathFluid(new THREE.Vector3(6.7, 3.1, 2.4), new THREE.Vector3(2.2, 3.4, -4.2));
+    expect(f.active).toBe(false);
+    f.setThread(new THREE.Vector3(3.0, 0.3, 2.9));
+    expect(f.active).toBe(true);
+    f.setThread();
+    expect(f.active).toBe(false);
+    // a twentieth of the smoke of a breath, from a narrower place, and warm enough to climb
+    expect(THREAD.smoke).toBeLessThan(PUFFS.plain.smoke / 15);
+    expect(THREAD.wide).toBeLessThan(PUFFS.plain.wide / 2);
+    expect(THREAD.warmth / THREAD.smoke).toBeGreaterThan(PUFFS.plain.warmth / PUFFS.plain.smoke);
+    // and the ashtray is inside the block: its floor is the table top
+    expect(BREATH_BOX.min.y).toBe(0);
   });
 });

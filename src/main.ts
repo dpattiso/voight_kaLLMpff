@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import GUI from 'lil-gui';
 import { HalationEffect, PrintEffect } from './scene/Film';
 import { ShaftsEffect } from './scene/Shafts';
-import { BREATH, BreathFluid } from './scene/Breath';
+import { BREATH, BreathFluid, PUFF_KINDS, type Puff } from './scene/Breath';
 import { OcclusionEffect } from './scene/Occlusion';
 import { loadGraphics, saveGraphics, type Graphics } from './scene/graphics';
 import { Connection } from './game/connection';
@@ -49,7 +49,8 @@ import { ADVERT_SECONDS, Traffic } from './scene/Traffic';
 import { WindowView } from './scene/WindowView';
 import { AdaptiveResolution } from './scene/AdaptiveResolution';
 import { buildRoom } from './scene/Room';
-import { Cigarette, DRAG_SECONDS } from './scene/Cigarette';
+import { Cigarette, DRAG_SECONDS, mannerOf } from './scene/Cigarette';
+import { EyeSmoke } from './eye/EyeSmoke';
 import { SmokeLayer, SmokePuff } from './scene/Smoke';
 import { wait } from './voice/types';
 import type { Cue } from './game/cues';
@@ -247,8 +248,11 @@ scene.add(puff.group);
 // painted pieces above are what is shown where it is not.)
 const breath = new BreathFluid(
   new THREE.Vector3(SUBJECT.x - 0.3, SUBJECT.y - 0.9, SUBJECT.z - 0.1),
-  new THREE.Vector3(0.8, 3.3, -2.8),
+  // (well behind the machine: none of it is blown at the screen)
+  new THREE.Vector3(2.2, 3.4, -4.2),
 );
+// (and what comes before the eye is a small fluid of its own: EyeSmoke.ts)
+const eyeSmoke = new EyeSmoke();
 
 // ---------- post-processing ----------
 // The room is photographed, not just drawn. In order: the corners and recesses are shaded; a
@@ -315,6 +319,10 @@ function applyGraphics(level: Graphics): void {
   // (edges are smoothed in the drawing itself, which costs: only where the rest is being paid for)
   composer.multisampling = film ? 4 : 0;
   paintedShafts = film ? 0 : 1;
+  // (the cigarette in the ashtray: its smoke is in the room's fluid with the subject's, where there is one,
+  // and is the painted thread where there is not)
+  ashtray.smoke.visible = !film;
+  breath.setThread(film ? ashtray.tip : undefined);
 }
 applyGraphics(graphics);
 
@@ -408,7 +416,23 @@ if (!DEBUG) gui.hide();
 // (with ?debug, the room is also put where the browser's own console can get at it)
 if (DEBUG)
   Object.assign(window, {
-    __vk: { scene, camera, renderer, room, lights, traffic, eye, corridor, breath, shafts, shaftsPass, BREATH },
+    __vk: {
+      scene,
+      camera,
+      renderer,
+      room,
+      lights,
+      traffic,
+      eye,
+      corridor,
+      breath,
+      shafts,
+      shaftsPass,
+      BREATH,
+      eyeSmoke,
+      cigarette,
+      forcePuff,
+    },
   });
 function toggleConsole(): void {
   consoleShown = !consoleShown;
@@ -478,7 +502,11 @@ function seatSubject(profile: SubjectProfile, character?: PublicCharacter, smoke
   // (one replicant in ten still has its maker's number on it, for an examiner who looks closely enough)
   serial = serialFor(profile.nature);
   eye.setSerial(serial);
-  cigarette.light(smoker);
+  cigarette.light(
+    smoker,
+    character?.smoking?.manner ?? mannerOf(profile.temperament),
+    character?.smoking?.nose ?? true,
+  );
   sim.setModel(buildModel(profile, Math.random, character?.blink));
   readouts.aidLevel = aidLevelForDifficulty(ui.difficulty);
   readouts.reset(sim.bio);
@@ -507,7 +535,9 @@ let eyeHeld: { x: number; y: number; byHand?: boolean } | undefined;
 let breathHeld: number | undefined;
 /** For building: the lids held so far shut (see ?shut). */
 let lidsHeld: number | undefined;
-/** For building: smoke held across the lens (see ?smoke). */
+/** For building: which way a held breath is let out (see ?kind). */
+let heldKind: Puff = 'plain';
+/** For building: a breath of smoke before the eye, to be run on to this age and left (see ?smoke). */
 let smokeHeld: number | undefined;
 /** Where the eye has got to while it is being turned by hand (it goes after the stick as an eye does, quickly, and not in no time). */
 const handAt = new THREE.Vector2();
@@ -770,6 +800,12 @@ fAtmo.add({ speeder: () => traffic.sendSpeeder() }, 'speeder').name('send a spee
 fAtmo.add({ hauler: () => traffic.sendHauler() }, 'hauler').name('send the hauler past');
 fAtmo.add({ barge: () => traffic.sendBarge() }, 'barge').name('send the advert barge past');
 fAtmo.add({ blimp: () => ambience.blimp() }, 'blimp').name('play a blimp advert');
+// (a puff from whoever is in the chair, now: in their own way, or in any of the others)
+const puffAs = { as: 'as they smoke' };
+fAtmo.add(puffAs, 'as', ['as they smoke', ...PUFF_KINDS]).name('puff: let out how');
+fAtmo
+  .add({ puff: () => forcePuff(puffAs.as === 'as they smoke' ? undefined : (puffAs.as as Puff)) }, 'puff')
+  .name('have the subject puff');
 fAtmo.add({ pass: () => corridor.send() }, 'pass').name('send somebody past the door');
 fAtmo.add({ meet: () => corridor.send('meet') }, 'meet').name('have two meet at the door');
 fAtmo.add({ pair: () => corridor.send('together') }, 'pair').name('send two past, talking');
@@ -846,6 +882,7 @@ if (DEBUG) {
   if (asked.has('nodoor')) (eye.uniforms.uDoorGlow.value as THREE.Vector3).set(0, 0, 0);
   // (&puff=seconds hangs a breath of smoke in the room, so old)
   if (asked.has('puff')) breathHeld = Number(asked.get('puff')) || 2.5;
+  if (PUFF_KINDS.includes(asked.get('kind') as Puff)) heldKind = asked.get('kind') as Puff;
   // (&doorglow=k makes the corridor's light k times what it is: to find it in a tube's glass)
   if (asked.has('doorglow'))
     (eye.uniforms.uDoorGlow.value as THREE.Vector3).multiplyScalar(Number(asked.get('doorglow')) || 1);
@@ -872,8 +909,8 @@ if (EYE_ONLY) {
       eye.setSerial({ text: rollSerial(), where: mark[0], at: Number(mark[1]) || 0 }, asked.has('pink'));
     // (&shut=k holds the lids so far shut: 1 closed)
     if (asked.has('shut')) lidsHeld = Number(asked.get('shut')) || 1;
-    // (&smoke=k holds a breath of smoke across the lens, so thick)
-    if (asked.has('smoke')) smokeHeld = Number(asked.get('smoke')) || 1;
+    // (&smoke=seconds holds a breath of smoke before the eye, so old; &kind= says which way it was let out)
+    if (asked.has('smoke')) smokeHeld = Number(asked.get('smoke')) || 0.6;
     const bare = document.createElement('style');
     bare.textContent = 'body *:not(canvas) { visibility: hidden !important; }';
     document.head.appendChild(bare);
@@ -1173,16 +1210,25 @@ async function perform(cue: Cue, signal: AbortSignal): Promise<void> {
 }
 // (a smoker takes a pull now and then without being asked anything: it is heard, as any other is)
 cigarette.onDrag = () => ambience.breath('drag');
-cigarette.onExhale = () => {
+cigarette.onExhale = (kind) => {
   ambience.breath('out');
-  if (shaftsPass.enabled) breath.exhale();
+  if (shaftsPass.enabled) breath.exhale(kind);
   else puff.emit();
+  eyeSmoke.exhale(kind);
   // (and their breath, crossing the table, catches the smoke of the one in the ashtray)
   ashtray.blow();
-  // smoke in the eye: a couple of blinks as it drifts past
-  setTimeout(() => sim.blinkNow(), 500);
-  setTimeout(() => sim.blinkNow(), 1700);
+  // smoke in the eye: a blink or two as it goes past (let down through the nose, it does not come near)
+  if (kind !== 'nose') {
+    setTimeout(() => sim.blinkNow(), 350);
+    setTimeout(() => sim.blinkNow(), 1200);
+  }
 };
+/** Have whoever is in the chair take a pull now and let it out, in their own way or the way given: for looking at it. */
+function forcePuff(kind?: Puff): void {
+  if (!cigarette.lit) cigarette.light(true, cigarette.manner, cigarette.nose);
+  cigarette.drag(kind);
+  ambience.breath('drag');
+}
 
 /**
  * From the developer console: the next subject. A whole new case, exactly as if
@@ -1342,18 +1388,24 @@ function frame(): void {
   puff.update(dt);
   if (breathHeld !== undefined) {
     // (for building: a breath run on to this age and left there)
-    if (shaftsPass.enabled) breath.hold(renderer, breathHeld);
+    if (shaftsPass.enabled) breath.hold(renderer, breathHeld, heldKind);
     else puff.hold(breathHeld);
     breathHeld = undefined;
   }
+  if (smokeHeld !== undefined) {
+    eyeSmoke.hold(renderer, smokeHeld, heldKind);
+    smokeHeld = undefined;
+  }
   breath.update(renderer, dt);
+  eyeSmoke.update(renderer, dt);
+  eye.setSmoke(eyeSmoke.active ? eyeSmoke.texture : null);
   const live = {
     time: t,
     bio,
     lights: lights.state,
     ember: cigarette.ember,
-    smoke: smokeHeld ?? cigarette.smoke,
-    smokeRise: smokeHeld === undefined ? cigarette.smokeRise : 0.55,
+    smoke: cigarette.smoke,
+    smokeRise: cigarette.smokeRise,
   };
   eye.update(live);
   if (lidsHeld !== undefined) eye.uniforms.uBlink.value = lidsHeld;

@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { Ashtray } from './Ashtray';
-import { Cigarette, DRAG_SECONDS, PUFF_EVERY } from './Cigarette';
+import { Cigarette, DRAG_SECONDS, PUFF_EVERY, THROUGH_NOSE, mannerOf } from './Cigarette';
+import { CHARACTERS } from '../../server/characters';
+import { EYE_PUFFS, EYE_SMOKE, EyeSmoke } from '../eye/EyeSmoke';
 import { Dust } from './Dust';
 import { eyeFragment, eyeFragmentCinematic } from '../eye/eyeShader';
 import { FLOOD } from './Room';
@@ -285,5 +287,74 @@ describe('a smoker left to themself', () => {
     // (the one asked for, announced by whoever asked; and no other yet)
     expect(exhaled.length).toBe(1);
     expect(pulls).toBe(0);
+  });
+});
+
+describe('how each smoker lets the smoke out', () => {
+  const kinds = (cigarette: Cigarette, seconds: number) => {
+    const out: string[] = [];
+    cigarette.onExhale = (kind) => out.push(kind);
+    for (let t = 0; t < seconds; t += 1 / 20) cigarette.update(1 / 20);
+    return out;
+  };
+
+  it('goes by their temperament, unless their file says otherwise', () => {
+    expect(mannerOf('nervous')).toBe('nervous');
+    expect(mannerOf('sedated')).toBe('idle');
+    expect(mannerOf('calm')).toBe('plain');
+    expect(mannerOf('guarded')).toBe('plain');
+  });
+
+  it('is their own manner from the mouth, and now and then down through the nose', () => {
+    const cigarette = new Cigarette(seededRng(8));
+    cigarette.light(true, 'nervous', true);
+    const out = kinds(cigarette, 1800);
+    expect(out.length).toBeGreaterThan(40);
+    expect(new Set(out)).toEqual(new Set(['nervous', 'nose']));
+    const nose = out.filter((kind) => kind === 'nose').length / out.length;
+    expect(nose).toBeGreaterThan(THROUGH_NOSE - 0.15);
+    expect(nose).toBeLessThan(THROUGH_NOSE + 0.15);
+  });
+
+  it('is never through the nose for one who does not, and a pull that is asked for is let out as asked', () => {
+    const model = new Cigarette(seededRng(8));
+    model.light(true, 'idle', false);
+    expect(new Set(kinds(model, 900))).toEqual(new Set(['idle']));
+    // the model, and only the model, is such a one
+    const never = CHARACTERS.filter((c) => c.smoking?.nose === false).map((c) => c.occupation);
+    expect(never).toEqual(['Advertising hologram model']);
+    const asked = new Cigarette(seededRng(2));
+    asked.light(true, 'plain', true);
+    asked.drag('nose');
+    expect(kinds(asked, 2)).toEqual(['nose']);
+  });
+});
+
+describe('smoke before the eye', () => {
+  it('is there within half a second of the breath and has cleared in a second or two', () => {
+    for (const kind of ['plain', 'nervous', 'idle'] as const) {
+      const puff = EYE_PUFFS[kind];
+      expect(EyeSmoke.coming(0.3 * (puff.lasts / puff.puffs), kind)).toBeGreaterThan(0.5);
+      expect(EyeSmoke.coming(puff.lasts + 0.01, kind)).toBe(0);
+      // what is left a second after the last of it came is a few parts in a hundred, and it is being carried off besides
+      expect(Math.exp(-1 / EYE_SMOKE.fades)).toBeLessThan(0.08);
+      expect(puff.lasts + 1).toBeLessThanOrEqual(2.5);
+    }
+    // the draught across the lens takes it up and away
+    expect(EYE_SMOKE.draught.y).toBeGreaterThan(2);
+    expect(EYE_SMOKE.hangs).toBeLessThan(5);
+  });
+
+  it('is as the smoker let it out: hard and quick from the nervous, a slow cloud from the idle, next to none from the nose', () => {
+    expect(EYE_PUFFS.nervous.puffs).toBeGreaterThanOrEqual(2);
+    expect(EYE_PUFFS.nervous.speed).toBeGreaterThan(1.4 * EYE_PUFFS.plain.speed);
+    expect(EYE_PUFFS.idle.speed).toBeLessThan(0.5 * EYE_PUFFS.plain.speed);
+    expect(EYE_PUFFS.idle.wide).toBeGreaterThan(1.5 * EYE_PUFFS.plain.wide);
+    // let down through the nose it goes downward, away from the eye
+    expect(EYE_PUFFS.nose.smoke).toBeLessThan(0.2 * EYE_PUFFS.plain.smoke);
+    const smoke = new EyeSmoke();
+    expect(smoke.active).toBe(false);
+    smoke.exhale('idle');
+    expect(smoke.active).toBe(true);
   });
 });

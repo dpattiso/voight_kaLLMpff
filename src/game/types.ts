@@ -4,6 +4,9 @@ import type { BlinkStyle, Nature, Temperament } from '../sim/model';
 import type { EyeLook } from '../eye/EyeRenderer';
 import type { VoiceSpec } from '../voice/types';
 
+/** The ways of letting smoke out of the mouth (see Breath.ts). */
+export type SmokingManner = 'plain' | 'nervous' | 'idle';
+
 /** What the examiner is shown about a subject. Shared by client and server. */
 export interface PublicCharacter {
   id: string;
@@ -20,6 +23,12 @@ export interface PublicCharacter {
   look: EyeLook;
   /** How likely this person is to be smoking during the interview, 0..1. */
   smokeChance: number;
+  /**
+   * How they smoke, where their file says: the way they let the smoke out (a nervous one in short hard puffs,
+   * an idle one not blowing at all), and whether they ever let it down through the nose. Left unsaid, it goes
+   * by their temperament, and they do.
+   */
+  smoking?: { manner?: SmokingManner; nose?: boolean };
   /** Their own way of blinking. */
   blink: BlinkStyle;
   /**

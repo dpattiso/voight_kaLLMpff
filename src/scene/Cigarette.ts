@@ -1,3 +1,6 @@
+import type { SmokingManner } from '../game/types';
+import type { Puff } from './Breath';
+
 /** How long a pull on the cigarette takes before the smoke comes out. */
 export const DRAG_SECONDS = 1.5;
 /**
@@ -5,6 +8,13 @@ export const DRAG_SECONDS = 1.5;
  * seconds after the last, least and most (and the first one sooner, having just lit it).
  */
 export const PUFF_EVERY = [15, 34];
+/** How often a pull taken of their own accord is let down through the nose, by those who do that. */
+export const THROUGH_NOSE = 0.3;
+
+/** How a smoker of each temperament lets the smoke out, where their file does not say. */
+export function mannerOf(temperament: string): SmokingManner {
+  return temperament === 'nervous' ? 'nervous' : temperament === 'sedated' ? 'idle' : 'plain';
+}
 
 const approach = (cur: number, target: number, tau: number, dt: number) =>
   cur + (target - cur) * (1 - Math.exp(-dt / tau));
@@ -28,8 +38,12 @@ export class Cigarette {
   smokeRise = 1;
   /** Seconds since the last breath out. */
   private breathAge = 99;
-  /** Called at the moment the smoke is breathed out. */
-  onExhale: () => void = () => {};
+  /** Called at the moment the smoke is breathed out, with the way it is let out. */
+  onExhale: (kind: Puff) => void = () => {};
+  /** How this smoker lets smoke out of the mouth, and whether they ever let it down through the nose. */
+  manner: SmokingManner = 'plain';
+  nose = true;
+  private pending: Puff = 'plain';
   /** Called when they take a pull of their own accord (one asked for with drag() is the asker's to announce). */
   onDrag: () => void = () => {};
   private dragLeft = 0;
@@ -42,7 +56,9 @@ export class Cigarette {
     this.nextPuff = this.t + lo + (hi - lo) * this.rng();
   }
 
-  light(on: boolean): void {
+  light(on: boolean, manner: SmokingManner = 'plain', nose = true): void {
+    this.manner = manner;
+    this.nose = nose;
     this.lit = on;
     this.dragLeft = 0;
     this.breathAge = 99;
@@ -51,9 +67,10 @@ export class Cigarette {
     else this.nextPuff = Infinity;
   }
 
-  /** Take a pull. The exhale follows DRAG_SECONDS later. */
-  drag(): void {
+  /** Take a pull. The exhale follows DRAG_SECONDS later: let out in their own manner, unless another is asked for. */
+  drag(kind?: Puff): void {
     if (this.lit && this.dragLeft <= 0) {
+      this.pending = kind ?? this.manner;
       this.dragLeft = DRAG_SECONDS;
       // (a pull taken for any reason puts the next one off)
       this.puffAfter(PUFF_EVERY[0], PUFF_EVERY[1]);
@@ -64,7 +81,8 @@ export class Cigarette {
   update(dt: number, free = true): void {
     this.t += dt;
     if (this.lit && free && this.dragLeft <= 0 && this.t > this.nextPuff) {
-      this.drag();
+      // (left to themselves they sometimes let it down through the nose: when speaking, it comes out with the words)
+      this.drag(this.nose && this.rng() < THROUGH_NOSE ? 'nose' : undefined);
       this.onDrag();
     }
     let target = 0;
@@ -76,7 +94,7 @@ export class Cigarette {
         this.dragLeft -= dt;
         if (this.dragLeft <= 0) {
           this.breathAge = 0;
-          this.onExhale();
+          this.onExhale(this.pending);
         }
       }
     }
@@ -85,6 +103,8 @@ export class Cigarette {
     // second or two to reach the eye, thickening as it comes, and then thins away over several.
     this.breathAge += dt;
     const a = this.breathAge;
+    // (This is for the classic eye, which paints its smoke, and is as it was. The cinematic eye is given
+    // the smoke itself, worked out as a fluid: see EyeSmoke.ts.)
     this.smoke = 1.55 * (1 - Math.exp(-a / 1.0)) * Math.exp(-a / 4.4);
     this.smokeRise = 1 - Math.exp(-a / 1.5);
   }

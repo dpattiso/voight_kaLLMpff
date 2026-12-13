@@ -110,10 +110,10 @@ describe('eye shaders', () => {
     for (const shader of [eyeFragment, eyeFragmentCinematic]) expect(shader).toContain('uniform float uSmokeRise;');
     // the classic eye still brings it up the picture from below, behind a ragged front
     expect(eyeFragment).toMatch(/density \*= smoothstep\(front \+ 0\.2, front - 0\.6, screen\.y\);/);
-    // the cinematic eye has no front to it: billows, folds and threads, carried up and across and then left to drift
-    expect(eyeFragmentCinematic).toContain('vec2 carried = vec2(-1.1, 1.9) * uSmokeRise + vec2(-0.035, 0.06) * uTime;');
-    expect(eyeFragmentCinematic).toContain('float body = 0.62 * billows + 0.38 * folds;');
-    expect(eyeFragmentCinematic).toContain('float threads = 1.0 - abs(');
+    // the cinematic eye paints none: it is shown a sheet of air worked out as a fluid, and draws the smoke that is in it
+    expect(eyeFragmentCinematic).toContain('vec4 air = texture2D(tEyeSmoke, at);');
+    expect(eyeFragmentCinematic).toContain('vec2 at = (screen - uEyeAir.xy) / uEyeAir.zw;');
+    expect(eyeFragmentCinematic).not.toContain('float front = mix(-1.9, 2.1, uSmokeRise)');
   });
 });
 
@@ -1094,10 +1094,12 @@ describe('the eye as a wet, thick-lidded thing', () => {
   it('hides the eye behind a breath of smoke, where the smoke is', () => {
     const hides = Number(/const float SMOKE_HIDES = ([\d.]+);/.exec(eyeFragmentCinematic)![1]);
     expect(hides).toBeGreaterThan(1.3);
-    // and it comes on everywhere at once, as a pattern that fills in: no edge is drawn up across the picture
-    expect(eyeFragmentCinematic).toContain('float level = mix(0.80, 0.34, clamp(uSmoke, 0.0, 1.0));');
-    expect(eyeFragmentCinematic).not.toContain('float front = mix(-1.9, 2.1, uSmokeRise)');
-    expect(eyeFragmentCinematic).toContain('float thick = clamp(density * SMOKE_HIDES, 0.0, 0.97);');
+    expect(eyeFragmentCinematic).toContain('float thick = clamp(1.0 - exp(-SMOKE_HIDES * density), 0.0, 0.97);');
+    // its grain is the smoke's own (the marks it was given as it came), and it shades itself from the lamp
+    expect(eyeFragmentCinematic).toContain('vec2 mark = air.gb / max(air.r, 1e-4);');
+    expect(eyeFragmentCinematic).toContain('float lit = exp(-0.9 * between);');
+    // the last thin of it is let go, and does not hang over the eye as a veil
+    expect(eyeFragmentCinematic).toContain('density *= smoothstep(0.02, 0.2, density);');
   });
 });
 

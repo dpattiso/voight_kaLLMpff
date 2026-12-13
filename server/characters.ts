@@ -601,6 +601,8 @@ export const CHARACTERS: Character[] = [
       linerColor: [0.012, 0.012, 0.016],
     },
     smokeChance: 0.6,
+    // (languid about it, as about everything; and never through the nose, which is not how it is done on a set)
+    smoking: { manner: 'idle', nose: false },
     blink: { rate: 0.7, flutter: 0.1, heavy: 0.6 },
     interview: [
       'Your face is on half the harbour. What does a working day involve?',

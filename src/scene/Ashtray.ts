@@ -77,6 +77,8 @@ export class Ashtray {
   readonly group = new THREE.Group();
   /** The thread of smoke. Not something a table top reflects sharply enough to be worth drawing twice. */
   readonly smoke: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
+  /** Where the cigarette's lit end is, in the room: where its smoke starts from. */
+  readonly tip = new THREE.Vector3();
   private readonly ember: THREE.MeshStandardMaterial;
   /** The dark where it sits: the light that cannot get in under its edge. */
   readonly contact: THREE.Mesh<THREE.CircleGeometry, THREE.ShaderMaterial>;
@@ -216,6 +218,7 @@ export class Ashtray {
     );
     g.updateMatrixWorld(true);
     const tip = smoking.localToWorld(new THREE.Vector3(0.27, GAUGE, 0));
+    this.tip.copy(tip);
     this.smoke.position.set(tip.x, tip.y + height / 2, tip.z);
   }
 

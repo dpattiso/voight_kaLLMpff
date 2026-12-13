@@ -861,6 +861,9 @@ uniform sampler2D tFibre;
 // how much of the lid the picture of its veins covers: across, and up it (in lengths of lid from the lashes to the crease)
 const float LID_VEIN_SPAN = ${LID_VEIN_SPAN.toFixed(1)};
 const float LID_VEIN_UP = ${LID_VEIN_UP.toFixed(1)};
+uniform sampler2D tEyeSmoke;   // smoke before the eye, as a fluid: r how much, g and b its marks (so much mark to so much smoke)
+uniform vec4 uEyeAir;          // the part of the picture that sheet of air covers: its least corner, and its size
+uniform float uEyeSmokeOn;
 uniform sampler2D tLidVeins;   // the upper lid's veins, grown and drawn as the white's are: r how much vein, b how much of a fine thread
 uniform sampler2D tVeins;   // the white's blood vessels: r how much vessel, g how far in toward the iris, b how much of a fine twig
 uniform float uVeinReach;   // how far in toward the iris they are let run
@@ -2587,33 +2590,36 @@ const TAIL_CINEMATIC = /* glsl */ `
   }
 
   // ---------- cigarette smoke drifting between the eye and the lens ----------
-  if (uSmoke > 0.01) {
-    // A breath of smoke crossing between the eye and the lens. It is not a curtain drawn up over the
-    // picture. It comes through as smoke does: in billows with clear air between them, each billow
-    // folded, and frayed at its edges into threads; all of it carried up and across by the breath that
-    // blew it, fast at first and slowing as the breath is spent, and after that only drifting.
-    vec2 carried = vec2(-1.1, 1.9) * uSmokeRise + vec2(-0.035, 0.06) * uTime;
-    vec2 q = screen * 0.5 - carried;
-    vec2 curl = vec2(tf(q * 0.9 + 3.0), tf2(q * 0.9 + 9.0)) - 0.5;
-    float billows = tf(q * 0.55 + 0.9 * curl + 5.0);
-    vec2 w = q * 1.7 + 1.5 * curl + vec2(0.0, -0.04 * uTime);
-    float folds = tf(w + 0.6 * (vec2(tf2(w * 1.3), tf(w * 1.3 + 4.0)) - 0.5));
-    float threads = 1.0 - abs(2.0 * tf2(w * 2.3 + 2.0 * curl + 7.0) - 1.0);
-    float body = 0.62 * billows + 0.38 * folds;
-    // How much smoke there is settles how much of that pattern is smoke: a little, and it is only the
-    // hearts of the billows; a great deal, and it is everything but the gaps between them. So it
-    // comes on and goes off everywhere at once, thickening and thinning, and no edge crosses the picture.
-    float level = mix(0.80, 0.34, clamp(uSmoke, 0.0, 1.0));
-    float density = smoothstep(level, level + 0.2, body);
-    density += 0.4 * smoothstep(level - 0.13, level + 0.04, body) * smoothstep(0.5, 0.95, threads) * (1.0 - density);
-    // It is breath with smoke in it, thick as milk, and it is between the lamp and the lens: every
-    // particle of it is lit. So it does not veil the eye, it hides it: where the smoke is, there is
-    // smoke to look at and nothing behind it, brightest where it is thickest.
-    float thick = clamp(density * SMOKE_HIDES, 0.0, 0.97);
-    vec3 smoke = (uAmbient * 2.4 + uKeyCol * 0.8 + uSweepCol * 0.6 * shade.y + uEmberCol * 0.5 + uLampCol * 0.62 + uTopCol * 0.4) * vec3(0.92, 0.92, 0.94);
-    // (each fold has a lit side and a side in the shade of the smoke beside it)
-    smoke *= 0.5 + 0.55 * folds + 0.3 * threads * (1.0 - thick);
-    col = mix(col, smoke, thick);
+  // It is worked out as a fluid, on a sheet of air between the eye and the lens (EyeSmoke.ts): how
+  // much smoke is at each point of that sheet, and the marks that smoke was given as it came, which
+  // have travelled with it. It is in front of everything, lids and lashes and spectacles alike, and
+  // it does not move with the head: it is in the air, and the lens is looking through it.
+  if (uEyeSmokeOn > 0.5) {
+    vec2 at = (screen - uEyeAir.xy) / uEyeAir.zw;
+    float within = min(min(at.x, 1.0 - at.x), min(at.y, 1.0 - at.y));
+    if (within > 0.0) {
+      vec4 air = texture2D(tEyeSmoke, at);
+      // Its grain is its own: layers across the breath, each uneven along its length, drawn out
+      // and folded as the air has drawn and folded the smoke (the marks say where each bit began).
+      vec2 mark = air.gb / max(air.r, 1e-4);
+      float uneven = tf(vec2(0.8 * mark.x, 1.5 * mark.y) + 3.0);
+      float layer = 1.0 - abs(2.0 * fract(1.2 * mark.y + 0.8 * uneven) - 1.0);
+      float density = air.r * (0.4 + 1.5 * layer * layer * (0.45 + 1.1 * tf2(1.7 * mark + 9.0)));
+      density *= smoothstep(0.0, 0.05, within);
+      // (the last thin of it is not a veil over everything: it is let go)
+      density *= smoothstep(0.02, 0.2, density);
+      // It is breath with smoke in it, thick as milk, and it is between the lamp and the lens: every
+      // particle of it is lit. So it does not veil the eye, it hides it: where the smoke is, there is
+      // smoke to look at and nothing behind it.
+      float thick = clamp(1.0 - exp(-SMOKE_HIDES * density), 0.0, 0.97);
+      // (and it shades itself: what has more smoke between it and the lamp is the darker)
+      vec2 toLamp = normalize(uLampDir.xy + vec2(1e-3, 2e-3)) * 0.22 / uEyeAir.zw;
+      float between = texture2D(tEyeSmoke, at + toLamp).r + texture2D(tEyeSmoke, at + 2.2 * toLamp).r;
+      float lit = exp(-0.9 * between);
+      vec3 smoke = (uAmbient * 2.4 + uKeyCol * 0.8 + uSweepCol * 0.6 * shade.y + uEmberCol * 0.5 + uTopCol * 0.4) * vec3(0.92, 0.92, 0.94);
+      smoke += uLampCol * 0.75 * (0.25 + 0.95 * lit) * vec3(0.95, 0.94, 0.92);
+      col = mix(col, smoke, thick);
+    }
   }
 
   // alpha carries how far each point stands toward the lens, for the scope's focus

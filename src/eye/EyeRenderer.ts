@@ -22,6 +22,7 @@ import {
   veinVertex,
 } from './eyeBake';
 import { VEIN_SPAN, growLidVeins, growVeins } from './eyeVeins';
+import { EYE_AIR } from './EyeSmoke';
 import { growIris } from './irisFibres';
 import { IRIS_RADIUS, WINDOW_SPAN, ownNumbers, eyeFragment, eyeFragmentCinematic, eyeVertex } from './eyeShader';
 import { flareFragment, scopeFragment } from './scopeShader';
@@ -575,6 +576,12 @@ export class EyeRenderer {
   // Which baked textures are out of date. Each version of the eye bakes only what it uses.
   private readonly stale = { classic: true, cinematic: true, sclera: true, skin: true };
 
+  /** The smoke before the eye, as it now lies (EyeSmoke.ts), or none. */
+  setSmoke(sheet: THREE.Texture | null): void {
+    this.uniforms.tEyeSmoke.value = sheet;
+    this.uniforms.uEyeSmokeOn.value = sheet ? 1 : 0;
+  }
+
   /** Put spectacles on the subject, or take them off. */
   setGlasses(glasses?: Glasses): void {
     const kind = glasses ? GLASSES_KINDS.indexOf(glasses.kind) + 1 : 0;
@@ -687,6 +694,9 @@ export class EyeRenderer {
       tSkin: { value: this.skinBake.texture },
       tVeins: { value: this.veinBake.texture },
       tLidVeins: { value: this.lidVeinBake.texture },
+      tEyeSmoke: { value: null },
+      uEyeAir: { value: new THREE.Vector4(EYE_AIR.min.x, EYE_AIR.min.y, EYE_AIR.size.x, EYE_AIR.size.y) },
+      uEyeSmokeOn: { value: 0 },
       uVeinReach: { value: 0.3 },
       tSclera: { value: this.scleraBake.texture },
       tNoise: { value: makeNoiseTexture() },
