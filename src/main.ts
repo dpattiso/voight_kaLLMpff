@@ -232,8 +232,16 @@ room.table.unreflected.push(ashtray.smoke, dust.points);
 // The subject's cigarette: its smoke rises from their side of the table, behind the machine.
 const cigarette = new Cigarette();
 // (breathed out by the subject, who is off to the right: it comes into view from that side)
-const puff = new SmokePuff(smokeBack, [SUBJECT.x + 0.6, SUBJECT.y - 0.9, ASHTRAY.z - 0.3]);
-scene.add(puff.mesh);
+// (They face the machine's lens, and blow that way: across behind the machine, where it is seen over the
+// top of it and, later, coming out past its left side. A little of each breath strays the near side, across
+// the front of the machine to the right of its screen.)
+const puff = new SmokePuff(
+  smokeBack,
+  new THREE.Vector3(SUBJECT.x - 0.3, SUBJECT.y - 0.9, SUBJECT.z - 0.1),
+  new THREE.Vector3(0.8, 2.9, -2.8),
+  new THREE.Vector3(2.4, 2.3, 2.5),
+);
+scene.add(puff.group);
 
 // ---------- post-processing ----------
 // The room is photographed, not just drawn. In order: the corners and recesses are shaded; a
@@ -1150,6 +1158,8 @@ async function perform(cue: Cue, signal: AbortSignal): Promise<void> {
       return wait(DRAG_SECONDS * 1000 + 350, signal);
   }
 }
+// (a smoker takes a pull now and then without being asked anything: it is heard, as any other is)
+cigarette.onDrag = () => ambience.breath('drag');
 cigarette.onExhale = () => {
   ambience.breath('out');
   puff.emit();
@@ -1313,7 +1323,8 @@ function frame(): void {
   sim.update(dt);
   const bio = sim.bio;
 
-  cigarette.update(dt);
+  // (they smoke of their own accord while they wait, and not across the middle of an answer)
+  cigarette.update(dt, !subjectGone && !interview.isBusy);
   puff.update(dt);
   const live = {
     time: t,

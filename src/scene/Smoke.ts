@@ -230,107 +230,342 @@ export class SmokeLayer {
 /** How nearly the thick of a breath of smoke hides what is behind it: all but. */
 export const PUFF_HIDES = 0.97;
 
+// ---------- a breath of smoke ----------
+// Smoke let out of a mouth is not a round haze. It is a ragged, folded thing: a few dense hearts,
+// drawn out into tongues and threads, with clear air in the notches between them; and no two
+// breaths are alike. Its shapes are worked out once, before anything is drawn (four of them, kept
+// side by side in one picture), and a breath is then made of a dozen pieces, each one of those
+// shapes, let go one after another along the way the subject blows and left to slow, spread, rise
+// and thin on their own. The pieces overlap, turn a little and are pulled about by the air, so
+// that what is seen is one plume that changes as it goes, and not a shape sliding across the room.
+
+/** How many shapes there are to make a breath of, and how big each is drawn (pixels across). */
+export const SMOKE_SHAPES = 4;
+export const SMOKE_SHAPE_SIZE = 256;
+
+/** Smooth noise that is the same every time for the same seed. */
+function lattice(seed: number): (x: number, y: number) => number {
+  const at = (ix: number, iy: number) => {
+    let h = Math.imul(ix, 374761393) ^ Math.imul(iy, 668265263) ^ Math.imul(seed, 1274126177);
+    h = Math.imul(h ^ (h >>> 13), 1274126177);
+    return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
+  };
+  return (x, y) => {
+    const ix = Math.floor(x),
+      iy = Math.floor(y);
+    const fx = x - ix,
+      fy = y - iy;
+    const ux = fx * fx * (3 - 2 * fx),
+      uy = fy * fy * (3 - 2 * fy);
+    const a = at(ix, iy),
+      b = at(ix + 1, iy),
+      c = at(ix, iy + 1),
+      d = at(ix + 1, iy + 1);
+    return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy;
+  };
+}
+
+/**
+ * The shapes a breath of smoke is made of: SMOKE_SHAPES of them, two by two in one picture of
+ * 2 x size pixels square, four numbers to a pixel. The first is how thick the smoke is there (0
+ * none .. 255), the second how much of the window's light gets to it through the smoke on its lit
+ * side (the window is to the right, high, and behind: so the right and upper edges of every fold
+ * are bright, and what lies behind a thick part is in its shade). Each shape has gone to nothing
+ * before the edge of its own quarter.
+ */
+export function smokeShapes(size = SMOKE_SHAPE_SIZE, seed = 11): Uint8Array<ArrayBuffer> {
+  const out = new Uint8Array(new ArrayBuffer(4 * 4 * size * size));
+  const thick = new Float32Array(size * size);
+  for (let k = 0; k < SMOKE_SHAPES; k++) {
+    const noise = lattice(seed * 31 + k * 7 + 1);
+    const layered = (x: number, y: number, layers: number) => {
+      let sum = 0,
+        amp = 0.5,
+        all = 0;
+      for (let i = 0; i < layers; i++) {
+        sum += amp * noise(x, y);
+        all += amp;
+        x = x * 2.03 + 17.1;
+        y = y * 2.03 + 9.7;
+        amp *= 0.5;
+      }
+      return sum / all;
+    };
+    // (each shape is longer one way than the other, and lies at its own slant)
+    const slant = 0.5 * (k - 1.5);
+    const cs = Math.cos(slant),
+      sn = Math.sin(slant);
+    // Smoke curls. Wherever the air has turned on itself the smoke in it is wound round, the more
+    // tightly the nearer the middle of the turn: two or three such turns in each shape, of either hand.
+    const turns = [0, 1, 2].map((n) => ({
+      x: 1.1 * (noise(n * 7.3 + 0.5, k * 3.1 + 0.5) - 0.5),
+      y: 1.1 * (noise(n * 5.9 + 20.5, k * 4.7 + 0.5) - 0.5),
+      by: (n % 2 ? -1 : 1) * (1.1 + 1.2 * noise(n * 3.3 + 40.5, k * 2.9 + 0.5)),
+      wide: 0.3 + 0.25 * noise(n * 9.1 + 60.5, k * 6.1 + 0.5),
+    }));
+    for (let j = 0; j < size; j++)
+      for (let i = 0; i < size; i++) {
+        const x = (2 * (i + 0.5)) / size - 1,
+          y = (2 * (j + 0.5)) / size - 1;
+        let px = x,
+          py = y;
+        for (const turn of turns) {
+          const dx = px - turn.x,
+            dy = py - turn.y;
+          const round = turn.by * Math.exp(-(dx * dx + dy * dy) / (turn.wide * turn.wide));
+          const c = Math.cos(round),
+            sv = Math.sin(round);
+          px = turn.x + dx * c - dy * sv;
+          py = turn.y + dx * sv + dy * c;
+        }
+        // the air folds it: where it is looked up is pushed about, and pushed about again more finely
+        const ax = px + 0.7 * (layered(px * 1.3 + 3, py * 1.3 + 1, 3) - 0.5),
+          ay = py + 0.7 * (layered(px * 1.3 + 11, py * 1.3 + 7, 3) - 0.5);
+        const bx = ax + 0.36 * (layered(ax * 3.1 + 5, ay * 3.1 + 2, 3) - 0.5),
+          by = ay + 0.36 * (layered(ax * 3.1 + 13, ay * 3.1 + 19, 3) - 0.5);
+        const body = layered(bx * 1.9 + 23, by * 1.9 + 29, 4);
+        // tongues and threads: the crests of a second, finer field, drawn out along the shape
+        const crest = 1 - Math.abs(2 * layered(bx * 2.6 + 41, by * 4.4 + 37, 3) - 1);
+        // its outline: long, lopsided and notched, and gone well before the picture's own edge
+        const lx = (px * cs + py * sn) * 0.78,
+          ly = (-px * sn + py * cs) * 1.25;
+        const reach = Math.hypot(lx, ly) + 0.5 * (layered(px * 1.6 + 51, py * 1.6 + 53, 3) - 0.5);
+        const inside = 1 - Math.min(1, Math.max(0, (reach - 0.34) / 0.5));
+        const edge = Math.min(1, Math.max(0, (0.97 - Math.max(Math.abs(x), Math.abs(y))) / 0.16));
+        // (mostly thread and fold, with a few thick hearts: and clear air wherever it is thin)
+        const raw = inside * inside * (3 - 2 * inside) * (0.1 + 1.25 * body) * Math.pow(crest, 1.6) * 1.55;
+        const d = Math.min(1, Math.max(0, (raw - 0.1) / 0.85));
+        thick[j * size + i] = d * d * (3 - 2 * d) * edge;
+      }
+    const lookUp = (u: number, v: number) => {
+      const iu = Math.min(size - 2, Math.max(0, Math.floor(u))),
+        iv = Math.min(size - 2, Math.max(0, Math.floor(v)));
+      const fu = Math.min(1, Math.max(0, u - iu)),
+        fv = Math.min(1, Math.max(0, v - iv));
+      const at = iv * size + iu;
+      return (
+        (thick[at] * (1 - fu) + thick[at + 1] * fu) * (1 - fv) +
+        (thick[at + size] * (1 - fu) + thick[at + size + 1] * fu) * fv
+      );
+    };
+    const ox = (k % 2) * size,
+      oy = Math.floor(k / 2) * size;
+    for (let j = 0; j < size; j++)
+      for (let i = 0; i < size; i++) {
+        // how much smoke lies between here and the window: a few steps that way through the shape
+        let between = 0;
+        for (let step = 1; step <= 9; step++)
+          between += lookUp(i + step * 0.02 * size * 0.83, j + step * 0.02 * size * 0.55);
+        const at = 4 * ((oy + j) * 2 * size + ox + i);
+        out[at] = Math.round(255 * thick[j * size + i]);
+        out[at + 1] = Math.round(255 * Math.exp(-0.13 * between));
+        out[at + 2] = 0;
+        out[at + 3] = 255;
+      }
+  }
+  return out;
+}
+
 const puffFragment = /* glsl */ `
 precision highp float;
 varying vec2 vUv;
-uniform sampler2D tMap;
+uniform sampler2D tShapes;   // the shapes: r how thick, g how much of the window's light reaches it
+uniform sampler2D tMap;      // a smoke sheet's own swirl, for the fine grain and for the air's pull
+uniform vec2 uShape;         // which of the shapes this piece is (0 or 1, each way)
 uniform float uAmount;
-uniform float uDrift;
+uniform float uAge;
+uniform float uOwn;
 const float PUFF_HIDES = ${PUFF_HIDES.toFixed(2)};
-// The swirl of an existing smoke sheet, twice over at two sizes, the one sliding across the other:
-// thick smoke has billows within its billows.
 float swirl(vec2 at) {
-  float broad = texture2D(tMap, at).r;
-  float fine = texture2D(tMap, at * 1.9 + vec2(0.37 - uDrift * 0.03, 0.11 + uDrift * 0.07)).r;
-  // (the sheet's own smoke may be any thickness: here it is only a pattern, brought to between 0 and 1)
-  float both = broad * (0.55 + 0.9 * fine);
-  return both / (both + 0.45);
+  float a = texture2D(tMap, at).r;
+  return a / (a + 0.45);
 }
 void main() {
-  // A breath of cigarette smoke, let out into a room with one hard light in it, is not a haze. It is
-  // a solid-looking thing: white where the light is on it, nothing to be seen through the middle of
-  // it, a ragged edge and not a faded one, and each billow dark on the side away from the light,
-  // where it is in the shadow of the smoke in front of it.
-  vec2 c = vUv * 2.0 - 1.0;
-  vec2 at = vUv * 0.45 + vec2(0.2 + uDrift * 0.05, 0.3 - uDrift * 0.12);
-  float d = swirl(at);
-  // (a round cloud, gone altogether before the edge of its sheet)
-  float body = smoothstep(1.0, 0.25, length(c * vec2(1.15, 1.0)));
-  float thick = body * uAmount * (0.6 + 0.5 * d) + 0.4 * (d - 0.5) * body;
-  float alpha = min(smoothstep(0.16, 0.6, thick), PUFF_HIDES);
-  // (the window is up and to the left of it: is there more smoke that way than here?)
-  float toward = swirl(at + vec2(-0.03, 0.026));
-  float facing = clamp(0.62 + 2.4 * (d - toward), 0.12, 1.0);
-  vec3 col = mix(vec3(0.60, 0.58, 0.58), vec3(1.9, 1.76, 1.48), facing) * (0.8 + 0.3 * d);
-  // (and where it thins at the edge the light comes through it toward the lens, and it is brighter still)
-  col += vec3(0.75, 0.68, 0.55) * alpha * (1.0 - alpha) * 2.2;
+  // the air pulls its shape about as it goes: slowly, and further the longer it has been out
+  vec2 drift = vec2(1.7 * uOwn + 0.013 * uAge, 2.3 * uOwn - 0.02 * uAge);
+  vec2 pulled = vUv + (vec2(swirl(vUv * 0.33 + drift), swirl(vUv * 0.33 + drift + 0.37)) - 0.5) * (0.05 + 0.012 * uAge);
+  vec4 shape = texture2D(tShapes, (uShape + clamp(pulled, 0.004, 0.996)) * 0.5);
+  float grain = swirl(vUv * 1.3 + 2.0 * drift);
+  // (thick in its hearts, and as it thins it is the threads and edges that go first)
+  float thick = shape.r * (0.4 + 1.1 * grain) * uAmount;
+  // (and nothing of it at the edge of the sheet it is drawn on, however the air has pulled it)
+  vec2 fromEdge = min(vUv, 1.0 - vUv);
+  float alpha = min(smoothstep(0.05, 0.6, thick), PUFF_HIDES) * smoothstep(0.0, 0.14, min(fromEdge.x, fromEdge.y));
+  // white where the window's light is on it, grey in its own shade
+  // (it is pale even there: the room's light is in it from every side)
+  vec3 col = mix(vec3(0.40, 0.39, 0.41), vec3(1.55, 1.44, 1.22), shape.g * shape.g) * (0.75 + 0.5 * grain);
+  // (and where it is thin the light comes through it toward the lens, and it is brighter still)
+  col += vec3(0.6, 0.55, 0.45) * alpha * (1.0 - alpha) * 2.0;
   gl_FragColor = vec4(col, alpha);
 }
 `;
 
-/**
- * A breath of cigarette smoke from the subject, who sits out of view to the right: it drifts
- * into the picture from that side, slowly, losing way as it comes, rising and thinning.
- */
-/** How far the breath travels across the room before it is gone. */
-export const PUFF_DRIFT = 4.7;
-/** How long it hangs in the air, in seconds, and how thick it is when it is let out. */
-export const PUFF_LASTS = 20;
+/** How far a breath carries before it is spent, in the room's units, least and most, and how long it hangs (seconds). */
+export const PUFF_CARRIES = [6.2, 9.0];
+export const PUFF_LASTS = [10, 15];
+/** How many pieces a breath is let out in, over how long (seconds), and how many of them go the near side of the machine. */
+export const PUFF_PIECES = 12;
+export const PUFF_OVER = 1.3;
+export const PUFF_NEAR_SIDE = 2;
+/** How thick a piece is when it is let out. */
 export const PUFF_THICK = 1.7;
 
+interface Piece {
+  mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
+  born: number;
+  lasts: number;
+  from: THREE.Vector3;
+  way: THREE.Vector3;
+  carries: number;
+  rises: number;
+  grows: number;
+  thick: number;
+  turns: number;
+}
+
+/**
+ * A breath of cigarette smoke from the subject, who sits out of view to the right and faces the
+ * machine's lens. It is blown that way: across behind the machine, where most of it is hidden by
+ * the machine itself and is seen rising over the top of it against the window; a little of it
+ * strays the near side and crosses in front.
+ */
 export class SmokePuff {
-  readonly mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
-  private age = 99;
+  /** Everything of it that is drawn. */
+  readonly group = new THREE.Group();
+  readonly shapes: THREE.DataTexture;
+  private readonly pieces: Piece[] = [];
+  private next = 0;
+  private clock = 0;
   private held?: number;
 
+  /**
+   * mouth: where the smoke leaves the subject. toward: the point behind the machine it is blown
+   * at. near: the point in front of the machine that the few pieces that stray go toward.
+   */
   constructor(
     source: SmokeLayer,
-    private readonly origin: [number, number, number],
+    private readonly mouth: THREE.Vector3,
+    private readonly toward: THREE.Vector3,
+    private readonly near: THREE.Vector3,
+    private readonly rng: () => number = Math.random,
+    shapeSize = SMOKE_SHAPE_SIZE,
   ) {
-    this.mesh = new THREE.Mesh(
-      new THREE.PlaneGeometry(4.5, 4.5),
-      new THREE.ShaderMaterial({
-        vertexShader: sheetVertex,
-        fragmentShader: puffFragment,
-        transparent: true,
-        depthWrite: false,
-        uniforms: { tMap: { value: source.density }, uAmount: { value: 0 }, uDrift: { value: 0 } },
-      }),
-    );
-    this.mesh.position.set(...origin);
-    this.mesh.visible = false;
+    this.shapes = new THREE.DataTexture(smokeShapes(shapeSize), 2 * shapeSize, 2 * shapeSize, THREE.RGBAFormat);
+    this.shapes.minFilter = THREE.LinearMipmapLinearFilter;
+    this.shapes.magFilter = THREE.LinearFilter;
+    this.shapes.generateMipmaps = true;
+    this.shapes.needsUpdate = true;
+    const geometry = new THREE.PlaneGeometry(1, 1);
+    // (enough for two breaths at once: a second may be let out before the first has gone)
+    for (let i = 0; i < 2 * PUFF_PIECES; i++) {
+      const mesh = new THREE.Mesh(
+        geometry,
+        new THREE.ShaderMaterial({
+          vertexShader: sheetVertex,
+          fragmentShader: puffFragment,
+          transparent: true,
+          depthWrite: false,
+          uniforms: {
+            tShapes: { value: this.shapes },
+            tMap: { value: source.density },
+            uShape: { value: new THREE.Vector2() },
+            uAmount: { value: 0 },
+            uAge: { value: 0 },
+            uOwn: { value: 0 },
+          },
+        }),
+      );
+      mesh.visible = false;
+      this.group.add(mesh);
+      this.pieces.push({
+        mesh,
+        born: -999,
+        lasts: 1,
+        from: new THREE.Vector3(),
+        way: new THREE.Vector3(1, 0, 0),
+        carries: 1,
+        rises: 0,
+        grows: 1,
+        thick: 0,
+        turns: 0,
+      });
+    }
   }
 
+  /** Let a breath out. */
   emit(): void {
-    this.age = 0;
     this.held = undefined;
-    this.mesh.visible = true;
+    this.breathe(this.clock);
   }
 
   /** For building: a breath that hangs there at this age (seconds) and does not go. */
   hold(age: number): void {
     this.held = age;
-    this.mesh.visible = true;
+    this.clock = age;
+    this.breathe(0);
+  }
+
+  private breathe(at: number): void {
+    const rng = this.rng;
+    const between = (lo: number, hi: number) => lo + (hi - lo) * rng();
+    for (let i = 0; i < PUFF_PIECES; i++) {
+      const piece = this.pieces[this.next];
+      this.next = (this.next + 1) % this.pieces.length;
+      // (the first out go furthest; the last of the breath has little behind it)
+      const early = 1 - i / (PUFF_PIECES - 1);
+      const strays = i % Math.round(PUFF_PIECES / PUFF_NEAR_SIDE) === 2;
+      piece.born = at + (i / (PUFF_PIECES - 1)) * PUFF_OVER;
+      piece.lasts = between(PUFF_LASTS[0], PUFF_LASTS[1]) * (strays ? 0.7 : 1);
+      piece.from.copy(this.mouth).add(new THREE.Vector3(between(-0.1, 0.1), between(-0.1, 0.1), between(-0.1, 0.1)));
+      piece.way
+        .copy(strays ? this.near : this.toward)
+        .sub(this.mouth)
+        .normalize()
+        .add(new THREE.Vector3(between(-0.14, 0.14), between(-0.1, 0.16), between(-0.14, 0.14)))
+        .normalize();
+      piece.carries = between(PUFF_CARRIES[0], PUFF_CARRIES[1]) * (0.55 + 0.45 * early) * (strays ? 0.75 : 1);
+      piece.rises = between(0.05, 0.13);
+      piece.grows = between(2.6, 3.9) * (strays ? 0.75 : 1);
+      // (what strays the near side is the thin edge of the breath, not the body of it)
+      piece.thick = PUFF_THICK * between(0.8, 1.1) * (strays ? 0.45 : 1);
+      piece.turns = between(-0.25, 0.25);
+      const u = piece.mesh.material.uniforms;
+      const shape = Math.floor(rng() * SMOKE_SHAPES) % SMOKE_SHAPES;
+      (u.uShape.value as THREE.Vector2).set(shape % 2, Math.floor(shape / 2));
+      u.uOwn.value = rng();
+    }
   }
 
   update(dt: number): void {
-    if (!this.mesh.visible) return;
-    this.age = this.held ?? this.age + dt;
-    const life = PUFF_LASTS;
-    if (this.age > life) {
-      this.mesh.visible = false;
-      return;
+    if (this.held === undefined) this.clock += dt;
+    for (const piece of this.pieces) {
+      const age = this.clock - piece.born;
+      const mesh = piece.mesh;
+      if (age < 0 || age > piece.lasts) {
+        mesh.visible = false;
+        continue;
+      }
+      mesh.visible = true;
+      // blown, it covers most of its ground in the first second or two; after that it only drifts, and rises
+      const gone = 1 - Math.exp(-age / 1.3);
+      mesh.position
+        .copy(piece.from)
+        .addScaledVector(piece.way, piece.carries * gone)
+        // (the room's air takes it on to the left, slowly, and it climbs as warm smoke does)
+        .add(new THREE.Vector3(-0.22 * age, piece.rises * age + 0.005 * age * age, -0.03 * age));
+      const size = 0.5 + (piece.grows - 0.5) * (1 - Math.exp(-age / 2.6)) + 0.09 * age;
+      mesh.scale.set(size * 1.15, size, 1);
+      mesh.rotation.z = piece.turns * (0.4 + 0.08 * age);
+      // (thick within a third of a second, so for the first third of its life, and a long time going)
+      const u = age / piece.lasts;
+      const going = THREE.MathUtils.smoothstep(u, 0.3, 1);
+      mesh.material.uniforms.uAmount.value = Math.min(1, age / 0.35) * (1 - going) * piece.thick;
+      mesh.material.uniforms.uAge.value = age;
     }
-    const u = this.age / life;
-    const m = this.mesh;
-    // blown toward the machine, it covers most of its ground early and then hangs
-    // (the subject is out of the picture to the right: it has to come well in while it is still thick, to be seen at all)
-    const come = 1 - Math.pow(1 - u, 4);
-    m.position.set(this.origin[0] - PUFF_DRIFT * come, this.origin[1] + 0.5 * u + 1.6 * u * u, this.origin[2]);
-    m.scale.setScalar(0.75 + 1.2 * u);
-    // (it is thick within a second of leaving the mouth, stays so for a third of its life, and is a long time going)
-    const going = THREE.MathUtils.smoothstep(u, 0.35, 1);
-    m.material.uniforms.uAmount.value = Math.min(1, this.age / 0.9) * (1 - going) * PUFF_THICK;
-    m.material.uniforms.uDrift.value = this.age;
+  }
+
+  /** How many pieces of smoke are in the air just now. */
+  get inTheAir(): number {
+    return this.pieces.filter((piece) => piece.mesh.visible).length;
   }
 }

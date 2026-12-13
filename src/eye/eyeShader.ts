@@ -628,7 +628,7 @@ const float ZI = 1.60;     // the iris plane, behind the limbus
 const float LIDS_GLANCE = 0.42;
 // how much the film of tears on the white glistens in each light, and how soft the cornea's mirror is
 // how far a breath of smoke across the lens hides what is behind it
-const float SMOKE_HIDES = 3.0;
+const float SMOKE_HIDES = 1.7;
 const float WHITE_WET = 0.5;
 const float CORNEA_BLURS = 0.013;
 // how bright the white of the eye gets before it begins to be held back from burning out
@@ -2588,19 +2588,31 @@ const TAIL_CINEMATIC = /* glsl */ `
 
   // ---------- cigarette smoke drifting between the eye and the lens ----------
   if (uSmoke > 0.01) {
-    vec2 q = screen * 1.25 + vec2(uTime * 0.07, -uTime * 0.21);
-    vec2 curl = vec2(tf(q * 0.8 + 3.0), tf2(q * 0.8 + 9.0 + uTime * 0.05));
-    float density = smoothstep(0.20, 0.62, tf(q + 1.6 * curl)) * uSmoke;
-    // it comes up from the cigarette, below: a ragged front that climbs the picture, with the eye clear above it
-    float front = mix(-1.9, 2.1, uSmokeRise) + 0.4 * (tf(vec2(screen.x * 1.2, uTime * 0.2)) - 0.5);
-    density *= smoothstep(front + 0.2, front - 0.6, screen.y);
+    // A breath of smoke crossing between the eye and the lens. It is not a curtain drawn up over the
+    // picture. It comes through as smoke does: in billows with clear air between them, each billow
+    // folded, and frayed at its edges into threads; all of it carried up and across by the breath that
+    // blew it, fast at first and slowing as the breath is spent, and after that only drifting.
+    vec2 carried = vec2(-1.1, 1.9) * uSmokeRise + vec2(-0.035, 0.06) * uTime;
+    vec2 q = screen * 0.5 - carried;
+    vec2 curl = vec2(tf(q * 0.9 + 3.0), tf2(q * 0.9 + 9.0)) - 0.5;
+    float billows = tf(q * 0.55 + 0.9 * curl + 5.0);
+    vec2 w = q * 1.7 + 1.5 * curl + vec2(0.0, -0.04 * uTime);
+    float folds = tf(w + 0.6 * (vec2(tf2(w * 1.3), tf(w * 1.3 + 4.0)) - 0.5));
+    float threads = 1.0 - abs(2.0 * tf2(w * 2.3 + 2.0 * curl + 7.0) - 1.0);
+    float body = 0.62 * billows + 0.38 * folds;
+    // How much smoke there is settles how much of that pattern is smoke: a little, and it is only the
+    // hearts of the billows; a great deal, and it is everything but the gaps between them. So it
+    // comes on and goes off everywhere at once, thickening and thinning, and no edge crosses the picture.
+    float level = mix(0.80, 0.34, clamp(uSmoke, 0.0, 1.0));
+    float density = smoothstep(level, level + 0.2, body);
+    density += 0.4 * smoothstep(level - 0.13, level + 0.04, body) * smoothstep(0.5, 0.95, threads) * (1.0 - density);
     // It is breath with smoke in it, thick as milk, and it is between the lamp and the lens: every
     // particle of it is lit. So it does not veil the eye, it hides it: where the smoke is, there is
     // smoke to look at and nothing behind it, brightest where it is thickest.
     float thick = clamp(density * SMOKE_HIDES, 0.0, 0.97);
-    float billow = tf(q * 2.3 + 2.0 * curl + 5.0);
-    vec3 smoke = (uAmbient * 2.4 + uKeyCol * 0.8 + uSweepCol * 0.6 * shade.y + uEmberCol * 0.5 + uLampCol * 0.62) * vec3(0.92, 0.92, 0.94);
-    smoke *= 0.55 + 0.75 * billow * thick;
+    vec3 smoke = (uAmbient * 2.4 + uKeyCol * 0.8 + uSweepCol * 0.6 * shade.y + uEmberCol * 0.5 + uLampCol * 0.62 + uTopCol * 0.4) * vec3(0.92, 0.92, 0.94);
+    // (each fold has a lit side and a side in the shade of the smoke beside it)
+    smoke *= 0.5 + 0.55 * folds + 0.3 * threads * (1.0 - thick);
     col = mix(col, smoke, thick);
   }
 

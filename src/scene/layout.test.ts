@@ -11,7 +11,17 @@ import {
   SCOPE_WIDE,
 } from '../eye/EyeRenderer';
 import { seededRng } from '../sim/rng';
-import { PUFF_DRIFT, PUFF_HIDES, PUFF_LASTS, PUFF_THICK, SmokePuff, type SmokeLayer } from './Smoke';
+import {
+  PUFF_HIDES,
+  PUFF_LASTS,
+  PUFF_NEAR_SIDE,
+  PUFF_PIECES,
+  PUFF_THICK,
+  SMOKE_SHAPES,
+  SmokePuff,
+  smokeShapes,
+  type SmokeLayer,
+} from './Smoke';
 import { Traffic } from './Traffic';
 import {
   ASHTRAY,
@@ -234,35 +244,95 @@ describe('the scope with its limits off', () => {
 });
 
 describe('a breath of smoke let out across the table', () => {
-  const breath = () => new SmokePuff({ density: new THREE.Texture() } as unknown as SmokeLayer, [7.6, 3.1, 2.6]);
-  const amount = (puff: SmokePuff) => puff.mesh.material.uniforms.uAmount.value as number;
+  const MOUTH = new THREE.Vector3(6.7, 3.1, 2.4),
+    BEHIND = new THREE.Vector3(0.8, 2.9, -2.8),
+    NEAR = new THREE.Vector3(2.4, 2.3, 2.5);
+  const breath = (seed = 4) =>
+    new SmokePuff({ density: new THREE.Texture() } as unknown as SmokeLayer, MOUTH, BEHIND, NEAR, seededRng(seed), 24);
+  const pieces = (puff: SmokePuff) =>
+    puff.group.children.filter((c) => c.visible) as Array<THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>>;
 
-  it('is thick: all but solid in the middle, within a second, and for some seconds after', () => {
+  it('is made of shapes worked out beforehand: ragged, each different, and gone before its own edge', () => {
+    const size = 48;
+    const shapes = smokeShapes(size);
+    expect(shapes.length).toBe(4 * 4 * size * size);
+    expect(Array.from(smokeShapes(size))).toEqual(Array.from(shapes)); // the same every time
+    const thick = (k: number, i: number, j: number) =>
+      shapes[4 * ((Math.floor(k / 2) * size + j) * 2 * size + (k % 2) * size + i)];
+    const sums: number[] = [];
+    for (let k = 0; k < SMOKE_SHAPES; k++) {
+      let sum = 0,
+        full = 0,
+        clear = 0;
+      for (let j = 0; j < size; j++)
+        for (let i = 0; i < size; i++) {
+          const d = thick(k, i, j);
+          sum += d;
+          if (d > 200) full++;
+          if (d === 0) clear++;
+          // nothing of it at the edge of its own quarter of the picture, to show as a square
+          if (i === 0 || j === 0 || i === size - 1 || j === size - 1) expect(d).toBe(0);
+        }
+      sums.push(sum);
+      // thick hearts, and a good deal of clear air: not a haze, and not a disc
+      expect(full).toBeGreaterThan(0.02 * size * size);
+      expect(clear).toBeGreaterThan(0.3 * size * size);
+      expect(clear).toBeLessThan(0.9 * size * size);
+    }
+    expect(new Set(sums).size).toBe(SMOKE_SHAPES);
+    // lit from one side: within a shape the light on it is not all one value
+    let least = 255,
+      most = 0;
+    for (let n = 1; n < shapes.length; n += 4) {
+      least = Math.min(least, shapes[n]);
+      most = Math.max(most, shapes[n]);
+    }
+    expect(most - least).toBeGreaterThan(120);
+  });
+
+  it('is let out in a dozen pieces, thick, which go off behind the machine: all but a few', () => {
     expect(PUFF_HIDES).toBeGreaterThan(0.9);
     expect(PUFF_THICK).toBeGreaterThan(1.2);
     const puff = breath();
     puff.emit();
-    for (let t = 0; t < 1; t += 1 / 30) puff.update(1 / 30);
-    expect(amount(puff)).toBeCloseTo(PUFF_THICK, 1);
-    for (let t = 1; t < 6.5; t += 1 / 30) puff.update(1 / 30);
-    expect(amount(puff)).toBeCloseTo(PUFF_THICK, 1);
-    // and by then it has come most of its way in from the subject, who is out of the picture to the right
-    expect(7.6 - puff.mesh.position.x).toBeGreaterThan(0.75 * PUFF_DRIFT);
-    // it stops short of the middle of the main screen
-    expect(7.6 - PUFF_DRIFT).toBeGreaterThan(1.8);
+    for (let t = 0; t < 4; t += 1 / 30) puff.update(1 / 30);
+    const out = pieces(puff);
+    expect(out.length).toBe(PUFF_PIECES);
+    // (the machine's screen faces the room at 1.8; its housing's back is at -0.9)
+    const behind = out.filter((m) => m.position.z < 1.5).length;
+    const nearSide = out.filter((m) => m.position.z > 1.9).length;
+    expect(nearSide).toBe(PUFF_NEAR_SIDE);
+    expect(behind).toBe(PUFF_PIECES - PUFF_NEAR_SIDE);
+    // (and the first of it is already past the back of the housing)
+    expect(out.filter((m) => m.position.z < -0.9).length).toBeGreaterThanOrEqual(2);
+    // they have come well in from the subject, and are still thick
+    for (const m of out) expect(MOUTH.x - m.position.x).toBeGreaterThan(1.5);
+    const amounts = out.map((m) => m.material.uniforms.uAmount.value as number);
+    expect(Math.max(...amounts)).toBeGreaterThan(1.3);
+    // what strays the near side is the thin of it
+    const strayed = out.filter((m) => m.position.z > 1.9).map((m) => m.material.uniforms.uAmount.value as number);
+    expect(Math.max(...strayed)).toBeLessThan(0.6 * Math.max(...amounts));
+    // and no two pieces are the one shape in the one place
+    expect(new Set(out.map((m) => m.position.x.toFixed(2))).size).toBeGreaterThan(PUFF_PIECES - 2);
   });
 
-  it('thins away and is gone', () => {
-    const puff = breath();
+  it('spreads, rises, thins away and is gone; and a second breath can be let out before it has', () => {
+    const puff = breath(9);
     puff.emit();
-    let last = Infinity;
-    for (let t = 0; t < PUFF_LASTS + 1; t += 0.1) {
-      puff.update(0.1);
-      if (t > 8 && puff.mesh.visible) {
-        expect(amount(puff)).toBeLessThanOrEqual(last);
-        last = amount(puff);
-      }
-    }
-    expect(puff.mesh.visible).toBe(false);
+    for (let t = 0; t < 3; t += 0.1) puff.update(0.1);
+    const early = pieces(puff).map((m) => ({ y: m.position.y, size: m.scale.y }));
+    for (let t = 3; t < 8; t += 0.1) puff.update(0.1);
+    const later = pieces(puff).map((m) => ({ y: m.position.y, size: m.scale.y }));
+    const mean = (list: number[]) => list.reduce((a, b) => a + b, 0) / list.length;
+    expect(mean(later.map((p) => p.y))).toBeGreaterThan(mean(early.map((p) => p.y)) + 0.5);
+    expect(mean(later.map((p) => p.size))).toBeGreaterThan(mean(early.map((p) => p.size)) + 0.5);
+    const two = breath(2);
+    two.emit();
+    for (let t = 0; t < 3; t += 0.1) two.update(0.1);
+    two.emit();
+    for (let t = 0; t < 2; t += 0.1) two.update(0.1);
+    expect(two.inTheAir).toBe(2 * PUFF_PIECES);
+    for (let t = 0; t < PUFF_LASTS[1] + 2; t += 0.1) two.update(0.1);
+    expect(two.inTheAir).toBe(0);
   });
 });

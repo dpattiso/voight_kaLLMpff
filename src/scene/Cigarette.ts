@@ -1,5 +1,10 @@
 /** How long a pull on the cigarette takes before the smoke comes out. */
 export const DRAG_SECONDS = 1.5;
+/**
+ * A smoker smokes. Left alone, they take a pull of their own accord every so often: this many
+ * seconds after the last, least and most (and the first one sooner, having just lit it).
+ */
+export const PUFF_EVERY = [15, 34];
 
 const approach = (cur: number, target: number, tau: number, dt: number) =>
   cur + (target - cur) * (1 - Math.exp(-dt / tau));
@@ -16,32 +21,52 @@ export class Cigarette {
   /** 0 clear .. 1 thick. Smoke between the eye and the lens. */
   smoke = 0;
   /**
-   * How far the last breath of smoke has climbed past the eye: 0 still below
-   * the picture, 1 over the whole of it. It comes up from the cigarette, so it
-   * reaches the lower lid first.
+   * How far the last breath has carried its smoke across the lens: 0 just let
+   * out, 1 spent, and the smoke only drifting. It is blown, so it covers most
+   * of its ground at once and then slows.
    */
   smokeRise = 1;
   /** Seconds since the last breath out. */
   private breathAge = 99;
   /** Called at the moment the smoke is breathed out. */
   onExhale: () => void = () => {};
+  /** Called when they take a pull of their own accord (one asked for with drag() is the asker's to announce). */
+  onDrag: () => void = () => {};
   private dragLeft = 0;
   private t = 0;
+  private nextPuff = Infinity;
+
+  constructor(private readonly rng: () => number = Math.random) {}
+
+  private puffAfter(lo: number, hi: number): void {
+    this.nextPuff = this.t + lo + (hi - lo) * this.rng();
+  }
 
   light(on: boolean): void {
     this.lit = on;
     this.dragLeft = 0;
     this.breathAge = 99;
     this.smoke = 0;
+    if (on) this.puffAfter(5, 14);
+    else this.nextPuff = Infinity;
   }
 
   /** Take a pull. The exhale follows DRAG_SECONDS later. */
   drag(): void {
-    if (this.lit && this.dragLeft <= 0) this.dragLeft = DRAG_SECONDS;
+    if (this.lit && this.dragLeft <= 0) {
+      this.dragLeft = DRAG_SECONDS;
+      // (a pull taken for any reason puts the next one off)
+      this.puffAfter(PUFF_EVERY[0], PUFF_EVERY[1]);
+    }
   }
 
-  update(dt: number): void {
+  /** free: whether they are at leisure to smoke just now (not in the middle of an answer). */
+  update(dt: number, free = true): void {
     this.t += dt;
+    if (this.lit && free && this.dragLeft <= 0 && this.t > this.nextPuff) {
+      this.drag();
+      this.onDrag();
+    }
     let target = 0;
     if (this.lit) {
       // at rest the ember smoulders unevenly; drawing on it makes it flare

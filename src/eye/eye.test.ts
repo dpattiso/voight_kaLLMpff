@@ -106,11 +106,14 @@ describe('eye shaders', () => {
     }
   });
 
-  it('lets cigarette smoke come up the picture from below', () => {
-    for (const shader of [eyeFragment, eyeFragmentCinematic]) {
-      expect(shader).toContain('uniform float uSmokeRise;');
-      expect(shader).toMatch(/density \*= smoothstep\(front \+ 0\.2, front - 0\.6, screen\.y\);/);
-    }
+  it('carries cigarette smoke across the lens on the breath that blew it', () => {
+    for (const shader of [eyeFragment, eyeFragmentCinematic]) expect(shader).toContain('uniform float uSmokeRise;');
+    // the classic eye still brings it up the picture from below, behind a ragged front
+    expect(eyeFragment).toMatch(/density \*= smoothstep\(front \+ 0\.2, front - 0\.6, screen\.y\);/);
+    // the cinematic eye has no front to it: billows, folds and threads, carried up and across and then left to drift
+    expect(eyeFragmentCinematic).toContain('vec2 carried = vec2(-1.1, 1.9) * uSmokeRise + vec2(-0.035, 0.06) * uTime;');
+    expect(eyeFragmentCinematic).toContain('float body = 0.62 * billows + 0.38 * folds;');
+    expect(eyeFragmentCinematic).toContain('float threads = 1.0 - abs(');
   });
 });
 
@@ -1090,7 +1093,10 @@ describe('the eye as a wet, thick-lidded thing', () => {
 
   it('hides the eye behind a breath of smoke, where the smoke is', () => {
     const hides = Number(/const float SMOKE_HIDES = ([\d.]+);/.exec(eyeFragmentCinematic)![1]);
-    expect(hides).toBeGreaterThan(2);
+    expect(hides).toBeGreaterThan(1.3);
+    // and it comes on everywhere at once, as a pattern that fills in: no edge is drawn up across the picture
+    expect(eyeFragmentCinematic).toContain('float level = mix(0.80, 0.34, clamp(uSmoke, 0.0, 1.0));');
+    expect(eyeFragmentCinematic).not.toContain('float front = mix(-1.9, 2.1, uSmokeRise)');
     expect(eyeFragmentCinematic).toContain('float thick = clamp(density * SMOKE_HIDES, 0.0, 0.97);');
   });
 });

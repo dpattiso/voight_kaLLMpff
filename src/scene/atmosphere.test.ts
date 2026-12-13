@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { Ashtray } from './Ashtray';
-import { Cigarette, DRAG_SECONDS } from './Cigarette';
+import { Cigarette, DRAG_SECONDS, PUFF_EVERY } from './Cigarette';
 import { Dust } from './Dust';
 import { eyeFragment, eyeFragmentCinematic } from '../eye/eyeShader';
 import { FLOOD } from './Room';
@@ -238,5 +238,52 @@ describe('the tubes', () => {
     // and each pixel takes in exactly what lies under it, so there is no threshold at which they switch off
     expect(crtFragment).toMatch(/float lit\(float x, float h, float start, float width\)/);
     expect(crtFragment).not.toMatch(/float fade = clamp\(1\.0 - fwidth/);
+  });
+});
+
+describe('a smoker left to themself', () => {
+  const smoke = (cigarette: Cigarette, seconds: number, free = true) => {
+    const exhaled: number[] = [];
+    let pulls = 0,
+      t = 0;
+    cigarette.onExhale = () => exhaled.push(t);
+    cigarette.onDrag = () => pulls++;
+    for (; t < seconds; t += 1 / 30) cigarette.update(1 / 30, free);
+    return { exhaled, pulls };
+  };
+
+  it('takes a pull of their own accord every so often, and lets the smoke out after each', () => {
+    const cigarette = new Cigarette(seededRng(3));
+    cigarette.light(true);
+    const { exhaled, pulls } = smoke(cigarette, 300);
+    // five minutes: one every twenty-five seconds or so
+    expect(exhaled.length).toBeGreaterThan(7);
+    expect(exhaled.length).toBeLessThan(21);
+    expect(pulls).toBeGreaterThanOrEqual(exhaled.length);
+    // the first soon after lighting it, and none hard on the heels of another
+    expect(exhaled[0]).toBeLessThan(14 + DRAG_SECONDS + 0.1);
+    for (let i = 1; i < exhaled.length; i++) {
+      expect(exhaled[i] - exhaled[i - 1]).toBeGreaterThanOrEqual(PUFF_EVERY[0] - 0.1);
+      expect(exhaled[i] - exhaled[i - 1]).toBeLessThanOrEqual(PUFF_EVERY[1] + DRAG_SECONDS + 0.1);
+    }
+  });
+
+  it('does not while they are in the middle of an answer, nor if they do not smoke', () => {
+    const busy = new Cigarette(seededRng(3));
+    busy.light(true);
+    expect(smoke(busy, 120, false).exhaled.length).toBe(0);
+    const none = new Cigarette(seededRng(3));
+    none.light(false);
+    expect(smoke(none, 120).exhaled.length).toBe(0);
+  });
+
+  it('puts the next one off when a pull is asked of them', () => {
+    const cigarette = new Cigarette(seededRng(5));
+    cigarette.light(true);
+    cigarette.drag();
+    const { exhaled, pulls } = smoke(cigarette, PUFF_EVERY[0] - 0.5);
+    // (the one asked for, announced by whoever asked; and no other yet)
+    expect(exhaled.length).toBe(1);
+    expect(pulls).toBe(0);
   });
 });
