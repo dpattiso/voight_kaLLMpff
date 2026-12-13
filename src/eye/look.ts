@@ -207,7 +207,12 @@ export const EYE_KINDS: Record<EyeType, Kind> = {
   // a fold of the brow's skin lies on the lid and all but hides it
   hooded: { add: { openness: -0.05 }, atLeast: { hooded: 0.8 }, atMost: { creaseHeight: 0.9 } },
   // one lid, with no crease, and a fold over the inner corner
-  monolid: { add: { tilt: 0.03 }, atLeast: { fold: 0.55 }, atMost: { crease: 0.15, creaseHeight: 0.65 } },
+  // (and the lid, with no crease to gather it, lies lower on the eye: the opening is narrower, and slants)
+  monolid: {
+    add: { tilt: 0.06, openness: -0.06 },
+    atLeast: { fold: 0.55 },
+    atMost: { crease: 0.15, creaseHeight: 0.65 },
+  },
   // set back under the brow: the crease high, the lid below it in shadow
   'deep-set': {
     add: { openness: -0.03, underEye: 0.12 },

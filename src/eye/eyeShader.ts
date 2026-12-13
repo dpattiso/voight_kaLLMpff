@@ -380,6 +380,31 @@ void main() {
     (lowering * arcLoJoin + 0.035 * bayJoin * (1.0 - b)) * nose,
     lowering * arcLo + 0.035 * bay * (1.0 - b),
     joined);
+#ifdef MACHINE_LAMP
+  // The cut of the opening, drawn again from life (see lidUpper). Photographs of eyes, close, of
+  // every kind this cast has, agree on what the shape above gets wrong. The ends of an eye are
+  // angles, not the ends of a capsule: the lids meet at the outer corner in a point of forty
+  // degrees or so, and the white either side of the iris is a triangle that narrows to its corner,
+  // not a block with a rounded end. The upper lid climbs steeply from the nose, is highest over the
+  // inner edge of the pupil, and runs down to the outer corner long and nearly straight. The lower
+  // lid leaves the inner corner almost level, is lowest under the outer edge of the iris, and only
+  // then turns up. And the outer corner stands some two millimetres above the inner.
+  base = mix(-0.13 - 0.5 * uTilt, 0.10 + 0.5 * uTilt, u) - CORNERS_LOW;
+  base -= (0.05 + 0.04 * own.x) * pow(1.0 - u, 7.0);
+  // (With the years the loose skin over the lid comes down on its outer part, and a heavy fold does
+  // at any age: the opening is left a triangle, tallest toward the nose. And the lower lid slackens
+  // and hangs, most toward the outer side.)
+  float droops = (0.10 + 0.30 * uAge) * hood * smoothstep(0.42, 0.92, m);
+  float sags = 0.30 * uAge * uAge * smoothstep(0.3, 0.75, m);
+  float cutUp = lidUpper(m, own.y) * (1.0 - droops), cutUpJoin = lidUpper(mJoin, own.y);
+  float cutLo = LOWER_DEEPER * lidLower(m, own.z) * (1.0 + sags), cutLoJoin = LOWER_DEEPER * lidLower(mJoin, own.z);
+  openUp = mix((upH * cutUpJoin + 0.05 * bayJoin) * nose, upH * cutUp + 0.05 * bay, joined);
+  // (the lower lid leaves the corner flatter than the upper one does)
+  openLo = mix(
+    (lowering * cutLoJoin + 0.035 * bayJoin * (1.0 - b)) * pow(nose, 1.5),
+    lowering * cutLo + 0.035 * bay * (1.0 - b),
+    joined);
+#endif
   float yLo = base - openLo;
   // under strain the outer part of the lower lid trembles, a few times a second
   yLo += 0.006 * uTremor * sin(uTime * 57.0 + s.x * 9.0) * exp(-pow((s.x - 0.7) / 0.5, 2.0)) * (1.0 - b);
@@ -407,7 +432,12 @@ void main() {
   // close to the lashes all along, and with age the fold sags over the outer corner.
   float creaseRun = 0.28 + 0.72 * pow(max(sin(3.14159265 * pow(u, 0.9)), 0.0), 0.7);
   creaseRun *= 1.0 - (0.45 * uAge + 0.25 * hood) * smoothstep(0.5, 0.95, u);
+#ifdef MACHINE_LAMP
+  // (three millimetres of lid show under the fold in an eye with a plain crease, not two)
+  float creaseY = base + openUp + 0.02 + CREASE_STANDS * uLidCut.z * (1.0 - 0.72 * hood) * creaseRun - 0.07 * b;
+#else
   float creaseY = base + openUp + 0.02 + 0.32 * uLidCut.z * (1.0 - 0.72 * hood) * creaseRun - 0.07 * b;
+#endif
   // past either corner there is no lid margin any more, only skin
   float pastCorner = max(xIn - s.x, 0.0) + max(s.x - xOut, 0.0);
 
@@ -1227,6 +1257,29 @@ const EYEBALL_CINEMATIC = /* glsl */ `
 // with an edge turned toward the eye, and the lashes are lit as hairs and throw
 // their shadows on the eye beneath them.
 const SKIN_HELPERS = /* glsl */ `
+// ---------- the cut of the opening between the lids ----------
+// How far each lid stands off the line joining the corners, going along the eye (m: 0 where the
+// opening proper begins by the nose, 1 at the outer corner), as a part of its greatest. mine: this
+// eye's own variation.
+// The upper lid has a shoulder on the nose's side and none on the other: it is up to three quarters
+// of its height a fifth of the way along, at its highest two fifths of the way, and from there comes
+// down to the outer corner in a line that is nearly straight and meets the corner at an angle. (A
+// fold of skin over the inner corner takes the shoulder off; a round eye has more of one.)
+float lidUpper(float m, float mine) {
+  float shoulder = 0.62 - 0.20 * uRound + 0.25 * uLidCut.x;
+  float p = mix(shoulder, 1.05, smoothstep(0.42, 0.95, m));
+  return pow(max(sin(3.14159265 * pow(m, 0.76 + 0.12 * mine)), 0.0), p);
+}
+// The lower lid is a shallow dish, tipped: it leaves the inner corner nearly level, is lowest under
+// the outer edge of the iris, and turns up to the outer corner at the last.
+float lidLower(float m, float mine) {
+  float p = mix(0.86 - 0.26 * uRound, 1.0, smoothstep(0.5, 0.95, m));
+  return pow(max(sin(3.14159265 * pow(m, 1.40 + 0.20 * mine)), 0.0), p);
+}
+// (so cut, the lower lid would stand higher under the pupil than it did: it is let down by as much)
+const float LOWER_DEEPER = 1.12;
+// how far above the lashes the crease of a plain double lid stands, with the eye open
+const float CREASE_STANDS = 0.42;
 // Where the plica's free edge meets the lids, and where the caruncle sits, across the picture.
 const float PLICA_EDGE = -1.43;
 const float CARUNCLE_X = -1.70;
@@ -1287,9 +1340,16 @@ vec3 browShelf(vec2 s) {
   float arch = exp(-pow((s.x - 0.5) / 1.7, 2.0));
   float line = 1.0 + 0.2 * arch - 0.25 * smoothstep(1.2, 3.2, s.x) - 0.10 * smoothstep(-1.0, -2.6, s.x);
   float lineRuns = -0.4 * arch * (s.x - 0.5) / (1.7 * 1.7) - 0.25 * dstep(1.2, 3.2, s.x) - 0.10 * dstep(-1.0, -2.6, s.x);
-  float under = line - 0.5, over = line + 0.04;
+  float under = line - 0.9, over = line + 0.5;
   float rise = dstep(under, over, s.y);
-  return BROW_STANDS * vec3(smoothstep(under, over, s.y), -rise * lineRuns, rise);
+  // (It is a brow, over an eye, and not a rail across the face: it stands most over the eye, and runs
+  // out toward the root of the nose on one side and into the temple on the other.)
+  float from = s.x - 0.3;
+  float over2 = smoothstep(1.7, 3.6, abs(from));
+  float stands = 1.0 - 0.7 * over2;
+  float standsRuns = -0.7 * dstep(1.7, 3.6, abs(from)) * sign(from);
+  float up = smoothstep(under, over, s.y);
+  return BROW_STANDS * vec3(stands * up, stands * -rise * lineRuns + standsRuns * up, stands * rise);
 }
 
 // The nose, as much of it as stands beside an eye: its side. From the hollow by the inner corner
@@ -1663,15 +1723,17 @@ uniform vec3 uUnder;
 // here and there, as skin has that has folded the same way for fifty years.
 // (How far these stand: the bag's fullness, the depth of the fold at its foot, and the depth of a crease.
 // They are surfaces, with a lit side and a side in shadow, and not marks on the skin.)
-const vec3 UNDER_STANDS = vec3(0.075, 0.030, 0.0150);
+const vec3 UNDER_STANDS = vec3(0.075, 0.030, 0.0125);
 float underLies(float q, float x) {
   float x2 = x * x;
   float lies = (0.010 + 0.016 * uSquint) * exp(-pow((q - 0.17) / 0.10, 2.0));
-  lies -= (0.004 + 0.050 * uAge) * exp(-pow((q - 0.36 - 0.04 * x2) / 0.07, 2.0));
+  lies -= (0.004 + 0.050 * uAge) * exp(-pow((q - 0.74 + 0.08 * x2) / 0.12, 2.0));
   float span = exp(-pow((x + 0.15) / 1.2, 2.0));
-  float foot = 0.40 + 0.035 * x2;                                 // where the bag ends, on the cheek
-  lies += uUnder.y * span * UNDER_STANDS.x * exp(-pow((q - 0.23) / 0.105, 2.0)) * smoothstep(foot + 0.02, foot - 0.05, q);
-  lies -= uUnder.y * span * UNDER_STANDS.y * exp(-pow((q - foot) / 0.026, 2.0));
+  // (A bag hangs like a hammock from the two corners: deepest under the middle of the eye, and coming\n  // up to the lid toward either end. Drawn the other way, further from the lid the further out, it is\n  // a ring round the eye, which nobody has.)\n  // (And it is not a welt three millimetres deep under the lashes, which is a second lid: a bag is the
+  // best part of a centimetre from the lid to its foot.)
+  float foot = 0.80 - 0.09 * x2;                                  // where the bag ends, on the cheek
+  lies += uUnder.y * span * UNDER_STANDS.x * exp(-pow((q - 0.45) / 0.21, 2.0)) * smoothstep(foot + 0.03, foot - 0.10, q);
+  lies -= uUnder.y * span * UNDER_STANDS.y * exp(-pow((q - foot) / 0.045, 2.0));
   return lies;
 }
 // (The creases, apart: they are too fine to throw a shadow worth following, and are left out of that.)
@@ -1680,8 +1742,10 @@ float underCreases(float q, float x) {
   float cut = 0.0;
   for (int i = 0; i < 4; i++) {
     float k = float(i);
-    float at = 0.062 + 0.047 * k + (0.02 + 0.012 * k) * x2 + 0.006 * sin(x * (2.3 + k) + 1.7 * k + uSeed);
-    float runs = smoothstep(0.25, 0.6, tn(vec2(x * 1.1 + 4.0 * k, 3.0 * k) + uSeed)) * smoothstep(1.95, 1.3, abs(x));
+    // (They are not rules drawn close under the lashes, which read as a second edge to the lid: the first
+    // is a millimetre down, and they are spread over the three or four millimetres below that.)
+    float at = 0.115 + 0.074 * k - (0.006 + 0.009 * k) * x2 + 0.006 * sin(x * (2.3 + k) + 1.7 * k + uSeed);
+    float runs = smoothstep(0.38, 0.72, tn(vec2(x * 1.1 + 4.0 * k, 3.0 * k) + uSeed)) * smoothstep(1.95, 1.3, abs(x));
     cut += (UNDER_STANDS.z - 0.0018 * k) * runs * exp(-pow((q - at) / 0.011, 2.0));
   }
   return -uUnder.z * cut;
@@ -2229,7 +2293,7 @@ const TAIL_CINEMATIC = /* glsl */ `
     // The crease as a fold with depth: the lid's face runs down into a groove,
     // and above the groove the skin of the brow side rolls forward over it,
     // fullest where it is slackest.
-    float groove = 0.028 * foldDepth;
+    float groove = 0.046 * foldDepth;
     float roll = (0.040 + 0.05 * hood + 0.03 * max(-uBrow, 0.0)) * foldDepth;
     float relief = above < 0.0 ? -groove * exp(above / 0.035) : -groove + (groove + roll) * (1.0 - exp(-above / 0.065));
     relief += 0.026 * slack * smoothstep(0.02, 0.24, u) * exp(-pow((above - 0.12) / 0.10, 2.0));
@@ -2261,7 +2325,7 @@ const TAIL_CINEMATIC = /* glsl */ `
     float hgt = relief + 0.022 * crinkle - 0.014 * crow - LID_LIP * exp(-e0 / 0.05) * lidRun;
     vec2 fold = vec2(dFdx(hgt), dFdy(hgt)) / pixel;
     float inGroove = exp(-pow(above / 0.05, 2.0)) * foldDepth;
-    float occ = 1.0 - (0.34 + 0.2 * hood) * inGroove;        // little of the room's light gets into the groove
+    float occ = 1.0 - (0.58 + 0.2 * hood) * inGroove;        // little of the room's light gets into the groove
     occ *= 1.0 - 0.45 * lidRun * exp(-e / 0.022);             // the dark line of the lash roots
     occ *= 1.0 - (0.10 + 0.10 * uLash) * lashEnds * max(lashTurn, 0.0) * exp(-e / 0.10);   // and the soft shade the lashes lay on the lid
     occ *= 1.0 - 0.8 * uLiner * exp(-e / 0.045);              // eyeliner
@@ -2328,7 +2392,7 @@ const TAIL_CINEMATIC = /* glsl */ `
     crinkle -= (0.02 + 1.0 * uAge * uAge) * fine * (0.35 + 0.9 * tn(vec2(s.x, e) * 2.6 + 11.0));   // crepey in patches, not ruled
     float crow = crowsFeet(s) * uAge * (0.3 + 0.7 * uAge) * (1.0 + 1.2 * uSquint);
     // the lid swells a little below the lashes, then drops into the fold under the eye
-    float bag = exp(-pow((e - 0.36 - 0.04 * x2) / 0.07, 2.0));
+    float bag = exp(-pow((e - 0.74 + 0.08 * x2) / 0.12, 2.0));
     float creased = underCreases(e, s.x);
     float hgt = 0.022 * crinkle + underLies(e, s.x) + creased - 0.014 * crow - LID_LIP * exp(-max(e - RIM_LO, 0.0) / 0.05) * lidRun;
     vec2 fold = vec2(dFdx(hgt), dFdy(hgt)) / pixel;
@@ -2355,7 +2419,7 @@ const TAIL_CINEMATIC = /* glsl */ `
     // (a crease is a cut with sides: the room's light does not get to the bottom of it)
     occ *= 1.0 - 0.5 * clamp(-creased / 0.014, 0.0, 1.0);
     // (nor under the foot of a bag, where it folds on to the cheek)
-    occ *= 1.0 - 0.3 * uUnder.y * exp(-pow((e - 0.42 - 0.035 * x2) / 0.03, 2.0)) * exp(-pow((s.x + 0.15) / 1.2, 2.0));
+    occ *= 1.0 - 0.3 * uUnder.y * exp(-pow((e - 0.82 + 0.09 * x2) / 0.05, 2.0)) * exp(-pow((s.x + 0.15) / 1.2, 2.0));
     float smudge = uShadow * 0.5 * exp(-max(e - 0.05, 0.0) / 0.08) * (0.6 + 0.6 * u);   // shadow smudged under the lashes
     float red = 0.08 + 0.28 * exp(-e / 0.08) + (0.04 + 0.20 * uAge) * bag + 0.35 * uTears * exp(-e / 0.15);
     // (the lower lashes hang out over this skin, and the lamp is below them: between their roots

@@ -162,6 +162,78 @@ describe('the face round the eye', () => {
     expect('  float shaded = 1.0;').not.toMatch(named);
   });
 
+  it('cuts the opening as eyes are cut: angled at the outer corner, the upper lid shouldered by the nose, the lower a tipped dish', () => {
+    // (the cinematic eye only: the classic one is left as it was)
+    expect(cinematic).toContain(
+      'openUp = mix((upH * cutUpJoin + 0.05 * bayJoin) * nose, upH * cutUp + 0.05 * bay, joined);',
+    );
+    expect(eyeFragment).not.toContain('float lidUpper(');
+    expect(eyeFragment).not.toContain('#define MACHINE_LAMP');
+    const num = (name: string) => Number(new RegExp(`const float ${name} = ([\\d.]+);`).exec(cinematic)![1]);
+    expect(num('LOWER_DEEPER')).toBeGreaterThan(1);
+    expect(num('CREASE_STANDS')).toBeGreaterThan(0.36);
+    // the same sums, done here (a plain eye: not round, no fold, its own variation in the middle)
+    const smooth = (a: number, b: number, x: number) => {
+      const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+      return t * t * (3 - 2 * t);
+    };
+    const upper = (m: number, round = 0, fold = 0) =>
+      Math.sin(Math.PI * m ** 0.82) **
+      (0.62 - 0.2 * round + 0.25 * fold + (1.05 - (0.62 - 0.2 * round + 0.25 * fold)) * smooth(0.42, 0.95, m));
+    const lower = (m: number, round = 0) =>
+      Math.sin(Math.PI * m ** 1.5) ** (0.86 - 0.26 * round + (1 - (0.86 - 0.26 * round)) * smooth(0.5, 0.95, m));
+    expect(cinematic).toContain('float shoulder = 0.62 - 0.20 * uRound + 0.25 * uLidCut.x;');
+    expect(cinematic).toContain('float p = mix(shoulder, 1.05, smoothstep(0.42, 0.95, m));');
+    expect(cinematic).toContain('return pow(max(sin(3.14159265 * pow(m, 0.76 + 0.12 * mine)), 0.0), p);');
+    expect(cinematic).toContain('float p = mix(0.86 - 0.26 * uRound, 1.0, smoothstep(0.5, 0.95, m));');
+    expect(cinematic).toContain('return pow(max(sin(3.14159265 * pow(m, 1.40 + 0.20 * mine)), 0.0), p);');
+    const top = (f: (m: number) => number) => {
+      let at = 0;
+      for (let m = 0; m <= 1; m += 0.005) if (f(m) > f(at)) at = m;
+      return at;
+    };
+    // the upper lid is highest on the nose's side of the middle, the lower lowest on the other
+    expect(top(upper)).toBeGreaterThan(0.36);
+    expect(top(upper)).toBeLessThan(0.48);
+    expect(top(lower)).toBeGreaterThan(0.58);
+    expect(top(lower)).toBeLessThan(0.7);
+    // a shoulder by the nose: three quarters of its height a fifth of the way along
+    expect(upper(0.2)).toBeGreaterThan(0.75);
+    // and none on the other side: at the same distance from the outer corner it is at half, and falling in a nearly straight line
+    expect(upper(0.8)).toBeLessThan(0.55);
+    const fall = (m: number) => (upper(m) - upper(m + 0.05)) / 0.05;
+    expect(fall(0.9) / fall(0.75)).toBeGreaterThan(0.8);
+    expect(fall(0.9) / fall(0.75)).toBeLessThan(1.3);
+    // the outer corner is an angle, not the end of a capsule: the lid comes to it at a slope, not straight down
+    expect((upper(0.99) - upper(1)) / 0.01).toBeLessThan(3.5);
+    expect((lower(0.99) - lower(1)) / 0.01).toBeLessThan(5);
+    // the lower lid leaves the nose nearly level: a fifth of the way along it has dropped well under half its depth
+    expect(lower(0.2)).toBeLessThan(0.4);
+    // a round eye is fuller at the shoulders; a fold over the inner corner takes the upper one off
+    expect(upper(0.15, 1)).toBeGreaterThan(upper(0.15));
+    expect(upper(0.15, 0, 0.7)).toBeLessThan(upper(0.15));
+    expect(lower(0.25, 1)).toBeGreaterThan(lower(0.25));
+    // the old and the heavy-lidded lose the outer part of the opening to the skin over it, and the lower lid hangs
+    expect(cinematic).toContain('float droops = (0.10 + 0.30 * uAge) * hood * smoothstep(0.42, 0.92, m);');
+    expect(cinematic).toContain('float sags = 0.30 * uAge * uAge * smoothstep(0.3, 0.75, m);');
+    // the outer corner stands above the inner by two millimetres or so (0.27 of the picture's units), before any tilt of the eye's own
+    // (the last of the two: the first is the classic eye's, which the cinematic one then draws over)
+    const corners = [
+      ...cinematic.matchAll(/base = mix\(-([\d.]+) - 0\.5 \* uTilt, ([\d.]+) \+ 0\.5 \* uTilt, u\) - CORNERS_LOW;/g),
+    ].pop()!;
+    expect(Number(corners[1]) + Number(corners[2])).toBeGreaterThan(0.2);
+    expect(Number(corners[1]) + Number(corners[2])).toBeLessThan(0.3);
+  });
+
+  it('hangs what is under an eye from its corners, and lets the brow run out', () => {
+    // a bag's foot, and the creases, come up toward the lid at either end (they went away from it, and ringed the eye)
+    expect(cinematic).toContain('float foot = 0.80 - 0.09 * x2;');
+    expect(cinematic).toMatch(/float at = 0\.115 \+ 0\.074 \* k - \(0\.006 \+ 0\.009 \* k\) \* x2/);
+    // the brow stands most over the eye, and less toward the nose and the temple; and rises over a centimetre, not a ledge
+    expect(cinematic).toContain('float under = line - 0.9, over = line + 0.5;');
+    expect(cinematic).toContain('float stands = 1.0 - 0.7 * over2;');
+  });
+
   it('rounds the inner corner off, and leaves the lids alone everywhere else', () => {
     for (const shader of [eyeFragment, cinematic]) {
       // over the first seventh of the eye each lid follows a rounded nose, drawn to meet the lid's own curve where they join
