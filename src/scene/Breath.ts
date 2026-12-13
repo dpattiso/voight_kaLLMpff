@@ -37,7 +37,21 @@ export const BREATH_SOLIDS: Array<[THREE.Vector3, THREE.Vector3]> = [
   [new THREE.Vector3(-3.2, -1, -2.7), new THREE.Vector3(3.2, 1.0, 1.7)],
   [new THREE.Vector3(-0.85, -1, -0.9), new THREE.Vector3(3.0, 3.2, 1.75)],
   [new THREE.Vector3(-3.25, -1, -2.0), new THREE.Vector3(-0.75, 1.5, -0.6)],
+  // (and the box its bellows stand on, behind the housing)
+  [new THREE.Vector3(0.8, -1, -2.6), new THREE.Vector3(3.1, 3.1, -0.9)],
 ];
+/**
+ * The bellows: the one thing in the room that moves. Their leaves open and close with the subject's
+ * breathing, and the air over them goes up and down with them: a little, and only close by. Where they
+ * are, how far round them the air is moved, and how much of the leaves' own speed the air takes on.
+ */
+/**
+ * A person is warm, and the air against a warm face is always going up it: slowly, but enough that
+ * smoke let go by the mouth does not hang before the eyes. It climbs the face and is gone over the
+ * head in a second or two. How far round the head that rising air reaches, and how fast it goes.
+ */
+export const FACE_WARMS = { above: 0.55, reach: 0.8, rises: 3.3 };
+export const BELLOWS = { at: new THREE.Vector3(1.9, 3.75, -1.75), reach: 1.15, takes: 0.35 };
 
 /**
  * The ways smoke is let out. Not everybody smokes alike.
@@ -60,10 +74,12 @@ export const PUFFS: Record<
   plain: { lasts: 1.3, puffs: 1, speed: 7, wide: 0.26, smoke: 48, warmth: 8, rough: 1.1 },
   nervous: { lasts: 1.5, puffs: 3, speed: 11, wide: 0.19, smoke: 60, warmth: 6, rough: 1.5 },
   idle: { lasts: 2.6, puffs: 1, speed: 1.2, wide: 0.42, smoke: 22, warmth: 15, rough: 0.5 },
-  nose: { lasts: 1.7, puffs: 1, speed: 4.4, wide: 0.17, smoke: 60, warmth: 7, rough: 0.7 },
+  nose: { lasts: 1.7, puffs: 1, speed: 4.4, wide: 0.17, smoke: 30, warmth: 4, rough: 0.7 },
 };
 /** A cigarette left burning: the thread of smoke that climbs from it. */
-export const THREAD = { speed: 1.2, wide: 0.09, smoke: 2.0, warmth: 9, rough: 0.05 };
+// (It leaves the lit end hot, and goes straight up: quickly enough that it has climbed clear before it
+// can cool and settle back about the ashtray.)
+export const THREAD = { speed: 2.4, wide: 0.09, smoke: 2.0, warmth: 24, rough: 0.05 };
 /** How many streams of smoke there can be at once: two nostrils (or one mouth), and a cigarette left burning. */
 const JETS = 3;
 
@@ -79,13 +95,15 @@ export const BREATH = {
   /** How hard air with smoke in it is jostled about (the room's units a second, each second). */
   jostles: 5,
   /** How long the smoke, its warmth and the air's own motion take to die away. */
-  smokeFades: 11,
+  smokeFades: 7.5,
   warmthFades: 4.5,
   airSettles: 6,
   /** The room's own slow draught, which carries everything along once the breath is spent. */
   draught: new THREE.Vector3(-0.12, 0.04, -0.2),
   /** How long after a breath the air is still worth working out (if no cigarette is burning in it). */
   hangs: 30,
+  /** The same, where the room is not drawing it and only the lens has any use for it. */
+  unseen: 16,
   /** And how long before that the last of the smoke begins to be let go. */
   lastGoes: 8,
   /** How many times the pressure is gone over at each step. */
@@ -241,6 +259,12 @@ uniform vec3 uDraught;
 uniform float uSettles;
 uniform float uFastest;             // the fastest the air may go, in cells a second
 uniform float uJostles;             // how hard smoky air is jostled, in cells a second, each second
+uniform vec3 uPumpAt;               // the bellows, in cells
+uniform float uPumpWide;
+uniform float uPumpGoes;            // how fast the air over them is going up (or down), in cells a second
+uniform vec3 uFaceAt;               // the subject's face, in cells: the air against it rises
+uniform float uFaceWide;
+uniform float uFaceRises;
 void main() {
   vec3 c = here();
   if (solid(c)) {
@@ -263,6 +287,12 @@ void main() {
   vec3 knot = floor(c / 2.4) + floor(uTime * 6.0) * vec3(3.0, 7.0, 5.0);
   vec3 jostle = fract(sin(vec3(dot(knot, vec3(17.13, 61.71, 43.37)), dot(knot, vec3(29.31, 13.97, 71.83)), dot(knot, vec3(53.77, 37.19, 11.03)))) * 43758.5453) - 0.5;
   going += uDt * uJostles * clamp(smoke.r * 5.0, 0.0, 1.0) * jostle;
+  // the bellows fan the air just over them, up as they open and down as they close: gently
+  vec3 fromPump = (c - uPumpAt) / uPumpWide;
+  going.y += (uPumpGoes - going.y) * exp(-dot(fromPump, fromPump)) * (1.0 - exp(-uDt * 1.5)) * step(1e-4, abs(uPumpGoes));
+  // and the air against the subject's warm face climbs it, always
+  vec3 fromFace = (c - uFaceAt) / uFaceWide;
+  going.y += (uFaceRises - going.y) * exp(-dot(fromFace, fromFace)) * (1.0 - exp(-uDt * 2.5));
   // the room's draught takes it, slowly
   going += (uDraught - going) * (1.0 - exp(-uDt / uSettles));
   // and where smoke is being let out, that stream is simply what the air is doing: never quite steadily
@@ -491,6 +521,18 @@ export class BreathFluid {
       uDraught: { value: BREATH.draught.clone().divide(this.cell) },
       uSettles: { value: BREATH.airSettles },
       uJostles: { value: BREATH.jostles / this.cell.x },
+      uPumpAt: { value: new THREE.Vector3() },
+      uPumpWide: { value: BELLOWS.reach / this.cell.x },
+      uPumpGoes: { value: 0 },
+      uFaceAt: {
+        value: mouth
+          .clone()
+          .add(new THREE.Vector3(0, FACE_WARMS.above, 0))
+          .sub(BREATH_BOX.min)
+          .divide(this.cell),
+      },
+      uFaceWide: { value: FACE_WARMS.reach / this.cell.x },
+      uFaceRises: { value: FACE_WARMS.rises / this.cell.y },
       uFastest: { value: (1.5 * BREATH.speed) / this.cell.x },
     });
     this.gather = material(gathersFragment, { tAir: { value: null } });
@@ -508,9 +550,15 @@ export class BreathFluid {
     return this.lit.texture;
   }
 
-  /** Whether there is any smoke in the air worth drawing. */
+  /**
+   * Whether the room is drawing this air. (Where it is not, a breath is still worked out, for the sake of
+   * what the lens sees of it across the eye: but only for as long as that takes.)
+   */
+  shown = true;
+
+  /** Whether there is any smoke in the air worth working out. */
   get active(): boolean {
-    return !!this.thread || this.since < BREATH.hangs;
+    return !!this.thread || this.since < (this.shown ? BREATH.hangs : BREATH.unseen);
   }
 
   /** Let a breath out, in one way or another. */
@@ -518,6 +566,37 @@ export class BreathFluid {
     this.kind = kind;
     this.since = 0;
     this.held = false;
+  }
+
+  /** The bellows: where they are in the room, and how fast their leaves are rising just now (the room's units a second; falling, below 0). */
+  setBellows(at: THREE.Vector3, rising: number): void {
+    (this.push.uniforms.uPumpAt.value as THREE.Vector3).copy(at).sub(BREATH_BOX.min).divide(this.cell);
+    this.push.uniforms.uPumpGoes.value = (BELLOWS.takes * rising) / this.cell.y;
+  }
+
+  /** How long ago the last breath was let out (seconds). */
+  get sinceBreath(): number {
+    return this.since;
+  }
+
+  /** Which way the air in the block is going, cell by cell (in cells a second), laid out as the smoke is. */
+  get airTexture(): THREE.Texture {
+    return this.air[0].texture;
+  }
+
+  /** How big one cell of the block is, in the room's units. */
+  get cellSize(): THREE.Vector3 {
+    return this.cell;
+  }
+
+  /** Take the air on by one step of so long, whether or not anything is in it: for whoever is running it by hand. */
+  advance(renderer: THREE.WebGLRenderer, dt: number): void {
+    this.step(renderer, dt);
+  }
+
+  /** Empty the block. */
+  empty(renderer: THREE.WebGLRenderer): void {
+    this.clear(renderer);
   }
 
   /** A cigarette is left burning with its lit end here (or, with nothing given, it is put out). */

@@ -5,9 +5,12 @@ import type { Puff } from './Breath';
 export const DRAG_SECONDS = 1.5;
 /**
  * A smoker smokes. Left alone, they take a pull of their own accord every so often: this many
- * seconds after the last, least and most (and the first one sooner, having just lit it).
+ * seconds after the last, least and most (and the first one sooner, having just lit it). Not often:
+ * a room where somebody is always blowing smoke is soon nothing but smoke.
  */
-export const PUFF_EVERY = [15, 34];
+export const PUFF_EVERY = [40, 95];
+/** A nervous smoker is at it more often than that: this much of the wait. */
+export const NERVOUS_WAITS = 0.5;
 /** How often a pull taken of their own accord is let down through the nose, by those who do that. */
 export const THROUGH_NOSE = 0.3;
 
@@ -63,7 +66,7 @@ export class Cigarette {
     this.dragLeft = 0;
     this.breathAge = 99;
     this.smoke = 0;
-    if (on) this.puffAfter(5, 14);
+    if (on) this.puffAfter(8, 25);
     else this.nextPuff = Infinity;
   }
 
@@ -73,7 +76,8 @@ export class Cigarette {
       this.pending = kind ?? this.manner;
       this.dragLeft = DRAG_SECONDS;
       // (a pull taken for any reason puts the next one off)
-      this.puffAfter(PUFF_EVERY[0], PUFF_EVERY[1]);
+      const waits = this.manner === 'nervous' ? NERVOUS_WAITS : 1;
+      this.puffAfter(waits * PUFF_EVERY[0], waits * PUFF_EVERY[1]);
     }
   }
 

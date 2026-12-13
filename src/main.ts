@@ -1,10 +1,10 @@
-import { ASHTRAY, EXAMINER, MACHINE, SUBJECT, gazeAcross, throughTheWindow } from './scene/layout';
+import { ASHTRAY, EXAMINER, LENS, MACHINE, SUBJECT, gazeAcross, throughTheWindow } from './scene/layout';
 import type { Passing } from './sim/WindowWatcher';
 import * as THREE from 'three';
 import GUI from 'lil-gui';
 import { HalationEffect, PrintEffect } from './scene/Film';
 import { ShaftsEffect } from './scene/Shafts';
-import { BREATH, BreathFluid, PUFF_KINDS, type Puff } from './scene/Breath';
+import { BELLOWS, BREATH, BreathFluid, PUFF_KINDS, type Puff } from './scene/Breath';
 import { OcclusionEffect } from './scene/Occlusion';
 import { loadGraphics, saveGraphics, type Graphics } from './scene/graphics';
 import { Connection } from './game/connection';
@@ -251,8 +251,8 @@ const breath = new BreathFluid(
   // (well behind the machine: none of it is blown at the screen)
   new THREE.Vector3(2.2, 3.4, -4.2),
 );
-// (and what comes before the eye is a small fluid of its own: EyeSmoke.ts)
-const eyeSmoke = new EyeSmoke();
+// (and what the lens sees of it across the eye is that same smoke, worked out again finely: EyeSmoke.ts)
+const eyeSmoke = new EyeSmoke(breath, LENS, SUBJECT);
 
 // ---------- post-processing ----------
 // The room is photographed, not just drawn. In order: the corners and recesses are shaded; a
@@ -323,6 +323,7 @@ function applyGraphics(level: Graphics): void {
   // and is the painted thread where there is not)
   ashtray.smoke.visible = !film;
   breath.setThread(film ? ashtray.tip : undefined);
+  breath.shown = film;
 }
 applyGraphics(graphics);
 
@@ -535,6 +536,10 @@ let eyeHeld: { x: number; y: number; byHand?: boolean } | undefined;
 let breathHeld: number | undefined;
 /** For building: the lids held so far shut (see ?shut). */
 let lidsHeld: number | undefined;
+/** The bellows: where they are in the room, how far in the subject's breath was a frame ago, and how fast their leaves are rising. */
+const bellowsAt = machine.group.localToWorld(BELLOWS.at.clone());
+let breathWas = 0.5;
+let bellowsRise = 0;
 /** For building: which way a held breath is let out (see ?kind). */
 let heldKind: Puff = 'plain';
 /** For building: a breath of smoke before the eye, to be run on to this age and left (see ?smoke). */
@@ -1212,9 +1217,9 @@ async function perform(cue: Cue, signal: AbortSignal): Promise<void> {
 cigarette.onDrag = () => ambience.breath('drag');
 cigarette.onExhale = (kind) => {
   ambience.breath('out');
-  if (shaftsPass.enabled) breath.exhale(kind);
-  else puff.emit();
-  eyeSmoke.exhale(kind);
+  // (the breath is worked out as a fluid whether or not the room draws it: the lens sees it across the eye)
+  breath.exhale(kind);
+  if (!shaftsPass.enabled) puff.emit();
   // (and their breath, crossing the table, catches the smoke of the one in the ashtray)
   ashtray.blow();
   // smoke in the eye: a blink or two as it goes past (let down through the nose, it does not come near)
@@ -1396,6 +1401,11 @@ function frame(): void {
     eyeSmoke.hold(renderer, smokeHeld, heldKind);
     smokeHeld = undefined;
   }
+  // (the bellows, which breathe with the subject, fan the air over them)
+  const breathing = subjectGone ? 0 : (bio.breath - breathWas) / Math.max(dt, 1e-3);
+  breathWas = bio.breath;
+  bellowsRise += (THREE.MathUtils.clamp(breathing, -3, 3) - bellowsRise) * (1 - Math.exp(-dt / 0.15));
+  breath.setBellows(bellowsAt, bellowsRise);
   breath.update(renderer, dt);
   eyeSmoke.update(renderer, dt);
   eye.setSmoke(eyeSmoke.active ? eyeSmoke.texture : null);

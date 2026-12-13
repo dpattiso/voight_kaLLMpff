@@ -222,7 +222,7 @@ export class ShaftsEffect extends Effect {
   /** A breath of smoke in the air, if the room has one to show. */
   breath?: BreathFluid;
   /** The room's own light as thick smoke shows it, and how much a unit's length of full smoke hides. */
-  readonly breathGlow = new THREE.Color(2.6, 2.8, 3.1);
+  readonly breathGlow = new THREE.Color(1.55, 1.68, 1.86);
   breathThick = 6;
   /** The room's own glow, as the haze scatters it: the colour the far wall is lifted toward. */
   readonly ambient = new THREE.Color(0.02, 0.035, 0.04);

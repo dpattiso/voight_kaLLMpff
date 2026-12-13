@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { Ashtray } from './Ashtray';
-import { Cigarette, DRAG_SECONDS, PUFF_EVERY, THROUGH_NOSE, mannerOf } from './Cigarette';
+import { Cigarette, DRAG_SECONDS, NERVOUS_WAITS, PUFF_EVERY, THROUGH_NOSE, mannerOf } from './Cigarette';
 import { CHARACTERS } from '../../server/characters';
-import { EYE_PUFFS, EYE_SMOKE, EyeSmoke } from '../eye/EyeSmoke';
+import { EYE_AIR, EYE_SMOKE, EyeSmoke, sightAxes } from '../eye/EyeSmoke';
+import { BELLOWS, BREATH, BREATH_BOX, BREATH_GRID, BreathFluid } from './Breath';
 import { Dust } from './Dust';
 import { eyeFragment, eyeFragmentCinematic } from '../eye/eyeShader';
 import { FLOOD } from './Room';
@@ -258,12 +259,12 @@ describe('a smoker left to themself', () => {
     const cigarette = new Cigarette(seededRng(3));
     cigarette.light(true);
     const { exhaled, pulls } = smoke(cigarette, 300);
-    // five minutes: one every twenty-five seconds or so
-    expect(exhaled.length).toBeGreaterThan(7);
-    expect(exhaled.length).toBeLessThan(21);
+    // five minutes: one every minute or so (it was one every twenty-five seconds, and the room filled with smoke)
+    expect(exhaled.length).toBeGreaterThanOrEqual(3);
+    expect(exhaled.length).toBeLessThan(9);
     expect(pulls).toBeGreaterThanOrEqual(exhaled.length);
     // the first soon after lighting it, and none hard on the heels of another
-    expect(exhaled[0]).toBeLessThan(14 + DRAG_SECONDS + 0.1);
+    expect(exhaled[0]).toBeLessThan(25 + DRAG_SECONDS + 0.1);
     for (let i = 1; i < exhaled.length; i++) {
       expect(exhaled[i] - exhaled[i - 1]).toBeGreaterThanOrEqual(PUFF_EVERY[0] - 0.1);
       expect(exhaled[i] - exhaled[i - 1]).toBeLessThanOrEqual(PUFF_EVERY[1] + DRAG_SECONDS + 0.1);
@@ -331,30 +332,90 @@ describe('how each smoker lets the smoke out', () => {
 });
 
 describe('smoke before the eye', () => {
-  it('is there within half a second of the breath and has cleared in a second or two', () => {
-    for (const kind of ['plain', 'nervous', 'idle'] as const) {
-      const puff = EYE_PUFFS[kind];
-      expect(EyeSmoke.coming(0.3 * (puff.lasts / puff.puffs), kind)).toBeGreaterThan(0.5);
-      expect(EyeSmoke.coming(puff.lasts + 0.01, kind)).toBe(0);
-      // what is left a second after the last of it came is a few parts in a hundred, and it is being carried off besides
-      expect(Math.exp(-1 / EYE_SMOKE.fades)).toBeLessThan(0.08);
-      expect(puff.lasts + 1).toBeLessThanOrEqual(2.5);
-    }
-    // the draught across the lens takes it up and away
-    expect(EYE_SMOKE.draught.y).toBeGreaterThan(2);
-    expect(EYE_SMOKE.hangs).toBeLessThan(5);
+  const LENS = new THREE.Vector3(4.41, 4.1, -0.54),
+    EYE = new THREE.Vector3(7.0, 4.0, 2.5);
+  const room = () => new BreathFluid(new THREE.Vector3(6.7, 3.1, 2.4), new THREE.Vector3(2.2, 3.4, -4.2));
+
+  it("is the room's own smoke, looked for along the line from the lens to the eye", () => {
+    const { right, up } = sightAxes(LENS, EYE);
+    const ahead = EYE.clone().sub(LENS).normalize();
+    // the picture's across and up are square to the line of sight and to each other, and up is up
+    expect(Math.abs(right.dot(ahead))).toBeLessThan(1e-9);
+    expect(Math.abs(up.dot(ahead))).toBeLessThan(1e-9);
+    expect(Math.abs(right.dot(up))).toBeLessThan(1e-9);
+    expect(up.y).toBeGreaterThan(0.9);
+    // one unit of the eye's picture is seven and a half millimetres; the room's unit is ten centimetres
+    expect(EYE_SMOKE.unit).toBeCloseTo(0.075, 9);
+    // it is looked for from the face most of the way to the lens, and counts for less the nearer the lens it is
+    expect(EYE_SMOKE.looks).toBeGreaterThan(0.5);
+    expect(EYE_SMOKE.looks).toBeLessThan(1);
+    // the whole sheet, laid on the face, is much smaller than the room's fluid can tell apart
+    const sheet = EYE_AIR.size.x * EYE_SMOKE.unit;
+    expect(sheet).toBeLessThan(6 * (BREATH_BOX.size.x / BREATH_GRID.x));
+    // and it is cut some forty times finer
+    expect(BREATH_BOX.size.x / BREATH_GRID.x / (sheet / EYE_AIR.across)).toBeGreaterThan(30);
   });
 
-  it('is as the smoker let it out: hard and quick from the nervous, a slow cloud from the idle, next to none from the nose', () => {
-    expect(EYE_PUFFS.nervous.puffs).toBeGreaterThanOrEqual(2);
-    expect(EYE_PUFFS.nervous.speed).toBeGreaterThan(1.4 * EYE_PUFFS.plain.speed);
-    expect(EYE_PUFFS.idle.speed).toBeLessThan(0.5 * EYE_PUFFS.plain.speed);
-    expect(EYE_PUFFS.idle.wide).toBeGreaterThan(1.5 * EYE_PUFFS.plain.wide);
-    // let down through the nose it goes downward, away from the eye
-    expect(EYE_PUFFS.nose.smoke).toBeLessThan(0.2 * EYE_PUFFS.plain.smoke);
-    const smoke = new EyeSmoke();
+  it("is worked out only while a breath may be coming by, and clears once the room's smoke has moved off", () => {
+    const fluid = room();
+    const smoke = new EyeSmoke(fluid, LENS, EYE);
     expect(smoke.active).toBe(false);
-    smoke.exhale('idle');
+    fluid.exhale('idle');
     expect(smoke.active).toBe(true);
+    expect(EYE_SMOKE.watches).toBeLessThan(BREATH.hangs);
+    // with nothing coming, what is left goes in a second or so: it fades, and the draught takes it out of the picture
+    expect(Math.exp(-1.5 / EYE_SMOKE.fades)).toBeLessThan(0.06);
+    expect(EYE_SMOKE.draught.length() * 1.5).toBeGreaterThan(EYE_AIR.size.y);
+    // it goes the way the room's air is going there, but not so fast as to be a flicker
+    expect(EYE_SMOKE.takes).toBeGreaterThan(0.05);
+    expect(EYE_SMOKE.takes).toBeLessThan(0.5);
+  });
+
+  it('is still worked out, for the lens, where the room does not draw its air: but not for as long', () => {
+    const fluid = room();
+    fluid.shown = false;
+    fluid.exhale();
+    expect(fluid.active).toBe(true);
+    expect(BREATH.unseen).toBeLessThan(BREATH.hangs);
+    expect(BREATH.unseen).toBeGreaterThanOrEqual(EYE_SMOKE.watches);
+  });
+});
+
+describe('the bellows and the air over them', () => {
+  it('fan it up and down as they breathe: gently, and only close by', () => {
+    // a fraction of the leaves' own speed, within a hand's breadth or so
+    expect(BELLOWS.takes).toBeLessThan(0.5);
+    expect(BELLOWS.takes).toBeGreaterThan(0.1);
+    expect(BELLOWS.reach).toBeLessThan(1.6);
+    // they stand behind the housing of the main screen, over the box they are built on
+    expect(BELLOWS.at.z).toBeLessThan(-0.9);
+    expect(BELLOWS.at.y).toBeGreaterThan(3.1);
+    const fluid = new BreathFluid(new THREE.Vector3(6.7, 3.1, 2.4), new THREE.Vector3(2.2, 3.4, -4.2));
+    expect(() => fluid.setBellows(BELLOWS.at, 0.8)).not.toThrow();
+  });
+});
+
+describe('how much smoking there is', () => {
+  it('is not so much that the room fills with it', () => {
+    // a pull every minute or so from most; twice as often from the nervous
+    expect(PUFF_EVERY[0]).toBeGreaterThanOrEqual(35);
+    expect((PUFF_EVERY[0] + PUFF_EVERY[1]) / 2).toBeGreaterThan(60);
+    expect(NERVOUS_WAITS).toBeLessThan(0.7);
+    // and a breath has thinned away before the next is due
+    expect(Math.exp(-PUFF_EVERY[0] / BREATH.smokeFades)).toBeLessThan(0.01);
+    const calm = new Cigarette(seededRng(3)),
+      nervous = new Cigarette(seededRng(3));
+    calm.light(true, 'plain');
+    nervous.light(true, 'nervous');
+    const count = (cigarette: Cigarette) => {
+      let pulls = 0;
+      cigarette.onExhale = () => pulls++;
+      for (let t = 0; t < 1800; t += 0.1) cigarette.update(0.1);
+      return pulls;
+    };
+    const few = count(calm),
+      more = count(nervous);
+    expect(few).toBeLessThan(40);
+    expect(more).toBeGreaterThan(1.5 * few);
   });
 });
