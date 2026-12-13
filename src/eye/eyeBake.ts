@@ -170,6 +170,8 @@ void main() {
 
 /** Size of the vein texture. */
 export const VEIN_SIZE = 3072;
+/** Size of the picture of the upper lid's veins (which is drawn out five times taller than the lid is, so needs less). */
+export const LID_VEIN_SIZE = 2048;
 
 export const veinVertex = /* glsl */ `
 attribute vec3 aShape;

@@ -12,7 +12,8 @@ import type { EyeLook, EyeType, Heritage } from './EyeRenderer';
 // go grey and their whites yellow, the tired are dark under the eye).
 
 /** A look with nothing left out. */
-export type FullLook = Required<Omit<EyeLook, 'heritage' | 'sex'>> & Pick<EyeLook, 'heritage' | 'sex'>;
+export type FullLook = Required<Omit<EyeLook, 'heritage' | 'sex' | 'glasses'>> &
+  Pick<EyeLook, 'heritage' | 'sex' | 'glasses'>;
 
 const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x));
 const mix = (a: number, b: number, k: number) => a + (b - a) * k;

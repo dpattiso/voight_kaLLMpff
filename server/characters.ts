@@ -254,6 +254,8 @@ export const CHARACTERS: Character[] = [
     irisSeed: 33.1,
     voice: { gender: 'f', pitch: 0.9, rate: 0.85, kokoro: 'bf_emma' },
     look: {
+      // (she had them made: no frame, the lenses cut square at the corners, hung from a bar of dark metal)
+      glasses: { kind: 'cut', power: 0.035 },
       heritage: 'northern-european',
       sex: 'f',
       skin: [0.7, 0.52, 0.44],
@@ -359,6 +361,8 @@ export const CHARACTERS: Character[] = [
     irisSeed: 27.4,
     voice: { gender: 'f', pitch: 1.0, rate: 1.0, kokoro: 'af_kore' },
     look: {
+      // (steel wire and square lenses: an archivist reads all day)
+      glasses: { kind: 'square-wire', power: 0.025 },
       heritage: 'east-asian',
       sex: 'f',
       skin: [0.55, 0.4, 0.28],
@@ -632,6 +636,8 @@ export const CHARACTERS: Character[] = [
     irisSeed: 36.7,
     voice: { gender: 'm', pitch: 0.82, rate: 0.78, kokoro: 'bm_lewis' },
     look: {
+      // (a clockmaker's: small round lenses in gold wire, for close work, which make things a little larger)
+      glasses: { kind: 'round-wire', power: -0.03 },
       heritage: 'northern-european',
       sex: 'm',
       skin: [0.7, 0.52, 0.44],
@@ -798,6 +804,8 @@ export const CHARACTERS: Character[] = [
     irisSeed: 44.4,
     voice: { gender: 'm', pitch: 0.88, rate: 0.92, kokoro: 'bm_daniel' },
     look: {
+      // (heavy dark frames, as a lecturer's should be)
+      glasses: { kind: 'horn', power: 0.04 },
       heritage: 'northern-european',
       sex: 'm',
       skin: [0.7, 0.52, 0.44],

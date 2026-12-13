@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { EyeMotion, type EyeMotionParams } from './EyeMotion';
+import { BLINK, EyeMotion, HEAD_GOES, type EyeMotionParams } from './EyeMotion';
 import { seededRng } from './rng';
 
 const calm: EyeMotionParams = {
@@ -239,5 +239,37 @@ describe('frame rate', () => {
       b = spread(144);
     expect(a / b).toBeGreaterThan(0.5);
     expect(a / b).toBeLessThan(2);
+  });
+});
+
+describe('a blink, timed', () => {
+  it('is over in an eighth to a sixth of a second, as a real one is', () => {
+    const least = BLINK.close[0] + BLINK.hold[0] + BLINK.open[0];
+    const most = least + BLINK.close[1] + BLINK.hold[1] + BLINK.open[1];
+    expect(least).toBeGreaterThan(0.1);
+    expect(most).toBeLessThan(0.19);
+    // the lid comes down about twice as fast as it goes up
+    expect(BLINK.open[0] / BLINK.close[0]).toBeGreaterThan(1.7);
+  });
+});
+
+describe('the head, when the eyes go to the window', () => {
+  it('goes a little of the way after them, and less up than across', () => {
+    expect(HEAD_GOES[0]).toBeGreaterThan(0.15);
+    expect(HEAD_GOES[0]).toBeLessThan(0.4);
+    expect(HEAD_GOES[1]).toBeLessThan(HEAD_GOES[0]);
+    const motion = new EyeMotion(seededRng(4));
+    const still = { ...calm, restlessness: 0.0001 };
+    for (let i = 0; i < 120; i++) motion.update(1 / 60, still, 0.5);
+    const before = motion.pose.headX;
+    motion.watch(0.6, 0.1, 3);
+    let most = 0;
+    for (let i = 0; i < 90; i++) {
+      motion.update(1 / 60, still, 0.5);
+      most = Math.max(most, motion.pose.headX - before);
+    }
+    // it has turned: by something like a quarter of what the eyes did, not all of it and not nothing
+    expect(most).toBeGreaterThan(0.08);
+    expect(most).toBeLessThan(0.3);
   });
 });

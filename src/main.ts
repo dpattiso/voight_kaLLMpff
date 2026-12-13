@@ -34,6 +34,9 @@ import {
   loadEyeQuality,
   saveEyeQuality,
   scopeWide,
+  SCOPE_STARTS,
+  GLASSES_KINDS,
+  type GlassesKind,
 } from './eye/EyeRenderer';
 import { Readouts } from './crt/Readouts';
 import { Machine } from './machine/Machine';
@@ -153,7 +156,12 @@ const MONITOR_CLOSEST = 4;
 /** How far the machine's left edge (past its two small screens) is from the middle of its main screen. */
 const MACHINE_LEFT = 3.7;
 /** The closest each view zooms. */
-const CLOSEST: Record<View, number> = { room: 1, monitor: MONITOR_CLOSEST, scope: 4.5 };
+const CLOSEST: Record<View, number> = { room: 1, monitor: MONITOR_CLOSEST, scope: 12 };
+/** How far in a view is when it is first gone into. */
+const STARTS: Partial<Record<View, number>> = { scope: SCOPE_STARTS };
+/** For building: the scope's limits taken off, so that it can back right out and be moved anywhere. */
+const zoomLimits = { off: false };
+const FREE_ZOOM = { least: 0.12, most: 40 };
 const zoomThrough = new ZoomThrough();
 // The main screen: where it is, and where the camera goes to look at it close up (worked out in resize()).
 const SCREEN = { x: 0.45, y: 1.38, z: 1.815, width: 2.3 + 0.34, height: 1.725 + 0.34 };
@@ -476,6 +484,10 @@ let subjectGone = false;
 let serial: SerialMark | undefined;
 /** Where the eye is held turned, in the one-eye debug view. */
 let eyeHeld: { x: number; y: number; byHand?: boolean } | undefined;
+/** For building: the lids held so far shut (see ?shut). */
+let lidsHeld: number | undefined;
+/** For building: smoke held across the lens (see ?smoke). */
+let smokeHeld: number | undefined;
 /** Where the eye has got to while it is being turned by hand (it goes after the stick as an eye does, quickly, and not in no time). */
 const handAt = new THREE.Vector2();
 let handLids = 0;
@@ -523,12 +535,25 @@ fModel.add(ui, 'flutter').disable();
 fModel.close();
 
 const fEye = gui.addFolder('Eye');
+fEye
+  .add(zoomLimits, 'off')
+  .name('scope: no zoom limits')
+  .onChange((off: boolean) => {
+    // (back within them, when they are put back)
+    if (!off) scopeZoom = THREE.MathUtils.clamp(scopeZoom, 1, CLOSEST.scope);
+  });
 fEye.add(ui, 'iris', Object.keys(IRIS_PRESETS)).onChange((v: string) => eye.setPreset(v));
+// (spectacles, to try each kind on whoever is in the chair: the next subject comes in their own, or in none)
+fEye
+  .add({ glasses: 'none' }, 'glasses', ['none', ...GLASSES_KINDS])
+  .name('spectacles')
+  .onChange((kind: string) => eye.setGlasses(kind === 'none' ? undefined : { kind: kind as GlassesKind }));
 fEye.add(ui, 'seed', 0, 50, 0.1).onChange((v: number) => eye.setSeed(v));
 fEye.add(sim, 'autoBlink');
 fEye.add(sim, 'manualBlink', 0, 1, 0.01);
 fEye.add(ui, 'blink');
 fEye.add(eye, 'lamp', 0, 2, 0.01);
+fEye.add(eye, 'overhead', 0, 2, 0.01).name('light from above');
 fEye.add(eye, 'fill', 0, 1, 0.01);
 // Two sticks, for the eye and for the head: drag in a pad and the eye looks that way (the lids going
 // with it, as they do), or the head moves that way in front of the lens. For seeing how the eye is
@@ -730,7 +755,7 @@ fAtmo.add({ pair: () => corridor.send('together') }, 'pair').name('send two past
 // (the serial number is made to be hard to find: these write one where it can be looked for, and light it up in pink)
 const serialShown = { pink: false };
 const writeSerial = (where: 'lash' | 'iris') => {
-  serial = { text: rollSerial(), where, at: where === 'iris' ? 0.06 : 0.2 };
+  serial = { text: rollSerial(), where, at: where === 'iris' ? 0.42 : 0.2 };
   eye.setSerial(serial, serialShown.pink);
 };
 fAtmo.add({ lash: () => writeSerial('lash') }, 'lash').name('write a serial on a lower lash');
@@ -798,6 +823,8 @@ if (DEBUG) {
   // (&hem=0..1 hangs the door's shade that far up its pane: 1 is no shade at all, to see who is behind it)
   if (asked.has('hem')) (eye.uniforms.uDoorShade.value as THREE.Vector2).x = Number(asked.get('hem')) || 0;
   if (asked.has('nodoor')) (eye.uniforms.uDoorGlow.value as THREE.Vector3).set(0, 0, 0);
+  // (&puff=seconds hangs a breath of smoke in the room, so old)
+  if (asked.has('puff')) puff.hold(Number(asked.get('puff')) || 2.5);
   // (&doorglow=k makes the corridor's light k times what it is: to find it in a tube's glass)
   if (asked.has('doorglow'))
     (eye.uniforms.uDoorGlow.value as THREE.Vector3).multiplyScalar(Number(asked.get('doorglow')) || 1);
@@ -818,6 +845,14 @@ if (EYE_ONLY) {
     // (&gaze=x,y holds the eye turned that way)
     const held = asked.get('gaze')?.split(',').map(Number);
     if (held && held.length === 2 && held.every(Number.isFinite)) eyeHeld = { x: held[0], y: held[1] };
+    // (&serial=iris:0.06 or lash:0.2 writes a serial number there, and &pink lights it up)
+    const mark = asked.get('serial')?.split(':');
+    if (mark && (mark[0] === 'iris' || mark[0] === 'lash'))
+      eye.setSerial({ text: rollSerial(), where: mark[0], at: Number(mark[1]) || 0 }, asked.has('pink'));
+    // (&shut=k holds the lids so far shut: 1 closed)
+    if (asked.has('shut')) lidsHeld = Number(asked.get('shut')) || 1;
+    // (&smoke=k holds a breath of smoke across the lens, so thick)
+    if (asked.has('smoke')) smokeHeld = Number(asked.get('smoke')) || 1;
     const bare = document.createElement('style');
     bare.textContent = 'body *:not(canvas) { visibility: hidden !important; }';
     document.head.appendChild(bare);
@@ -927,7 +962,7 @@ clearArea = () => hud.clearArea;
 resize();
 
 /** zoom: how far in the view starts (for one reached by zooming out of the view beyond it). */
-function setView(to: View, zoom = 1): boolean {
+function setView(to: View, zoom = STARTS[to] ?? 1): boolean {
   // the scope looks at whoever is in the chair
   if (to === 'scope' && subjectGone) {
     hud.showNotice('Nobody is at the lens.');
@@ -978,7 +1013,19 @@ canvas.addEventListener(
     const by = Math.exp(-e.deltaY * 0.0012);
     // within the view as far as it goes; pushed against its stop, through to the next (viewZoom.ts)
     const was = view === 'scope' ? scopeZoom : view === 'monitor' ? monitorZoom : 1;
-    const turned = zoomThrough.turn(view, was, CLOSEST[view], by, performance.now(), CLOSEST);
+    // (with the limits off the scope zooms as far as it is turned, either way, and stays the scope)
+    const free = zoomLimits.off && view === 'scope';
+    const turned = zoomThrough.turn(
+      view,
+      was,
+      free ? FREE_ZOOM.most : CLOSEST[view],
+      by,
+      performance.now(),
+      CLOSEST,
+      STARTS,
+      free ? FREE_ZOOM.least : 1,
+    );
+    if (free) turned.to = undefined;
     if (turned.to) {
       setView(turned.to, turned.zoom);
       return;
@@ -1273,10 +1320,11 @@ function frame(): void {
     bio,
     lights: lights.state,
     ember: cigarette.ember,
-    smoke: cigarette.smoke,
-    smokeRise: cigarette.smokeRise,
+    smoke: smokeHeld ?? cigarette.smoke,
+    smokeRise: smokeHeld === undefined ? cigarette.smokeRise : 0.55,
   };
   eye.update(live);
+  if (lidsHeld !== undefined) eye.uniforms.uBlink.value = lidsHeld;
   if (eyeHeld?.byHand) {
     // (turned by the stick in the debug panel: the eye goes after it, the lids after the eye, and it still blinks)
     handAt.x += (eyeHeld.x - handAt.x) * (1 - Math.exp(-dt / 0.045));
@@ -1287,7 +1335,7 @@ function frame(): void {
   } else if (eyeHeld) {
     (eye.uniforms.uGaze.value as THREE.Vector2).set(eyeHeld.x, eyeHeld.y);
     eye.uniforms.uLidFollow.value = eyeHeld.y;
-    eye.uniforms.uBlink.value = 0;
+    eye.uniforms.uBlink.value = lidsHeld ?? 0;
   } else {
     // (so that the stick, when it is next taken up, starts from where the eye is)
     handAt.copy(eye.uniforms.uGaze.value as THREE.Vector2);
@@ -1385,6 +1433,7 @@ function frame(): void {
     eye.renderScope(renderer, {
       zoom: scopeZoom,
       pan: scopePan,
+      free: zoomLimits.off,
       exposure: 0.8 / (0.3 + 0.7 * exposure),
       // the focus puller is always a moment behind a subject who leans in or back, and never quite still
       defocus: FOCUS_REACH * (bio.headScale - focus) + 0.012 * Math.sin(t * 0.7) * Math.sin(t * 0.23) + zoomSoft,

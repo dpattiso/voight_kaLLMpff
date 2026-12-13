@@ -86,3 +86,20 @@ describe('zooming through from one view to the next', () => {
     expect(keyed.turn('monitor', CLOSEST.monitor, CLOSEST.monitor, IN, 120, CLOSEST).to).toBeUndefined();
   });
 });
+
+describe('where a view starts, and the limits taken off', () => {
+  const enter = { room: 1, monitor: 4, scope: 4.5 };
+  it('goes into a view as far in as that view starts', () => {
+    const zoom = new ZoomThrough();
+    let got = zoom.turn('monitor', 4, 4, 1.3, 0, enter, { scope: 1.3 });
+    for (let i = 1; i < 8 && !got.to; i++) got = zoom.turn('monitor', 4, 4, 1.3, i, enter, { scope: 1.3 });
+    expect(got.to).toBe('scope');
+    expect(got.zoom).toBe(1.3);
+  });
+
+  it("zooms out past a view's widest only when it is given a wider least", () => {
+    expect(new ZoomThrough().turn('scope', 1, 4.5, 0.8, 0, enter).zoom).toBe(1);
+    expect(new ZoomThrough().turn('scope', 1, 40, 0.8, 0, enter, {}, 0.12).zoom).toBeCloseTo(0.8, 9);
+    expect(new ZoomThrough().turn('scope', 30, 40, 2, 0, enter, {}, 0.12).zoom).toBe(40);
+  });
+});

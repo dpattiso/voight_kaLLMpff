@@ -43,11 +43,35 @@ describe('a serial number on a replicant', () => {
 
   it('is written under something: the strands of the iris, or the lashes in front of the one it is on', () => {
     // in the iris, the taller a strand stands the less of the writing shows through it
-    expect(eyeFragmentCinematic).toMatch(/ink \* [\d.]+ \* smoothstep\([\d.]+, [\d.]+, h\)/);
+    // (though never all of it is hidden: it has to be findable)
+    expect(eyeFragmentCinematic).toMatch(/ink \* [\d.]+ \* mix\(0\.\d+, 1\.0, smoothstep\([\d.]+, [\d.]+, h\)\)/);
     // on a lash, it is on one lower lash only (the one picked out by its own number), and only where that lash is the one on top
     expect(eyeFragmentCinematic).toContain('abs(lowerWhich - carries) < 0.5');
     expect(eyeFragmentCinematic).toMatch(/ink \* [\d.]+ \* lower\.x\)/);
     // (the classic eye is not drawn finely enough to carry one)
     expect(eyeFragment).not.toContain('the serial number, if this is the lash');
+  });
+});
+
+describe('a serial that can be found', () => {
+  it('is written in the iris only where the lamp lights it, and clear of the lids', () => {
+    // (the lamp is low on the nose's side: its light pools on the far side of the iris, and the near side is dark)
+    const runsOn = 0.27 / (2 * Math.PI * 0.8); // how far round the number itself reaches from where it begins
+    for (const [from, to] of IRIS_PLACES) {
+      expect(from).toBeGreaterThan(0.33); // right of half past four
+      expect(to + runsOn).toBeLessThan(0.6); // and stopping short of the upper lid, about two o'clock
+    }
+  });
+
+  it('is big enough to read with the scope right in, and is laid true across the strands', () => {
+    const long = Number(/const float SERIAL_LONG = ([\d.]+);/.exec(eyeFragmentCinematic)![1]);
+    const tall = Number(/const float SERIAL_TALL = ([\d.]+);/.exec(eyeFragmentCinematic)![1]);
+    // a fifth of a millimetre tall (it was under a tenth, and nobody ever found it), on an iris six millimetres across the half
+    expect(tall * 5.85).toBeGreaterThan(0.12);
+    expect(tall * 5.85).toBeLessThan(0.25);
+    expect(long / tall).toBeGreaterThan(9);
+    expect(eyeFragmentCinematic).toContain('atan(flatAt.y, flatAt.x) / TAU + 0.5 - uSerial.y');
+    // lit up for finding, it shines of itself and does not depend on the light where it is
+    expect(eyeFragmentCinematic).toContain('iris = mix(iris, vec3(1.0, 0.0, 0.6), serialShown);');
   });
 });

@@ -7,6 +7,7 @@ import { WINDOW_CENTRE, inTheEyesPicture, placeInTheEyesPicture, wayInTheEyesPic
 import type { Biometrics } from '../sim/SubjectSim';
 import {
   FIBRE_SIZE,
+  LID_VEIN_SIZE,
   SKIN_SIZE,
   VEIN_SIZE,
   bakeVertex,
@@ -20,7 +21,7 @@ import {
   veinFragment,
   veinVertex,
 } from './eyeBake';
-import { VEIN_SPAN, growVeins } from './eyeVeins';
+import { VEIN_SPAN, growLidVeins, growVeins } from './eyeVeins';
 import { growIris } from './irisFibres';
 import { IRIS_RADIUS, WINDOW_SPAN, ownNumbers, eyeFragment, eyeFragmentCinematic, eyeVertex } from './eyeShader';
 import { flareFragment, scopeFragment } from './scopeShader';
@@ -63,6 +64,9 @@ const SCOPE_CENTRE = new THREE.Vector2(0.3, 0.3);
 
 /** The depth the scope's lens is held on: the iris, where the reflections in the cornea also come to a focus. */
 const FOCUS_DEPTH = 1.25;
+/** How often the scope looks to see how far off the middle of its picture is (seconds), and how long its focus takes to get there. */
+const FOCUS_LOOKS = 0.12;
+export const FOCUS_FOLLOWS = 0.3;
 /** How quickly things soften away from that depth: blur radius, in picture units, per unit of depth. */
 const APERTURE = 0.022;
 
@@ -119,6 +123,11 @@ export function gazeIntoWindow(across: number, up: number): { x: number; y: numb
  * strand and hollow on the way is picked out by a light going across it. (Found by trying it:
  * the lamp can be moved about in the debug panel.)
  */
+/**
+ * The way to the light over the subject's head, in the eye's picture: high, and a little in front
+ * and to the window's side. Steep, so that the upper lid and the brow are in its way.
+ */
+export const LIGHT_OVERHEAD = new THREE.Vector3(-0.1, 0.95, 0.28).normalize();
 export const MACHINE_LAMP = new THREE.Vector3(-0.68, -0.72, 0.1).normalize();
 
 /**
@@ -133,6 +142,10 @@ const SCOPE_ACROSS = 1.72;
  * the eye, with the caruncle just inside it. There is no going past that.
  */
 export const SCOPE_STOPS = -1.81;
+/** How far in the scope is when it is first put to the eye: closer than its widest, which is there to be backed out to. */
+export const SCOPE_STARTS = 1.3;
+/** The middle of the eye from corner to corner, across the picture: where the scope looks with its limits off. */
+const EYE_MIDDLE = 0.19;
 /** How high the widest view is aimed, in the eye's units. */
 const SCOPE_AIM_Y = 0.1;
 
@@ -156,7 +169,16 @@ export function scopeFraming(
   aspect: number,
   iris: { x: number; y: number },
   pan: { x: number; y: number } = { x: 0, y: 0 },
+  free = false,
 ): { x: number; y: number; scale: number; panX: number; panY: number } {
+  // (With the limits off, when building: as far out as is asked, and the picture moved wherever it is put.)
+  if (free) {
+    const scale = scopeWide(aspect) / Math.max(zoom, 0.05);
+    const follow = THREE.MathUtils.clamp((zoom - 1) / 1.5, 0, 1);
+    const x = THREE.MathUtils.lerp(EYE_MIDDLE, iris.x, follow) + pan.x;
+    const y = THREE.MathUtils.lerp(0, iris.y, follow) + pan.y;
+    return { x, y, scale, panX: pan.x, panY: pan.y };
+  }
   const z = Math.max(zoom, 1);
   const wide = scopeWide(aspect);
   const scale = wide / z;
@@ -180,6 +202,8 @@ export interface ScopeShot {
   zoom: number;
   /** How far the examiner has moved the picture about, in the eye's units (see scopeFraming). */
   pan?: { x: number; y: number };
+  /** The limits off, for building: any zoom, and the picture moved anywhere (see scopeFraming). */
+  free?: boolean;
   exposure: number;
   /** How far the focus is off the iris, in depth units: the lens catching up after the subject leans in or back. */
   defocus: number;
@@ -230,6 +254,29 @@ export type Heritage =
  * file says.
  */
 export type EyeType = 'almond' | 'round' | 'upturned' | 'downturned' | 'hooded' | 'monolid' | 'deep-set' | 'prominent';
+
+/** The kinds of spectacles a subject may wear (see the shader, which draws them). */
+export type GlassesKind = 'round-wire' | 'horn' | 'cut' | 'square-wire';
+export const GLASSES_KINDS: readonly GlassesKind[] = ['round-wire', 'horn', 'cut', 'square-wire'];
+export interface Glasses {
+  kind: GlassesKind;
+  /** The frame's colour: the tint of its metal, or the dark of its horn. */
+  colour?: [number, number, number];
+  /**
+   * How much smaller the lens shows what is behind it, as a part of the whole (below 0: larger). The glass is
+   * clear and the lenses are weak: never more than a few parts in a hundred either way.
+   */
+  power?: number;
+}
+/** What each kind is like, where a file does not say: its colour, and how dark its shadow lies on the face. */
+export const GLASSES_ARE: Record<GlassesKind, { colour: [number, number, number]; shadow: number }> = {
+  'round-wire': { colour: [1.0, 0.78, 0.42], shadow: 0.16 },
+  horn: { colour: [0.085, 0.045, 0.024], shadow: 0.42 },
+  cut: { colour: [0.3, 0.32, 0.36], shadow: 0.34 },
+  'square-wire': { colour: [0.86, 0.88, 0.92], shadow: 0.16 },
+};
+/** The most a lens may shrink or swell what is behind it. */
+export const LENS_POWER_MOST = 0.045;
 
 export interface EyeLook {
   /** Skin colour, linear RGB. */
@@ -282,6 +329,8 @@ export interface EyeLook {
    */
   nights?: number;
   concealer?: number;
+  /** Spectacles, if they wear them. */
+  glasses?: Glasses;
   /** 0 none .. 1 heavy dark circles under the eye: blue, purple and smoky brown, in patches. */
   circles?: number;
   /** 0 none .. 1 a full bag under the eye: a pouch with a fold at its foot. */
@@ -497,6 +546,14 @@ export class EyeRenderer {
     magFilter: THREE.LinearFilter,
     generateMipmaps: true,
   });
+  /** The upper lid's veins, drawn the same way into a picture of their own. */
+  private readonly lidVeinBake = new THREE.WebGLRenderTarget(LID_VEIN_SIZE, LID_VEIN_SIZE, {
+    format: THREE.RGBAFormat,
+    depthBuffer: false,
+    minFilter: THREE.LinearMipmapLinearFilter,
+    magFilter: THREE.LinearFilter,
+    generateMipmaps: true,
+  });
   private readonly veinMaterial = new THREE.ShaderMaterial({
     vertexShader: veinVertex,
     fragmentShader: veinFragment,
@@ -517,6 +574,15 @@ export class EyeRenderer {
   private readonly quad: THREE.Mesh;
   // Which baked textures are out of date. Each version of the eye bakes only what it uses.
   private readonly stale = { classic: true, cinematic: true, sclera: true, skin: true };
+
+  /** Put spectacles on the subject, or take them off. */
+  setGlasses(glasses?: Glasses): void {
+    const kind = glasses ? GLASSES_KINDS.indexOf(glasses.kind) + 1 : 0;
+    const are = glasses && GLASSES_ARE[glasses.kind];
+    const power = THREE.MathUtils.clamp(glasses?.power ?? 0.03, -LENS_POWER_MOST, LENS_POWER_MOST);
+    (this.uniforms.uGlasses.value as THREE.Vector4).set(kind, kind ? power : 0, are?.shadow ?? 0, 0);
+    (this.uniforms.uGlassCol.value as THREE.Vector3).fromArray(glasses?.colour ?? are?.colour ?? [1, 1, 1]);
+  }
 
   constructor(width = 1280, height = 960) {
     this.target = new THREE.WebGLRenderTarget(width, height, {
@@ -555,6 +621,8 @@ export class EyeRenderer {
       uEmberCol: { value: new THREE.Vector3() },
       uLampDir: { value: MACHINE_LAMP.clone() },
       uLampCol: { value: new THREE.Vector3() },
+      uTopDir: { value: LIGHT_OVERHEAD.clone() },
+      uTopCol: { value: new THREE.Vector3() },
       uBlinds: { value: 0 },
       uSkin: { value: new THREE.Vector3() },
       uAge: { value: 0 },
@@ -598,6 +666,8 @@ export class EyeRenderer {
       uBuilds: { value: [new THREE.Vector2(1, 0), new THREE.Vector2(1, 0)] },
       uEyeLong: { value: 1 },
       uUnder: { value: new THREE.Vector3(0, 0, 0) },
+      uGlasses: { value: new THREE.Vector4(0, 0, 0, 0) },
+      uGlassCol: { value: new THREE.Vector3(1, 1, 1) },
       uRound: { value: 0 },
       uHood: { value: 0.2 },
       uShadow: { value: 0 },
@@ -616,6 +686,7 @@ export class EyeRenderer {
       tFibre: { value: this.fibreBake.texture },
       tSkin: { value: this.skinBake.texture },
       tVeins: { value: this.veinBake.texture },
+      tLidVeins: { value: this.lidVeinBake.texture },
       uVeinReach: { value: 0.3 },
       tSclera: { value: this.scleraBake.texture },
       tNoise: { value: makeNoiseTexture() },
@@ -774,6 +845,19 @@ export class EyeRenderer {
       renderer.setRenderTarget(this.veinBake);
       renderer.clear();
       renderer.render(this.veinScene, this.camera);
+      // and the veins of the lid over it
+      const lid = growLidVeins(seed);
+      const lidVessels = new THREE.BufferGeometry();
+      lidVessels.setAttribute('position', new THREE.BufferAttribute(lid.position, 2));
+      lidVessels.setAttribute('aShape', new THREE.BufferAttribute(lid.shape, 3));
+      lidVessels.setIndex(new THREE.BufferAttribute(lid.index, 1));
+      lidVessels.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 4);
+      this.veinMesh.geometry = lidVessels;
+      renderer.setRenderTarget(this.lidVeinBake);
+      renderer.clear();
+      renderer.render(this.veinScene, this.camera);
+      lidVessels.dispose();
+      this.veinMesh.geometry = vessels;
       renderer.setClearColor(clear.color, clear.alpha);
 
       const grown = growIris(seed);
@@ -846,6 +930,7 @@ export class EyeRenderer {
     (u.uLidCut.value as THREE.Vector4).set(look.fold, look.crease, look.creaseHeight, look.lowerCurve);
     u.uEyeLong.value = look.eyeLength;
     (u.uUnder.value as THREE.Vector3).set(look.circles, look.bags, look.creases);
+    this.setGlasses(look.glasses);
     this.pupilScale = look.pupilScale;
     u.uShadow.value = look.shadow;
     (u.uShadowCol.value as THREE.Vector3).fromArray(look.shadowColor);
@@ -882,6 +967,8 @@ export class EyeRenderer {
     (u.uAmbient.value as THREE.Vector3).fromArray(light.ambient).multiplyScalar(fill);
     (u.uEmberCol.value as THREE.Vector3).set(1.6, 0.62, 0.2).multiplyScalar(ember);
     (u.uLampCol.value as THREE.Vector3).set(1.0, 0.86, 0.56).multiplyScalar(this.lamp);
+    // (the light overhead is the room's, cooler than the lamp, and steady)
+    (u.uTopCol.value as THREE.Vector3).set(0.82, 0.89, 1.0).multiplyScalar(this.overhead);
     u.uBlinds.value = light.blinds;
     u.uSweepX.value = light.sweepX;
   }
@@ -930,6 +1017,8 @@ export class EyeRenderer {
    */
   /** How bright the machine's own lamp is on the eye: 0 off, about 1 as built. Only the cinematic eye is lit by it. */
   lamp = 1.85;
+  /** How bright the light over the subject's head is on the eye: 0 off. It is what throws the upper lid's shadow down the eye. */
+  overhead = 1.3;
   /**
    * How much of the room's own light (the window's, and the glow of the room) falls on the
    * cinematic eye beside the lamp's: 1 as much as the room has, less to leave the lamp the
@@ -939,6 +1028,37 @@ export class EyeRenderer {
 
   /** How much of the pan last asked of the scope it could use. */
   readonly scopePan = { x: 0, y: 0 };
+
+  // The scope's focus. The lens is focused on whatever is in the middle of the eyepiece: put a lash
+  // there, or the corner of the eye, and that is what comes sharp, and the iris behind it goes soft.
+  // It does not do it at once. The depth in the middle of the picture is looked up a few times a
+  // second, and the focus goes after it over most of a second, as a hand on a focus ring would.
+  private focusFound = FOCUS_DEPTH;
+  private focusAt = FOCUS_DEPTH;
+  private focusAsked = -1;
+  private focusPending = false;
+  private readonly focusPixel = new Uint16Array(4);
+
+  /** Where the scope's focus has got to, having looked (now and then) at how far off the middle of its picture is. */
+  private focusOn(renderer: THREE.WebGLRenderer, size: THREE.Vector2, time: number, dt: number): number {
+    if (this.current !== 'cinematic') return FOCUS_DEPTH; // (only the cinematic eye records depth)
+    if (!this.focusPending && Math.abs(time - this.focusAsked) > FOCUS_LOOKS) {
+      this.focusAsked = time;
+      this.focusPending = true;
+      const x = Math.round(size.x * (0.5 + (0.5 * SCOPE_CENTRE.x * size.y) / size.x));
+      const y = Math.round(size.y * (0.5 + 0.5 * SCOPE_CENTRE.y));
+      void renderer
+        .readRenderTargetPixelsAsync(this.scopeTarget, x, y, 1, 1, this.focusPixel)
+        .then(() => {
+          const depth = THREE.DataUtils.fromHalfFloat(this.focusPixel[3]);
+          if (Number.isFinite(depth) && depth > 0.2) this.focusFound = THREE.MathUtils.clamp(depth, 0.5, 3.5);
+        })
+        .catch(() => undefined)
+        .finally(() => (this.focusPending = false));
+    }
+    this.focusAt += (this.focusFound - this.focusAt) * (1 - Math.exp(-dt / FOCUS_FOLLOWS));
+    return this.focusAt;
+  }
 
   renderScope(renderer: THREE.WebGLRenderer, shot: ScopeShot): void {
     this.bake(renderer);
@@ -953,7 +1073,13 @@ export class EyeRenderer {
     // and the examiner can move it about within what the wide view takes in.
     const irisX = now.headX + (0.16 + now.gazeX) * now.headScale;
     const irisY = now.headY + now.gazeY * now.headScale;
-    const { x, y, scale, panX, panY } = scopeFraming(shot.zoom, size.x / size.y, { x: irisX, y: irisY }, shot.pan);
+    const { x, y, scale, panX, panY } = scopeFraming(
+      shot.zoom,
+      size.x / size.y,
+      { x: irisX, y: irisY },
+      shot.pan,
+      shot.free,
+    );
     this.scopePan.x = panX;
     this.scopePan.y = panY;
     this.aim(size.x, size.y, x, y, scale);
@@ -961,6 +1087,7 @@ export class EyeRenderer {
 
     // The shutter: draw the eye at each of several moments since the last frame, and add them up.
     const time = u.uTime.value as number;
+    const sinceLast = THREE.MathUtils.clamp(time - this.lastScopeTime, 0, 0.1);
     const from = this.lastPose !== undefined && time - this.lastScopeTime < 0.1 ? this.lastPose : now;
     const steps = moments(drawingsFor(travel(from, now, pixelsPerUnit), this.motionSamples));
     const material = this.material;
@@ -998,7 +1125,7 @@ export class EyeRenderer {
     su.uExposure.value = shot.exposure;
     (su.uCentre.value as THREE.Vector2).copy(SCOPE_CENTRE);
     (su.uTexel.value as THREE.Vector2).set(1 / size.x, 1 / size.y);
-    su.uFocus.value = FOCUS_DEPTH + shot.defocus;
+    su.uFocus.value = this.focusOn(renderer, size, time, sinceLast) + shot.defocus;
     su.uBlur.value = this.current === 'cinematic' ? APERTURE * pixelsPerUnit : 0;
     su.uTaps.value = this.focusSamples;
     (this.flareMaterial.uniforms.uTexel.value as THREE.Vector2).set(1 / size.x, 1 / size.y);

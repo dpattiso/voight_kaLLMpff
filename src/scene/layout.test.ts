@@ -6,10 +6,12 @@ import {
   WINDOW_SPAN,
   scopeFraming,
   scopeWide,
+  SCOPE_STARTS,
   SCOPE_STOPS,
   SCOPE_WIDE,
 } from '../eye/EyeRenderer';
 import { seededRng } from '../sim/rng';
+import { PUFF_DRIFT, PUFF_HIDES, PUFF_LASTS, PUFF_THICK, SmokePuff, type SmokeLayer } from './Smoke';
 import { Traffic } from './Traffic';
 import {
   ASHTRAY,
@@ -208,5 +210,59 @@ describe('the scope, moved about', () => {
 
   it('is closer in than it was', () => {
     expect(SCOPE_WIDE).toBeLessThan(1.15);
+  });
+});
+
+describe('the scope with its limits off', () => {
+  it('backs out as far as it is asked and goes where it is put', () => {
+    const iris = { x: 0.2, y: 0.05 };
+    const out = scopeFraming(0.25, 16 / 9, iris, { x: 0, y: 0 }, true);
+    expect(out.scale).toBeCloseTo(scopeWide(16 / 9) / 0.25, 9);
+    // the whole eye, corner to corner, with room to spare
+    expect(out.x - out.scale * (16 / 9)).toBeLessThan(-2.2);
+    expect(out.x + out.scale * (16 / 9)).toBeGreaterThan(2.4);
+    const moved = scopeFraming(0.25, 16 / 9, iris, { x: 5, y: -4 }, true);
+    expect(moved.x - out.x).toBeCloseTo(5, 9);
+    expect(moved.y - out.y).toBeCloseTo(-4, 9);
+    // (and with them on it is as it was)
+    expect(scopeFraming(0.25, 16 / 9, iris)).toEqual(scopeFraming(1, 16 / 9, iris));
+  });
+
+  it('starts closer in than its widest, by about a third', () => {
+    expect(SCOPE_STARTS).toBeCloseTo(1.3, 9);
+  });
+});
+
+describe('a breath of smoke let out across the table', () => {
+  const breath = () => new SmokePuff({ density: new THREE.Texture() } as unknown as SmokeLayer, [7.6, 3.1, 2.6]);
+  const amount = (puff: SmokePuff) => puff.mesh.material.uniforms.uAmount.value as number;
+
+  it('is thick: all but solid in the middle, within a second, and for some seconds after', () => {
+    expect(PUFF_HIDES).toBeGreaterThan(0.9);
+    expect(PUFF_THICK).toBeGreaterThan(1.2);
+    const puff = breath();
+    puff.emit();
+    for (let t = 0; t < 1; t += 1 / 30) puff.update(1 / 30);
+    expect(amount(puff)).toBeCloseTo(PUFF_THICK, 1);
+    for (let t = 1; t < 6.5; t += 1 / 30) puff.update(1 / 30);
+    expect(amount(puff)).toBeCloseTo(PUFF_THICK, 1);
+    // and by then it has come most of its way in from the subject, who is out of the picture to the right
+    expect(7.6 - puff.mesh.position.x).toBeGreaterThan(0.75 * PUFF_DRIFT);
+    // it stops short of the middle of the main screen
+    expect(7.6 - PUFF_DRIFT).toBeGreaterThan(1.8);
+  });
+
+  it('thins away and is gone', () => {
+    const puff = breath();
+    puff.emit();
+    let last = Infinity;
+    for (let t = 0; t < PUFF_LASTS + 1; t += 0.1) {
+      puff.update(0.1);
+      if (t > 8 && puff.mesh.visible) {
+        expect(amount(puff)).toBeLessThanOrEqual(last);
+        last = amount(puff);
+      }
+    }
+    expect(puff.mesh.visible).toBe(false);
   });
 });

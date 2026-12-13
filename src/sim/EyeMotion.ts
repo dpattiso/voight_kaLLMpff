@@ -89,6 +89,14 @@ interface Saccade {
  * a narrow one gives the even tick of something imitating a blink.
  */
 /** The most of its travel the lid is shown to cover in one frame, coming down and going up. */
+/**
+ * How far the head goes after eyes that have gone to something off to one side, as a part of how far
+ * they went, across and up. Nobody looks out of a window with their eyes alone: the head starts after
+ * them a moment later and turns a little of the way, and the eyes give back what it has turned.
+ */
+export const HEAD_GOES = [0.26, 0.18];
+/** A blink's three parts, in seconds: each the least it takes, and how much longer it may. */
+export const BLINK = { close: [0.034, 0.014], hold: [0.008, 0.014], open: [0.072, 0.036] };
 const LID_DOWN = 0.62;
 const LID_UP = 0.4;
 
@@ -178,8 +186,8 @@ export class EyeMotion {
     if (this.saccade) this.saccade.duration = 0.028 + 0.16 * dist;
     this.away = true;
     this.following = true;
-    this.turnX = 0.1 * x;
-    this.turnY = 0.1 * y;
+    this.turnX = HEAD_GOES[0] * x;
+    this.turnY = HEAD_GOES[1] * y;
     this.nextSaccade = this.t + hold;
     this.nextMicro = this.t + 0.4;
     // people often blink as they make a large eye movement (see moveEye)
@@ -200,8 +208,8 @@ export class EyeMotion {
     if (!this.following) return;
     this.fixX = x;
     this.fixY = y;
-    this.turnX = 0.1 * x;
-    this.turnY = 0.1 * y;
+    this.turnX = HEAD_GOES[0] * x;
+    this.turnY = HEAD_GOES[1] * y;
   }
 
   /** Whether the eyes are off the lens, on something else. */
@@ -393,14 +401,15 @@ export class EyeMotion {
 
   private startBlink(depth: number): void {
     const rng = this.rng;
-    // A blink is quick: shut in a twentieth of a second, open again in a tenth or so, a fifth
-    // of a second in all. Heavy lids take longer over it, but not twice as long.
+    // A blink is quick. Measured, the lid is down in about a twenty-fifth of a second and up again in
+    // under a tenth: an eighth to a sixth of a second in all (the figure usually given is 100 to 150
+    // thousandths, and up to 400 for a slow one). Heavy lids take longer over it, but not twice as long.
     const slow = 1 + 0.55 * this.heavy;
     this.blinkT = 0;
     this.blinkDepth = depth;
-    this.blinkClose = (0.045 + 0.02 * rng()) * slow;
-    this.blinkHold = (0.01 + 0.02 * rng()) * (1 + 1.5 * this.heavy);
-    this.blinkOpen = (0.1 + 0.05 * rng()) * slow;
+    this.blinkClose = (BLINK.close[0] + BLINK.close[1] * rng()) * slow;
+    this.blinkHold = (BLINK.hold[0] + BLINK.hold[1] * rng()) * (1 + 1.5 * this.heavy);
+    this.blinkOpen = (BLINK.open[0] + BLINK.open[1] * rng()) * slow;
   }
 
   private moveLids(dt: number, p: EyeMotionParams): void {

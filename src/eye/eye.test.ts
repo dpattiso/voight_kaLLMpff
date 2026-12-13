@@ -1,8 +1,22 @@
+import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { CHARACTERS } from '../../server/characters';
-import { DEFAULT_LOOK, MACHINE_LAMP, gazeIntoWindow, loadEyeQuality, saveEyeQuality } from './EyeRenderer';
+import {
+  DEFAULT_LOOK,
+  EyeRenderer,
+  FOCUS_FOLLOWS,
+  LIGHT_OVERHEAD,
+  GLASSES_ARE,
+  GLASSES_KINDS,
+  LENS_POWER_MOST,
+  MACHINE_LAMP,
+  gazeIntoWindow,
+  loadEyeQuality,
+  saveEyeQuality,
+} from './EyeRenderer';
 import { type EYE_FAMILIES, EYE_KINDS, EYE_MEASURES, individualLook } from './look';
 import { IRIS_RADIUS, eyeFragment, eyeFragmentCinematic, numberFrom, ownNumbers } from './eyeShader';
+import { LID_VEIN_SPAN, LID_VEIN_UP, growLidVeins } from './eyeVeins';
 import { growVeins } from './eyeVeins';
 import { FibreKind, growIris } from './irisFibres';
 import { SHUTTER, between, drawingsFor, moments, travel, type Pose } from './shutter';
@@ -64,9 +78,12 @@ describe('eye shaders', () => {
     // stands back toward the nose, so the white of the ball runs on into the corner there
     expect(eyeFragmentCinematic).toContain('return PLICA_EDGE + cornerOut - 0.085 * (1.0 - across * across);');
     expect(Math.abs(number('PLICA_EDGE')) + 0.085).toBeLessThan(ball);
-    // and the caruncle is small: about a seventh of the iris across
+    // and the caruncle is small beside the iris, though not a bead: some three millimetres across to the iris's twelve
     const size = eyeFragmentCinematic.split('const vec2 CARUNCLE_SIZE = vec2(')[1].split(')')[0].split(',').map(Number);
-    expect((2 * size[0]) / (2 * IRIS_RADIUS)).toBeLessThan(0.17);
+    expect((2 * size[0]) / (2 * IRIS_RADIUS)).toBeGreaterThan(0.18);
+    expect((2 * size[0]) / (2 * IRIS_RADIUS)).toBeLessThan(0.28);
+    // (it is drawn out to a point into the corner, and lobed)
+    expect(eyeFragmentCinematic).toContain('q.y /= mix(0.5, 1.0, smoothstep(-1.0, 0.25, q.x));');
     expect(size[1]).toBeLessThan(size[0]);
     // the fold is flesh: pink, mottled and veined, and nothing like as pale as the white it lies on
     const fold = /vec3 foldSkin = mix\(vec3\(([\d.]+), ([\d.]+), ([\d.]+)\)/
@@ -78,8 +95,8 @@ describe('eye shaders', () => {
     expect(white[1] / white[0]).toBeGreaterThan(0.9); // where the white is nearly neutral
     expect(corner).toContain('float vessels');
     expect(corner).toContain('float mottle');
-    // a low swelling, not a bead
-    expect(eyeFragmentCinematic).toContain('pow(max(1.0 - dot(q, q), 0.0), 1.3)');
+    // a low swelling, not a bead: lobed, as a cluster of glands is
+    expect(eyeFragmentCinematic).toContain('float dome = pow(max(1.0 - dot(q, q), 0.0), 1.1) * lobes;');
     expect(eyeFragmentCinematic).toContain('the punctum');
     // and the shape of the opening is the one both eyes have always had
     for (const shader of [eyeFragment, eyeFragmentCinematic]) {
@@ -185,7 +202,7 @@ describe('the face round the eye', () => {
     expect(cinematic).toMatch(
       /float thrown = rakes \* rakes \* rakes \* smoothstep\(-[\d.]+, [\d.]+, dot\(flatAt\.xy, farSide\)\);/,
     );
-    expect(cinematic).toContain('float lampIn = max(lampLit, 0.7);');
+    expect(cinematic).toContain('float lampIn = max(lampLit, 0.58);');
     // its beam is a pool on the eye, and the eye's own roundness shadows the lid above it
     expect(cinematic).toContain('float lampHorizon(vec2 s)');
     expect(cinematic).toContain('float lampOnSkin = lampBase * lampHorizon(s);');
@@ -259,7 +276,8 @@ describe('the face round the eye', () => {
     expect(count(cinematic, 'lashShadow(xLash + 0.11, along,')).toBe(2);
     expect(count(cinematic, 'float spread = LASH_SHADOW.x + LASH_SHADOW.y * max(stood, 0.0);')).toBe(2);
     // (the lashes themselves are drawn as before)
-    expect(cinematic).toContain('vec4 lower = lashStroke(lowX + 0.11, e - 0.032,');
+    // (rooted at the outer edge of the lid's rim, which has some width to it)
+    expect(cinematic).toContain('vec4 lower = lashStroke(lowX + 0.11, e - RIM_LO,');
   });
 
   it('never takes a power of a negative number at the outer corner', () => {
@@ -620,7 +638,7 @@ describe("an eye of the subject's own", () => {
     // the shader: mascara colours the lashes, the liner is drawn on the lower lid, and no two lashes are one tone
     expect(eyeFragmentCinematic).toContain('vec3 body = mix(uLashCol, uMascara * 0.4, painted);');
     expect(eyeFragmentCinematic).toContain('float kohl = uLowerLine.a');
-    expect(eyeFragmentCinematic).toContain('body *= (1.0 + 0.34 * tone)');
+    expect(eyeFragmentCinematic).toContain('body *= (1.0 + 0.7 * tone)');
   });
 
   it("reaches the picture: the shader draws lashes, skin, corner and white from the subject's own traits", () => {
@@ -961,7 +979,7 @@ describe('under the eye', () => {
     expect(eyeFragmentCinematic).toContain('float underLies(float q, float x) {');
     expect(eyeFragmentCinematic).toContain('float underCreases(float q, float x) {');
     expect(eyeFragmentCinematic).toContain(
-      'float hgt = 0.022 * crinkle + underLies(e, s.x) + underCreases(e, s.x) - 0.014 * crow;',
+      'float hgt = 0.022 * crinkle + underLies(e, s.x) + creased - 0.014 * crow - LID_LIP * exp(-max(e - RIM_LO, 0.0) / 0.05) * lidRun;',
     );
     // (and the bag throws its shadow, as the rest of the lid does)
     expect(eyeFragmentCinematic).toContain('#define UNDER_LIES(q) underLies(max(q, 0.0), s.x)');
@@ -1018,5 +1036,219 @@ describe('an eye turned as far as it will go', () => {
     // the classic eye has no such constant, and is left as it was
     expect(eyeFragment).not.toContain('const float LIDS_GLANCE');
     expect(eyeFragment).toContain('#ifdef MACHINE_LAMP');
+  });
+});
+
+describe('the eye as a wet, thick-lidded thing', () => {
+  it('has lashes that differ from one another, and along their own length', () => {
+    // each has its own gloss and its own place for the line of light, and scales that break that line up
+    expect(eyeFragmentCinematic).toContain('float gloss = mix(0.2, 3.0, ownB * ownB)');
+    expect(eyeFragmentCinematic).toContain('float scales = tn(vec2(lash.w * 91.0');
+    expect(eyeFragmentCinematic).toContain('float glint = smoothstep(0.16, 0.0, abs(lash.z - side))');
+  });
+
+  it('wets the white: it glistens in each light, and mirrors the room more than it did', () => {
+    expect(eyeFragmentCinematic).toMatch(/const float WHITE_WET = 0\.\d+;/);
+    expect(eyeFragmentCinematic).toContain('white += WHITE_WET * film *');
+    expect(eyeFragmentCinematic).toContain('fresnel(nWet.z) * (0.95 + 0.6 * uTears)');
+  });
+
+  it('softens what the cornea mirrors, but only a very little', () => {
+    const blurs = Number(/const float CORNEA_BLURS = ([\d.]+);/.exec(eyeFragmentCinematic)![1]);
+    expect(blurs).toBeGreaterThan(0.005);
+    expect(blurs).toBeLessThan(0.03);
+    expect(eyeFragmentCinematic).toContain('roomSeenByEye(reflect(vec3(0.0, 0.0, -1.0), nW), CORNEA_BLURS)');
+    // (the blind's slats go soft with it, as the window's edges do)
+    expect(eyeFragmentCinematic).toContain('smoothstep(0.30 - 5.0 * soft, 0.42 + 5.0 * soft,');
+  });
+
+  it('gives the lids thickness: a rim with some width, a rolled edge, and the ball in shadow under them', () => {
+    const rim = Number(/const float RIM_LO = ([\d.]+);/.exec(eyeFragmentCinematic)![1]);
+    const root = Number(/const float LASH_ROOT = ([\d.]+);/.exec(eyeFragmentCinematic)![1]);
+    expect(rim).toBeGreaterThan(0.04);
+    expect(root).toBeGreaterThan(0.035);
+    expect(eyeFragmentCinematic).toContain('- LID_LIP * exp(-e0 / 0.05) * lidRun;');
+    expect(eyeFragmentCinematic).toContain('shade.x *= mix(0.62, 1.0, lidShade)');
+    // a dark seam where each lid's edge meets the ball
+    expect(eyeFragmentCinematic).toContain('col *= 1.0 - 0.34 * exp(-max(dUp, 0.0) / 0.020) * lidRun;');
+    // and the classic eye has none of it
+    expect(eyeFragment).not.toContain('RIM_LO');
+  });
+
+  it('stands the bags and creases under the eye up as surfaces', () => {
+    const stands = /const vec3 UNDER_STANDS = vec3\(([\d.]+), ([\d.]+), ([\d.]+)\);/
+      .exec(eyeFragmentCinematic)!
+      .slice(1)
+      .map(Number);
+    // (nearly twice what they were, which shaded like marks)
+    expect(stands[0]).toBeGreaterThan(0.06);
+    expect(stands[1]).toBeGreaterThan(0.025);
+    expect(stands[2]).toBeGreaterThan(0.012);
+    // light does not get to the bottom of a crease
+    expect(eyeFragmentCinematic).toContain('occ *= 1.0 - 0.5 * clamp(-creased / 0.014, 0.0, 1.0);');
+  });
+
+  it('hides the eye behind a breath of smoke, where the smoke is', () => {
+    const hides = Number(/const float SMOKE_HIDES = ([\d.]+);/.exec(eyeFragmentCinematic)![1]);
+    expect(hides).toBeGreaterThan(2);
+    expect(eyeFragmentCinematic).toContain('float thick = clamp(density * SMOKE_HIDES, 0.0, 0.97);');
+  });
+});
+
+describe('spectacles', () => {
+  it('come in four kinds, one of bright wire and one that is not of this century', () => {
+    expect(GLASSES_KINDS).toEqual(['round-wire', 'horn', 'cut', 'square-wire']);
+    // bright metal mirrors the room
+    expect(eyeFragmentCinematic).toContain('frame = uGlassCol * (0.12 * lightF + 0.9 * room + 1.6 * shine);');
+    // the cut kind: no rim, a polished edge, and a bar with a hair of light in it
+    expect(eyeFragmentCinematic).toContain('frame += vec3(0.30, 1.0, 0.78) * 1.5 * line');
+    expect(eyeFragmentCinematic).toContain('float lensEdge(vec2 p) {');
+    expect(eyeFragmentCinematic).toContain('float frameDist(vec2 p) {');
+    // and the classic eye knows nothing of them
+    expect(eyeFragment).toContain('#ifdef MACHINE_LAMP\n  // Spectacles');
+    expect(eyeFragment).not.toContain('float lensEdge(');
+  });
+
+  it('are clear glass that bends the light very little', () => {
+    // nothing is laid over what is behind the lens: only where it is seen is moved, by a few parts in a hundred
+    expect(eyeFragmentCinematic).toContain('s = LENS_AT + (s - LENS_AT) * (1.0 + uGlasses.y);');
+    expect(LENS_POWER_MOST).toBeLessThanOrEqual(0.05);
+    const eye = { uniforms: { uGlasses: { value: new THREE.Vector4() }, uGlassCol: { value: new THREE.Vector3() } } };
+    const set = EyeRenderer.prototype.setGlasses.bind(eye as unknown as EyeRenderer);
+    set({ kind: 'horn', power: 0.5 });
+    expect(eye.uniforms.uGlasses.value.x).toBe(2);
+    expect(eye.uniforms.uGlasses.value.y).toBe(LENS_POWER_MOST);
+    expect(eye.uniforms.uGlasses.value.z).toBe(GLASSES_ARE.horn.shadow);
+    set({ kind: 'round-wire', power: -0.5 });
+    expect(eye.uniforms.uGlasses.value.y).toBe(-LENS_POWER_MOST);
+    expect(eye.uniforms.uGlassCol.value.toArray()).toEqual(GLASSES_ARE['round-wire'].colour);
+    set(undefined);
+    expect(eye.uniforms.uGlasses.value.toArray()).toEqual([0, 0, 0, 0]);
+  });
+
+  it('are worn by a few of the cast, in different kinds', () => {
+    const worn = CHARACTERS.filter((c) => c.look?.glasses).map((c) => c.look!.glasses!.kind);
+    expect(worn.length).toBeGreaterThanOrEqual(3);
+    expect(worn.length).toBeLessThan(CHARACTERS.length / 2);
+    expect(new Set(worn).size).toBeGreaterThanOrEqual(3);
+    expect(worn).toContain('cut');
+    expect(worn.some((kind) => kind === 'round-wire' || kind === 'square-wire')).toBe(true);
+    for (const c of CHARACTERS)
+      if (c.look?.glasses) expect(Math.abs(c.look.glasses.power ?? 0)).toBeLessThanOrEqual(LENS_POWER_MOST);
+  });
+});
+
+describe('the shadow a lid throws on the eyeball', () => {
+  it('is traced: each light is followed back across the eye to the lid that stands in its way', () => {
+    expect(eyeFragmentCinematic).toContain(
+      'float lidCasts(vec2 s, vec3 toLight, float dUp, float dLo, float upRuns, float loRuns) {',
+    );
+    // for the lamp, the window's light and a flyer's alike
+    for (const light of ['uLampDir', 'uKeyDir', 'uSweepDir'])
+      expect(eyeFragmentCinematic).toContain(`lidCasts(s, ${light}, dUp, dLo, upRuns, loRuns)`);
+    // a light from above has the upper lid in its way, one from below the lower: so the shadow moves when the lamp is moved
+    expect(eyeFragmentCinematic).toContain(
+      'return byUp * smoothstep(0.05, 0.3, dir.y) + byLo * smoothstep(-0.05, -0.3, dir.y);',
+    );
+    // and it is not there with the eye shut
+    expect(eyeFragmentCinematic).toContain('lidCasts(s, uLampDir, dUp, dLo, upRuns, loRuns) * (1.0 - b);');
+  });
+
+  it('has a shape: shorter where the eye swells toward the light, soft at its edge, and run out before it has crossed the eye', () => {
+    // the eye's own surface is in the sum: the ball, and the cornea standing on it
+    expect(eyeFragmentCinematic).toContain('float eyeStands(vec2 p) {');
+    expect(eyeFragmentCinematic).toContain(
+      'float overLo = LID_STANDS.y + eyeStands(s + dir * toLo) - here - climbs * toLo;',
+    );
+    const stands = /const vec2 LID_STANDS = vec2\(([\d.]+), ([\d.]+)\);/
+      .exec(eyeFragmentCinematic)!
+      .slice(1)
+      .map(Number);
+    // (the upper lid is the thicker; each a millimetre or two, at seven and a half millimetres to the unit)
+    expect(stands[0]).toBeGreaterThan(stands[1]);
+    expect(stands[1] * 7.5).toBeGreaterThan(1);
+    expect(stands[0] * 7.5).toBeLessThan(2.5);
+    const deep = Number(/const float LID_SHADOW_DEEP = ([\d.]+);/.exec(eyeFragmentCinematic)![1]);
+    expect(deep).toBeGreaterThan(0.5);
+    expect(deep).toBeLessThan(0.85);
+    expect(eyeFragmentCinematic).toContain('smoothstep(-0.35, 1.0, overLo / (0.55 * toLo + 0.05))');
+    // the lids' slopes are taken outside any branch, where the card can be asked for them
+    const slopes = eyeFragmentCinematic.indexOf('float upRuns = clamp(');
+    expect(slopes).toBeGreaterThan(0);
+    expect(eyeFragmentCinematic.slice(slopes, slopes + 400)).toContain('if (onEye) {');
+    // and the classic eye has none of this
+    expect(eyeFragment).not.toContain('lidCasts');
+  });
+});
+
+describe('a light from above', () => {
+  it('stands high over the eye, steeply, and lights the cinematic eye only', () => {
+    expect(LIGHT_OVERHEAD.length()).toBeCloseTo(1, 9);
+    expect(LIGHT_OVERHEAD.y).toBeGreaterThan(0.9);
+    expect(LIGHT_OVERHEAD.z).toBeGreaterThan(0.15); // (in front, not behind the head)
+    expect(LIGHT_OVERHEAD.z).toBeLessThan(0.4);
+    const head = eyeFragment.slice(0, eyeFragment.indexOf('void main()'));
+    // everything it does is inside the cinematic eye's part of the shared code
+    expect(head).toMatch(/#ifdef MACHINE_LAMP[^#]*uTopCol \* topLit[^#]*#endif/);
+  });
+
+  it('has the upper lid in its way, and the brow: their shadows come down the eye and the socket', () => {
+    expect(eyeFragmentCinematic).toContain('float topOnSkin = pastTheFace(s, uTopDir);');
+    expect(eyeFragmentCinematic).toContain('lidCasts(s, uTopDir, dUp, dLo, upRuns, loRuns)');
+    expect(eyeFragmentCinematic).toContain(
+      'lightOnIris(flatAt, at, nIris, uTopDir * toHead, uTopCol * topLit, lod, thick)',
+    );
+    // and it is put back for the skin once the eye is drawn
+    expect(eyeFragmentCinematic).toContain('lampLit = lampOnSkin;\n  topLit = topOnSkin;');
+  });
+});
+
+describe("the upper lid's veins", () => {
+  it('are grown, the same for the same eye, and lie within the lid', () => {
+    const a = growLidVeins(3.3),
+      b = growLidVeins(3.3),
+      c = growLidVeins(7.1);
+    expect(Array.from(a.position)).toEqual(Array.from(b.position));
+    expect(Array.from(a.position.slice(0, 200))).not.toEqual(Array.from(c.position.slice(0, 200)));
+    // a few veins, forked into many, and far more fine threads than veins
+    expect(a.vessels).toBeGreaterThan(6);
+    expect(a.capillaries).toBeGreaterThan(60);
+    for (let i = 0; i < a.position.length; i += 2) {
+      // (a vein's own half-thickness may overhang the picture's edge, where it is simply cut off)
+      expect(Math.abs(a.position[i])).toBeLessThanOrEqual(LID_VEIN_SPAN / 2 + 0.1);
+      expect(Math.abs(a.position[i + 1])).toBeLessThanOrEqual(LID_VEIN_SPAN / 2 + 0.1);
+    }
+    expect(LID_VEIN_UP).toBeGreaterThan(2);
+  });
+
+  it('are drawn from that picture, soft under the skin, and not from noise', () => {
+    expect(eyeFragmentCinematic).toContain('vec3 net = texture2D(tLidVeins, on, 0.7).rgb;');
+    expect(eyeFragmentCinematic).toContain(`const float LID_VEIN_SPAN = ${LID_VEIN_SPAN.toFixed(1)};`);
+    // the old ones were ridges in a noise field, coarse and few
+    expect(eyeFragmentCinematic).not.toContain('float trunk = 1.0 - abs(2.0 * tf(');
+  });
+});
+
+describe('hair, seen close', () => {
+  it('sheathes each lash in scales, which only the scope right in can make out', () => {
+    expect(eyeFragmentCinematic).toMatch(/const float LASH_SCALES = \d+\.0;/);
+    expect(eyeFragmentCinematic).toContain('float lap = smoothstep(0.76, 0.97, tile);');
+    expect(eyeFragmentCinematic).toContain('float close = smoothstep(0.5, 0.12, LASH_SCALES * uPx * IRIS_R / 0.13)');
+  });
+
+  it('puts a fine down on the skin, a thread of light where a light rakes it', () => {
+    expect(eyeFragmentCinematic).toContain('vec2 vellus(vec2 at, float px) {');
+    const stout = Number(/const float VELLUS_STOUT = ([\d.]+);/.exec(eyeFragmentCinematic)![1]);
+    // a hundredth of a millimetre or two: a tenth of a lash
+    expect(stout * 7.5).toBeLessThan(0.03);
+    expect(eyeFragmentCinematic).toContain('vec2 down = vellus(grain.xy, uPx * IRIS_R);');
+  });
+});
+
+describe("the scope's focus", () => {
+  it('goes after whatever is in the middle of the eyepiece, and takes most of a second about it', () => {
+    // (three time constants is near enough arrived)
+    expect(3 * FOCUS_FOLLOWS).toBeGreaterThan(0.6);
+    expect(3 * FOCUS_FOLLOWS).toBeLessThan(1.5);
   });
 });

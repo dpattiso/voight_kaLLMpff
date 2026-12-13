@@ -23,10 +23,15 @@ export function rollSerial(rng: () => number = Math.random): string {
   return `TC-${block()}-${block()}-${'ABC'[Math.floor(rng() * 3)]}`;
 }
 
-/** Where round the iris a serial may begin: on either side, from just under the level of the pupil to part of the way down. */
+/**
+ * Where round the iris a serial may begin. Only on the side away from the machine's lamp: the lamp is low and on the
+ * nose's side, its light crosses the iris and pools on the far side, and the near side is in the dark, where
+ * nothing written could be read. From about half past four round to a little above three o'clock (the number
+ * itself runs on a twentieth of the way round from where it begins, and must stop short of the upper lid).
+ */
 export const IRIS_PLACES: Array<[number, number]> = [
-  [0.02, 0.1],
-  [0.375, 0.455],
+  [0.36, 0.43],
+  [0.45, 0.515],
 ];
 function irisPlace(rng: () => number): number {
   const [from, to] = IRIS_PLACES[rng() < 0.5 ? 0 : 1];
@@ -40,10 +45,10 @@ export function serialFor(nature: 'human' | 'replicant', rng: () => number = Mat
   return {
     text: rollSerial(rng),
     where: lash ? 'lash' : 'iris',
-    // (a lower lash somewhere under the middle of the eye; or in the outer part of the iris to one side of the
-    // pupil or the other, a little below the level of it: the lids lie over the top of the iris and over the
-    // bottom of it, and nothing written there would ever be seen. Round the iris runs from 0 at nine o'clock,
-    // through 0.25 at six, to 0.5 at three.)
+    // (a lower lash somewhere under the middle of the eye; or in the outer part of the iris on its lit side,
+    // about the level of the pupil: the lids lie over the top of the iris and over the bottom of it, and nothing
+    // written there would ever be seen. Round the iris runs from 0 at nine o'clock, through 0.25 at six, to 0.5
+    // at three.)
     at: lash ? -0.55 + 1.1 * rng() : irisPlace(rng),
   };
 }

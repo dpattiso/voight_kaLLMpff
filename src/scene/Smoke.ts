@@ -227,19 +227,44 @@ export class SmokeLayer {
   }
 }
 
+/** How nearly the thick of a breath of smoke hides what is behind it: all but. */
+export const PUFF_HIDES = 0.97;
+
 const puffFragment = /* glsl */ `
 precision highp float;
 varying vec2 vUv;
 uniform sampler2D tMap;
 uniform float uAmount;
 uniform float uDrift;
+const float PUFF_HIDES = ${PUFF_HIDES.toFixed(2)};
+// The swirl of an existing smoke sheet, twice over at two sizes, the one sliding across the other:
+// thick smoke has billows within its billows.
+float swirl(vec2 at) {
+  float broad = texture2D(tMap, at).r;
+  float fine = texture2D(tMap, at * 1.9 + vec2(0.37 - uDrift * 0.03, 0.11 + uDrift * 0.07)).r;
+  // (the sheet's own smoke may be any thickness: here it is only a pattern, brought to between 0 and 1)
+  float both = broad * (0.55 + 0.9 * fine);
+  return both / (both + 0.45);
+}
 void main() {
-  // borrow the swirling structure of an existing smoke sheet and shape it into a rising cloud
+  // A breath of cigarette smoke, let out into a room with one hard light in it, is not a haze. It is
+  // a solid-looking thing: white where the light is on it, nothing to be seen through the middle of
+  // it, a ragged edge and not a faded one, and each billow dark on the side away from the light,
+  // where it is in the shadow of the smoke in front of it.
   vec2 c = vUv * 2.0 - 1.0;
-  float d = texture2D(tMap, vUv * 0.45 + vec2(0.2 + uDrift * 0.05, 0.3 - uDrift * 0.12)).r;
-  float body = exp(-dot(c * vec2(1.25, 1.0), c * vec2(1.25, 1.0)) * 2.0);
-  float alpha = clamp((d * 1.5 + 0.25) * body * uAmount, 0.0, 0.85);
-  gl_FragColor = vec4(vec3(0.80, 0.76, 0.68) * (0.55 + 0.6 * d), alpha);
+  vec2 at = vUv * 0.45 + vec2(0.2 + uDrift * 0.05, 0.3 - uDrift * 0.12);
+  float d = swirl(at);
+  // (a round cloud, gone altogether before the edge of its sheet)
+  float body = smoothstep(1.0, 0.25, length(c * vec2(1.15, 1.0)));
+  float thick = body * uAmount * (0.6 + 0.5 * d) + 0.4 * (d - 0.5) * body;
+  float alpha = min(smoothstep(0.16, 0.6, thick), PUFF_HIDES);
+  // (the window is up and to the left of it: is there more smoke that way than here?)
+  float toward = swirl(at + vec2(-0.03, 0.026));
+  float facing = clamp(0.62 + 2.4 * (d - toward), 0.12, 1.0);
+  vec3 col = mix(vec3(0.60, 0.58, 0.58), vec3(1.9, 1.76, 1.48), facing) * (0.8 + 0.3 * d);
+  // (and where it thins at the edge the light comes through it toward the lens, and it is brighter still)
+  col += vec3(0.75, 0.68, 0.55) * alpha * (1.0 - alpha) * 2.2;
+  gl_FragColor = vec4(col, alpha);
 }
 `;
 
@@ -248,11 +273,15 @@ void main() {
  * into the picture from that side, slowly, losing way as it comes, rising and thinning.
  */
 /** How far the breath travels across the room before it is gone. */
-export const PUFF_DRIFT = 4.4;
+export const PUFF_DRIFT = 4.7;
+/** How long it hangs in the air, in seconds, and how thick it is when it is let out. */
+export const PUFF_LASTS = 20;
+export const PUFF_THICK = 1.7;
 
 export class SmokePuff {
   readonly mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
   private age = 99;
+  private held?: number;
 
   constructor(
     source: SmokeLayer,
@@ -274,13 +303,20 @@ export class SmokePuff {
 
   emit(): void {
     this.age = 0;
+    this.held = undefined;
+    this.mesh.visible = true;
+  }
+
+  /** For building: a breath that hangs there at this age (seconds) and does not go. */
+  hold(age: number): void {
+    this.held = age;
     this.mesh.visible = true;
   }
 
   update(dt: number): void {
     if (!this.mesh.visible) return;
-    this.age += dt;
-    const life = 16;
+    this.age = this.held ?? this.age + dt;
+    const life = PUFF_LASTS;
     if (this.age > life) {
       this.mesh.visible = false;
       return;
@@ -288,10 +324,13 @@ export class SmokePuff {
     const u = this.age / life;
     const m = this.mesh;
     // blown toward the machine, it covers most of its ground early and then hangs
-    const come = 1 - (1 - u) * (1 - u);
+    // (the subject is out of the picture to the right: it has to come well in while it is still thick, to be seen at all)
+    const come = 1 - Math.pow(1 - u, 4);
     m.position.set(this.origin[0] - PUFF_DRIFT * come, this.origin[1] + 0.5 * u + 1.6 * u * u, this.origin[2]);
-    m.scale.setScalar(0.6 + 1.5 * u);
-    m.material.uniforms.uAmount.value = Math.min(1, this.age / 2.2) * (1 - u) * (1 - u) * 0.9;
+    m.scale.setScalar(0.75 + 1.2 * u);
+    // (it is thick within a second of leaving the mouth, stays so for a third of its life, and is a long time going)
+    const going = THREE.MathUtils.smoothstep(u, 0.35, 1);
+    m.material.uniforms.uAmount.value = Math.min(1, this.age / 0.9) * (1 - going) * PUFF_THICK;
     m.material.uniforms.uDrift.value = this.age;
   }
 }

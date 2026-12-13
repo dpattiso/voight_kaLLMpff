@@ -1,6 +1,6 @@
 import { WINDOW_SLATS } from '../scene/windowPattern';
 import { FIBRE_SIZE, SCLERA_SPAN, SKIN_SIZE, SKIN_TILE } from './eyeBake';
-import { VEIN_SPAN } from './eyeVeins';
+import { LID_VEIN_SPAN, LID_VEIN_UP, VEIN_SPAN } from './eyeVeins';
 
 // Procedural human eye, rendered to a texture and shown through the CRT.
 // The eye is lit as a solid object by a small set of lights (the window, a
@@ -83,6 +83,11 @@ uniform vec3  uEmberCol;  // cigarette ember, from below
 uniform vec3  uLampDir;
 uniform vec3  uLampCol;
 float lampLit = 1.0;      // how much of it reaches the point being drawn
+// A light over the subject's head: the room's own, high up and a little in front. It is what puts
+// the brow's shadow in the socket and the upper lid's on the eye. (Only the cinematic eye is lit by it.)
+uniform vec3  uTopDir;
+uniform vec3  uTopCol;
+float topLit = 1.0;       // how much of that reaches the point being drawn
 uniform float uBlinds;    // how far the blind-slat shadows have slid
 
 // the subject's look
@@ -146,8 +151,8 @@ uniform sampler2D tNoise;  // tiling noise: r smooth, g and b layered, a fine
 const float IRIS_R = ${IRIS_RADIUS.toFixed(3)};
 // The serial number in an iris (see serial.ts), in iris radii: how far out it is written, and how long and tall.
 const float SERIAL_AT = 0.80;
-const float SERIAL_LONG = 0.125;
-const float SERIAL_TALL = 0.0105;
+const float SERIAL_LONG = 0.27;
+const float SERIAL_TALL = 0.023;
 const float GLOBE_R = 1.75;                              // eyeball radius in the same units
 const float CORNEA_K = 0.78;                            // how steeply the cornea bulges
 const vec3 VIEW = vec3(0.0, 0.0, 1.0);
@@ -200,6 +205,7 @@ vec3 lightDiffuse(vec3 n, float wrap, vec2 shade) {
   e += uEmberCol * clamp((dot(n, EMBER_DIR) + wrap) / w, 0.0, 1.0);
 #ifdef MACHINE_LAMP
   e += uLampCol * lampLit * clamp((dot(n, uLampDir) + wrap) / w, 0.0, 1.0);
+  e += uTopCol * topLit * clamp((dot(n, uTopDir) + wrap) / w, 0.0, 1.0);
 #endif
   return e;
 }
@@ -210,6 +216,7 @@ vec3 lightSpecular(vec3 n, float power, vec2 shade) {
   sp += uEmberCol * pow(max(dot(n, normalize(EMBER_DIR + VIEW)), 0.0), power);
 #ifdef MACHINE_LAMP
   sp += uLampCol * lampLit * pow(max(dot(n, normalize(uLampDir + VIEW)), 0.0), power);
+  sp += uTopCol * topLit * pow(max(dot(n, normalize(uTopDir + VIEW)), 0.0), power);
 #endif
   return sp;
 }
@@ -273,11 +280,26 @@ void main() {
   vec2 screen = (vUv * 2.0 - 1.0) * vec2(uAspect, 1.0) * uFrame.z + uFrame.xy;
   float cr = cos(uHeadRoll), sr = sin(uHeadRoll);
   vec2 s = mat2(cr, -sr, sr, cr) * (screen - uHead) / uHeadScale - vec2(EYE_X, 0.0);
+#ifdef MACHINE_LAMP
+  // Spectacles, if the subject wears them. The glass is clear: what it does is bend the light a
+  // little, so that everything behind a lens is seen a few parts in a hundred smaller (or larger)
+  // than beside it. Very little: these are not bottle ends.
+  vec2 sFace = s;
+  if (uGlasses.x > 0.5 && lensEdge(s) < 0.0) s = LENS_AT + (s - LENS_AT) * (1.0 + uGlasses.y);
+#endif
   vec2 p = (s - uGaze) / IRIS_R;                     // iris space, radius 1
   float rr = length(p);
   float a = atan(p.y, p.x);
   vec2 dir = rr > 1e-4 ? p / rr : vec2(1.0, 0.0);
   vec2 shade = lightShade(s);
+#ifdef MACHINE_LAMP
+  // (and the frame stands a finger's breadth off the face, in the window's light: its shadow lies
+  // across the face below it, soft, and the fainter the thinner the frame)
+  if (uGlasses.x > 0.5) {
+    float inWay = frameDist(sFace + uKeyDir.xy / max(uKeyDir.z, 0.3) * GLASS_OFF);
+    shade.x *= 1.0 - uGlasses.z * smoothstep(0.30, -0.02, inWay);
+  }
+#endif
 
   // Eyelid edges first, so covered pixels can skip the expensive eyeball.
   //
@@ -604,6 +626,11 @@ const float CD = 0.968;    // centre of the corneal sphere along the eye's axis:
 const float ZI = 1.60;     // the iris plane, behind the limbus
 // how far down the eye looks, in the picture's units, before the lids begin to go down with it in earnest
 const float LIDS_GLANCE = 0.42;
+// how much the film of tears on the white glistens in each light, and how soft the cornea's mirror is
+// how far a breath of smoke across the lens hides what is behind it
+const float SMOKE_HIDES = 3.0;
+const float WHITE_WET = 0.5;
+const float CORNEA_BLURS = 0.013;
 // how bright the white of the eye gets before it begins to be held back from burning out
 const float WHITE_HOLDS = 0.8;
 // the furthest the eye turns from straight ahead, as the sine of the angle: fifty degrees
@@ -765,7 +792,7 @@ vec3 roomSeenByEye(vec3 d, float soft) {
     float e = (0.012 + soft) / SIZE;
     float inside = smoothstep(1.0 + e, 1.0 - e, abs(p.x)) * smoothstep(1.0 + e, 1.0 - e, abs(p.y));
     // slats of the blind, bright between them
-    float gap = 1.0 - smoothstep(0.30, 0.42, abs(fract((p.y * 0.5 + 0.5) * ${WINDOW_SLATS.toFixed(1)}) - 0.5));
+    float gap = 1.0 - smoothstep(0.30 - 5.0 * soft, 0.42 + 5.0 * soft, abs(fract((p.y * 0.5 + 0.5) * ${WINDOW_SLATS.toFixed(1)}) - 0.5));
     gap = mix(gap, 0.6, clamp(soft * 10.0, 0.0, 1.0));
     float rain = 0.85 + 0.3 * tn(vec2(w.x * 9.0, w.y * 2.0 + uTime * 0.4));
     // between the slats, the view out (a point on the window is seen in the eye the other way
@@ -819,6 +846,8 @@ vec3 roomSeenByEye(vec3 d, float soft) {
 
   // a cigarette's ember, low and close
   c += uEmberCol * 30.0 * exp(-(1.0 - dot(d, EMBER_DIR)) * 260.0);
+  // the light overhead: a shaded bulb, seen high in the eye if the lid leaves it room
+  c += uTopCol * 16.0 * smoothstep(cos(0.17 + 2.0 * soft), cos(0.11), dot(d, uTopDir));
   // the machine's lamp: a small frosted face, bright, with the glow it makes in the smoky air round it
   float toLamp = dot(d, uLampDir);
   c += uLampCol * (30.0 * smoothstep(cos(0.105 + 2.0 * soft), cos(0.06), toLamp) + 1.1 * exp(-(1.0 - toLamp) * 16.0));
@@ -829,6 +858,10 @@ vec3 roomSeenByEye(vec3 d, float soft) {
 // The iris is a mat of strands with real depth (irisFibres.ts grows them, the
 // bake draws them into tFibre: colour, and height in alpha).
 uniform sampler2D tFibre;
+// how much of the lid the picture of its veins covers: across, and up it (in lengths of lid from the lashes to the crease)
+const float LID_VEIN_SPAN = ${LID_VEIN_SPAN.toFixed(1)};
+const float LID_VEIN_UP = ${LID_VEIN_UP.toFixed(1)};
+uniform sampler2D tLidVeins;   // the upper lid's veins, grown and drawn as the white's are: r how much vein, b how much of a fine thread
 uniform sampler2D tVeins;   // the white's blood vessels: r how much vessel, g how far in toward the iris, b how much of a fine twig
 uniform float uVeinReach;   // how far in toward the iris they are let run
 const float TAU = 6.28318530718;
@@ -1027,10 +1060,21 @@ const EYEBALL_CINEMATIC = /* glsl */ `
       // near the iris the white is thin, and the dark inside shows through as blue-grey
       white *= mix(vec3(0.62, 0.66, 0.72), vec3(1.0), smoothstep(1.0, 1.17, rho));
       // the wet film over it mirrors the room, a little unevenly
-      vec3 nWet = normalize(nW + 0.045 * vec3(tn(s * 9.0 + uSeed) - 0.5, tn(s * 9.0 + 4.0) - 0.5, 0.0));
+      // (An eye is wet. The film lies thicker in some places than others, and is drawn into fine
+      // ripples by the vessels under it: so besides mirroring the room it glistens, catching each
+      // light in a broken patch of brightness on the side of the ball that is turned toward it.)
+      vec3 nWet = normalize(nW + 0.045 * vec3(tn(s * 9.0 + uSeed) - 0.5, tn(s * 9.0 + 4.0) - 0.5, 0.0)
+                               + 0.022 * vec3(tn(s * 41.0 + 2.0 * uSeed) - 0.5, tn(s * 41.0 + 9.0) - 0.5, 0.0));
       vec3 seen = reflect(vec3(0.0, 0.0, -1.0), nWet);
+      {
+        float film = 0.55 + 0.9 * tn(s * 5.0 + 6.0 + uSeed);
+        float toKey = pow(max(dot(nWet, normalize(uKeyDir + vec3(0.0, 0.0, 1.0))), 0.0), 70.0);
+        float toLamp = pow(max(dot(nWet, normalize(uLampDir + vec3(0.0, 0.0, 1.0))), 0.0), 34.0);
+        float toTop = pow(max(dot(nWet, normalize(uTopDir + vec3(0.0, 0.0, 1.0))), 0.0), 50.0);
+        white += WHITE_WET * film * (uKeyCol * shade.x * toKey + 1.6 * uLampCol * lampLit * toLamp + 0.6 * uSweepCol * shade.y * toKey + uTopCol * topLit * toTop);
+      }
       // (near its edge the ball is seen so obliquely that it would mirror everything: but there it is deep among the lids, and mirrors them)
-      white += roomSeenByEye(seen, 0.05) * fresnel(nWet.z) * (0.55 + 0.6 * uTears) * smoothstep(0.97, 0.72, turned);
+      white += roomSeenByEye(seen, 0.05) * fresnel(nWet.z) * (0.95 + 0.6 * uTears) * smoothstep(0.97, 0.72, turned);
       // As it turns away it also sinks back between the lids, where less of the room's light reaches it.
       white *= 1.0 - 0.34 * smoothstep(0.62, 1.0, turned);
       // The lamp is set for the iris, which is dark. When the eye turns and brings its white round into
@@ -1053,7 +1097,9 @@ const EYEBALL_CINEMATIC = /* glsl */ `
       vec3 nc = normalize(hc - centre);
       vec3 nW = toHead * nc;
       float mirror = fresnel(nW.z);
-      vec3 reflected = roomSeenByEye(reflect(vec3(0.0, 0.0, -1.0), nW), 0.0);
+      // (The cornea is not optical glass: the film of tears on it is never quite even, and what it
+      // mirrors is a very little soft at the edges.)
+      vec3 reflected = roomSeenByEye(reflect(vec3(0.0, 0.0, -1.0), nW), CORNEA_BLURS);
 
       // bend into the eye, toward the iris
       vec3 rin = refract(rd, nc, 1.0 / IOR);
@@ -1089,16 +1135,19 @@ const EYEBALL_CINEMATIC = /* glsl */ `
 
       vec4 baked = textureLod(tFibre, uv, lod);
       vec3 albedo = baked.rgb;
+      float serialShown = 0.0;
       float h = baked.a;
       // A serial number, if there is one in this iris: a very short arc of very small writing in its outer
       // part, no longer or taller than the writing on a lash would be. It is not ink: it is the iris's own
       // colour a shade darker, and the strands lying over it hide it wherever they stand tall.
       if (uSerial.x > 0.5 && uSerial.x < 1.5) {
-        vec2 q = vec2(fract(uv.x - uSerial.y + 1.0) * TAU * SERIAL_AT / SERIAL_LONG, (ri - SERIAL_AT) / SERIAL_TALL);
+        // (It is written on the iris as a whole, not on its strands: placed by where the eye's ray meets the
+        // iris taken as flat, so that the writing runs true and is not shaken about by every strand it crosses.)
+        vec2 q = vec2(fract(atan(flatAt.y, flatAt.x) / TAU + 0.5 - uSerial.y + 1.0) * TAU * SERIAL_AT / SERIAL_LONG, (length(flatAt.xy) - SERIAL_AT) / SERIAL_TALL);
         if (q.x < 1.0 && q.y > 0.0 && q.y < 1.0) {
           float ink = texture2D(tSerial, vec2(q.x, 1.0 - q.y)).r;
-          albedo *= 1.0 - ink * 0.3 * smoothstep(0.92, 0.5, h);
-          if (uSerial.z > 0.5) albedo = mix(albedo, vec3(1.0, 0.0, 0.6), 0.35 + 0.65 * ink);   // (for finding it, when building: see setSerial)
+          albedo *= 1.0 - ink * 0.55 * mix(0.4, 1.0, smoothstep(0.92, 0.5, h));
+          if (uSerial.z > 0.5) serialShown = 0.35 + 0.65 * ink;   // (for finding it, when building: see setSerial)
         }
       }
       // closer than the baked strands can resolve, each one still has a grain of its own
@@ -1126,8 +1175,10 @@ const EYEBALL_CINEMATIC = /* glsl */ `
       // (the lamp comes in low through the side of the cornea and pools on the far side of the iris: the glow of the eye on the machine's screen)
       // (It gets in by the cornea, which stands clear of the lids and of the ball's own shade: what the
       // lower lid's shadow does to the white beside the iris, it does not do to the light inside it.)
-      float lampIn = max(lampLit, 0.7);
+      float lampIn = max(lampLit, 0.58);
       light += lightOnIris(flatAt, at, nIris, uLampDir * toHead, uLampCol * lampIn, lod, thick);
+      // (the light overhead: it comes in through the top of the cornea, except where the upper lid's shadow lies)
+      light += lightOnIris(flatAt, at, nIris, uTopDir * toHead, uTopCol * topLit, lod, thick);
       // The iris is not a net of lit threads over a hole. It is a body of soft, clouded tissue a
       // good half millimetre thick, with the strands standing on it: light goes into it, is
       // scattered about inside, and comes out again all over, its own colour and deeper, from
@@ -1145,6 +1196,8 @@ const EYEBALL_CINEMATIC = /* glsl */ `
       iris = mix(iris, vec3(0.05, 0.025, 0.012) * light, (1.0 - smoothstep(0.0, 0.05, t)) * 0.8);        // pupillary ruff
       // beyond the iris root: the dark angle where it meets the wall of the eye
       iris *= smoothstep(1.10, 1.0, ri);
+      // (lit up for finding it, it shines of itself: the part of the iris it is in may be in the dark)
+      iris = mix(iris, vec3(1.0, 0.0, 0.6), serialShown);
       // the pupil: the lens behind it returns almost nothing, a faint ghost of the room at most
       float pupilMask = smoothstep(pupilR + 0.012, pupilR - 0.012, ri);
       vec3 lens = 0.012 * roomSeenByEye(reflect(vec3(0.0, 0.0, -1.0), normalize(toHead * vec3(at.xy * 0.4, 1.0))), 0.04);
@@ -1175,12 +1228,12 @@ const SKIN_HELPERS = /* glsl */ `
 const float PLICA_EDGE = -1.43;
 const float CARUNCLE_X = -1.70;
 // How big the caruncle is, across and up (it is never more than a third of the height of the opening it sits in).
-const vec2 CARUNCLE_SIZE = vec2(0.125, 0.11);
+const vec2 CARUNCLE_SIZE = vec2(0.210, 0.170);
 // The tear duct's opening in the lower lid's rim: how far along the eye from the inner corner
 // (just clear of the caruncle, at the fold's edge), how far down the rim from its inner edge,
 // and how big the hole and the rise it sits on are.
 const float DUCT_AT = 0.072;
-const float DUCT_DOWN = 0.019;
+const float DUCT_DOWN = 0.030;
 const float DUCT_HOLE = 0.021;
 const float DUCT_RISE = 0.046;
 
@@ -1198,7 +1251,14 @@ uniform sampler2D tSkin;    // tiling skin relief: r height, gb slope, a slow mo
 const float SKIN_TILE = ${SKIN_TILE.toFixed(2)};
 const float SKIN_TEXELS = ${SKIN_SIZE.toFixed(1)};
 const float MICRO_DEPTH = 0.0042;     // how deep the fine relief runs, in the same units as the picture
-const float LASH_ROOT = 0.028;        // the lid's thickness as seen: how far in from its edge the lashes are rooted
+// how thick a hair of the skin's down is, in the picture's units (a hundredth of a millimetre or so)
+const float VELLUS_STOUT = 0.0016;
+const float LASH_ROOT = 0.040;
+// The lower lid's rim, the wet ledge between the eye and the lashes: how wide it is seen (a lid is two
+// millimetres thick, and its rim is looked at from a little above).
+const float RIM_LO = 0.050;
+// How far each lid's skin rolls back toward the ball as it comes to its edge: the edge is a rounded lip, not a cut.
+const float LID_LIP = 0.030;        // the lid's thickness as seen: how far in from its edge the lashes are rooted
 
 // how far the brow's shelf stands forward over the eye, and the nose's ridge beside it, in the picture's units
 // (A face is not flat. The brow's rim stands a finger's breadth in front of the eye it shelters, and the
@@ -1449,6 +1509,104 @@ vec2 strayHair(vec2 s, float pixel) {
   return best;
 }
 
+// ---------- spectacles ----------
+// Some subjects wear them. A lens stands in front of each eye, a finger's breadth off the face, in a
+// frame: and at the distance this picture is taken from, an eye fills it, so that for the most part
+// the frame is out of the picture and the lens is all there is across it. Which is to say nothing,
+// for the glass is clear: it is known to be there by the very little it shrinks or swells what is
+// behind it, by the frame's soft shadow across the face, and by the frame itself when the picture
+// is wide enough to take it in.
+//   1  round wire: a thin round of gold or steel wire about each lens
+//   2  horn: a heavy dark frame, mottled, polished
+//   3  the cut kind: no frame at all, the lens cut with its corners off and its edge polished, hung
+//      from a flat bar of dark metal that runs over both eyes with a hair of light let into it
+//   4  square wire: as the round, with squarer lenses
+uniform vec4 uGlasses;      // x which (0 none); y how much smaller the lens shows what is behind it (below 0: larger); z how dark the frame's shadow is on the face
+uniform vec3 uGlassCol;     // the frame's own colour: the metal's, or the horn's
+const vec2 LENS_AT = vec2(0.12, -0.30);     // the middle of the lens, in the picture
+const float GLASS_OFF = 1.6;                // how far in front of the face it stands (twelve millimetres)
+
+// How far a point is outside the lens's outline (below 0: within it).
+float lensEdge(vec2 p) {
+  vec2 q = abs(p - LENS_AT);
+  if (uGlasses.x > 2.5 && uGlasses.x < 3.5) {
+    const vec2 HALF = vec2(3.0, 1.8);
+    return max(max(q.x - HALF.x, q.y - HALF.y), (q.x + q.y - (HALF.x + HALF.y - 0.95)) * 0.7071);
+  }
+  vec3 cut = uGlasses.x < 1.5 ? vec3(2.2, 2.0, 1.92) : uGlasses.x < 2.5 ? vec3(2.7, 1.9, 0.75) : vec3(2.55, 1.65, 0.55);   // half its width and height, and how round its corners
+  vec2 w = q - cut.xy + cut.z;
+  return length(max(w, 0.0)) + min(max(w.x, w.y), 0.0) - cut.z;
+}
+float barTo(vec2 p, vec2 a, vec2 b) {
+  vec2 pa = p - a, ba = b - a;
+  return length(pa - ba * clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0));
+}
+// How far a point is outside the frame's own stuff (below 0: on it). The rim, the bridge going off
+// over the nose, and the side going back to the ear.
+float frameDist(vec2 p) {
+  float d = lensEdge(p);
+  vec2 q = p - LENS_AT;
+  if (uGlasses.x > 2.5 && uGlasses.x < 3.5) {
+    // (the bar: over the top of the lens and on past it both ways)
+    vec2 bar = abs(q - vec2(0.5, 1.98)) - vec2(8.0, 0.21);
+    // (and the two short posts the lens hangs from it by)
+    vec2 post = abs(vec2(abs(q.x) - 1.7, q.y - 1.68)) - vec2(0.07, 0.13);
+    return min(length(max(bar, 0.0)) + min(max(bar.x, bar.y), 0.0), length(max(post, 0.0)) + min(max(post.x, post.y), 0.0)) - 0.03;
+  }
+  if (uGlasses.x > 1.5 && uGlasses.x < 2.5) {
+    float rim = max(-d, d - 0.50);
+    vec2 bridge = abs(q - vec2(-4.6, 1.05)) - vec2(1.7, 0.30);
+    vec2 side = abs(q - vec2(6.0, 1.15)) - vec2(3.0, 0.27);
+    return min(rim, min(length(max(bridge, 0.0)) + min(max(bridge.x, bridge.y), 0.0), length(max(side, 0.0)) + min(max(side.x, side.y), 0.0)) - 0.04);
+  }
+  vec2 lens = uGlasses.x < 1.5 ? vec2(2.2, 2.0) : vec2(2.55, 1.65);
+  float rim = abs(d) - 0.065;
+  // (the bridge is a wire arched over the nose; the side leaves from the lens's outer edge, a little above the middle)
+  float arch = barTo(vec2(q.x + lens.x + 1.5, q.y - 0.75 - 0.35 * (1.0 - pow((q.x + lens.x + 1.5) / 1.5, 2.0))), vec2(-1.5, 0.0), vec2(1.5, 0.0)) - 0.06;
+  float side = barTo(q, vec2(lens.x, 0.55), vec2(lens.x + 6.0, 0.85)) - 0.07;
+  // (and the pad that rests on the nose, on its own small wire)
+  float pad = min(barTo(q, vec2(-lens.x + 0.02, -0.2), vec2(-lens.x - 0.45, -0.75)) - 0.035, length((q - vec2(-lens.x - 0.55, -1.0)) / vec2(0.16, 0.34)) * 0.16 - 0.16);
+  return min(min(rim, arch), min(side, pad));
+}
+
+// ---------- the lids' shadows on the eyeball ----------
+// A lid is a thick thing: two millimetres of it stand up from the ball all along its edge, the upper
+// more than the lower. Whatever light comes at the eye from beyond a lid has that edge in its way, and
+// the lid's shadow lies on the ball on the far side of it: the lower lid's thrown up the eye by a lamp
+// that is below it, the upper lid's thrown down by a window or a lamp above. It is a shadow with a
+// shape. It follows the lid's own curve, set over the way the light is going; it is shorter where the
+// ball swells toward the light (over the cornea, most of all) and longer where the ball falls away;
+// and it is sharp where it starts, at the lid, and soft at its far edge.
+// how much of a light a lid's shadow takes off the eye, in the thick of it (the rest comes round, and through the lid)
+const float LID_SHADOW_DEEP = 0.68;
+const vec2 LID_STANDS = vec2(0.24, 0.17);     // how far the upper lid's edge stands up from the ball, and the lower's
+const float LID_REACH = 0.9;                  // further than this across the eye, a lid's shadow has run out
+// how far toward the lens the eye's surface stands at a point: the ball, and the cornea on it
+float eyeStands(vec2 p) {
+  float ball = RG * IRIS_R;
+  vec2 on = (p - uGaze) / IRIS_R;
+  return sqrt(max(ball * ball - dot(p, p), 0.04)) + 0.17 * exp(-dot(on, on) / 0.62);
+}
+// How much of one light a lid keeps off the eye at s (0 none .. 1 all of it). dUp, dLo: how far
+// below the upper lid's edge and above the lower's this point is; upRuns, loRuns: how steeply each
+// edge climbs across the picture hereabouts.
+float lidCasts(vec2 s, vec3 toLight, float dUp, float dLo, float upRuns, float loRuns) {
+  float across = max(length(toLight.xy), 1e-3);
+  vec2 dir = toLight.xy / across;
+  float climbs = toLight.z / across;            // how fast the way to the light rises off the eye
+  float here = eyeStands(s);
+  // (the way to the light, followed across the eye until it comes to a lid's edge)
+  float toUp = max(dUp, 0.0) / max(dir.y - upRuns * dir.x, 0.06);
+  float toLo = max(dLo, 0.0) / max(loRuns * dir.x - dir.y, 0.06);
+  float overUp = LID_STANDS.x + eyeStands(s + dir * toUp) - here - climbs * toUp;
+  float overLo = LID_STANDS.y + eyeStands(s + dir * toLo) - here - climbs * toLo;
+  // (none of these lights is a point: the shadow's edge is soft from the first, and softer the further it has come)
+  float byUp = smoothstep(-0.35, 1.0, overUp / (0.55 * toUp + 0.05)) * smoothstep(LID_REACH, 0.35 * LID_REACH, toUp);
+  float byLo = smoothstep(-0.35, 1.0, overLo / (0.55 * toLo + 0.05)) * smoothstep(LID_REACH, 0.35 * LID_REACH, toLo);
+  // (a light from above has the upper lid in its way, one from below the lower; one from the side, neither)
+  return byUp * smoothstep(0.05, 0.3, dir.y) + byLo * smoothstep(-0.05, -0.3, dir.y);
+}
+
 // The soft parts in the inner corner, which are no part of the eyeball: they
 // lie in front of it, in the pocket between the ball and the nose. p is a
 // point in the picture; mid and gapH are the middle and the height of the
@@ -1472,11 +1630,16 @@ vec2 cornerTissue(vec2 p, float mid, float gapH) {
   // a rounded lip at the edge, then the sheet
   float sheet = lift + 0.03 * smoothstep(0.0, 0.05, run) - 0.55 * run;
   vec2 seat = vec2(CARUNCLE_X + cornerOut, mid - 0.04 * gapH);
-  vec2 q = (p - seat) / (uFlesh.x * vec2(CARUNCLE_SIZE.x, min(CARUNCLE_SIZE.y, 0.36 * gapH)));
-  // a low swelling with sloping shoulders, not a bead: it has no rim
-  float dome = pow(max(1.0 - dot(q, q), 0.0), 1.3);
+  vec2 q = (p - seat) / (uFlesh.x * vec2(CARUNCLE_SIZE.x, min(CARUNCLE_SIZE.y, 0.44 * gapH)));
+  // It is not a round bead. It fills the angle of the lids: blunt and full on the side toward the
+  // eye, where it stands against the fold, and drawn out to a point into the corner, like a drop
+  // lying on its side. And it is a cluster of small glands, so it is lobed, not smooth.
+  q.x *= q.x < 0.0 ? 0.72 : 1.0;
+  q.y /= mix(0.5, 1.0, smoothstep(-1.0, 0.25, q.x));
+  float lobes = 0.86 + 0.28 * tn(p * 13.0 + 3.0 * uSeed);
+  float dome = pow(max(1.0 - dot(q, q), 0.0), 1.1) * lobes;
   float base = lift + 0.03 - 0.55 * max(edge - CARUNCLE_X, 0.0) - 0.015;   // it is bedded a little way into the sheet
-  float mound = base + 0.055 * dome;
+  float mound = base + 0.085 * dome;
   // (the two run into each other round the mound's foot, with no crease)
   float k = 0.035;
   float h = max(k - abs(sheet - mound), 0.0) / k;
@@ -1495,14 +1658,17 @@ uniform vec3 uUnder;
 // cheek, fullest under the middle of the eye and toward the nose. And creases: not the fine grain
 // of the skin but lines cut into it, three or four of them, following the lid round and breaking
 // here and there, as skin has that has folded the same way for fifty years.
+// (How far these stand: the bag's fullness, the depth of the fold at its foot, and the depth of a crease.
+// They are surfaces, with a lit side and a side in shadow, and not marks on the skin.)
+const vec3 UNDER_STANDS = vec3(0.075, 0.030, 0.0150);
 float underLies(float q, float x) {
   float x2 = x * x;
   float lies = (0.010 + 0.016 * uSquint) * exp(-pow((q - 0.17) / 0.10, 2.0));
-  lies -= (0.004 + 0.034 * uAge) * exp(-pow((q - 0.36 - 0.04 * x2) / 0.07, 2.0));
+  lies -= (0.004 + 0.050 * uAge) * exp(-pow((q - 0.36 - 0.04 * x2) / 0.07, 2.0));
   float span = exp(-pow((x + 0.15) / 1.2, 2.0));
   float foot = 0.40 + 0.035 * x2;                                 // where the bag ends, on the cheek
-  lies += uUnder.y * span * 0.042 * exp(-pow((q - 0.23) / 0.105, 2.0)) * smoothstep(foot + 0.02, foot - 0.05, q);
-  lies -= uUnder.y * span * 0.016 * exp(-pow((q - foot) / 0.02, 2.0));
+  lies += uUnder.y * span * UNDER_STANDS.x * exp(-pow((q - 0.23) / 0.105, 2.0)) * smoothstep(foot + 0.02, foot - 0.05, q);
+  lies -= uUnder.y * span * UNDER_STANDS.y * exp(-pow((q - foot) / 0.026, 2.0));
   return lies;
 }
 // (The creases, apart: they are too fine to throw a shadow worth following, and are left out of that.)
@@ -1513,7 +1679,7 @@ float underCreases(float q, float x) {
     float k = float(i);
     float at = 0.062 + 0.047 * k + (0.02 + 0.012 * k) * x2 + 0.006 * sin(x * (2.3 + k) + 1.7 * k + uSeed);
     float runs = smoothstep(0.25, 0.6, tn(vec2(x * 1.1 + 4.0 * k, 3.0 * k) + uSeed)) * smoothstep(1.95, 1.3, abs(x));
-    cut += (0.0085 - 0.0012 * k) * runs * exp(-pow((q - at) / 0.0085, 2.0));
+    cut += (UNDER_STANDS.z - 0.0018 * k) * runs * exp(-pow((q - at) / 0.011, 2.0));
   }
   return -uUnder.z * cut;
 }
@@ -1538,6 +1704,38 @@ float skinSheen(vec3 n, vec3 toLight) {
 //             the lid. Everything that marks the skin (relief, blotches, moles, veins) is placed by this, so
 //             that it travels with the skin when a lid moves.
 //   thin      0 ordinary skin .. 1 the thin skin of a lid, which shows the blood and the veins beneath
+// The down on the skin. A lid is not bare: like all the skin of the face it carries a fine, short,
+// colourless hair, a tenth the thickness of a lash and a millimetre long at most, lying flat and all
+// going much one way. It is all but invisible square on. A light that rakes the skin picks each one
+// out as a thread of brightness, and that is most of what makes skin under a low lamp look like skin
+// and not like a painted surface. at: the place on the skin; px: how much of it a pixel takes in.
+// Returns how much of this point is hair (x), and that hair's own number (y).
+vec2 vellus(vec2 at, float px) {
+  const float CELL = 0.075;
+  vec2 g = at / CELL;
+  vec2 first = floor(g - 0.5);
+  vec2 found = vec2(0.0);
+  for (int j = 0; j < 2; j++) {
+    for (int i = 0; i < 2; i++) {
+      vec2 id = first + vec2(float(i), float(j));
+      float own = hash2(id + 3.7);
+      float other = hash2(id * 1.7 + 11.3);
+      vec2 root = (id + 0.3 + 0.4 * vec2(own, other)) * CELL;
+      // (they lie down and outward, each a little off the common way)
+      float way = -1.15 + 0.9 * (hash2(id + 9.1) - 0.5) + 0.5 * tn(at * 1.3);
+      vec2 end = root + vec2(cos(way), sin(way)) * CELL * (0.3 + 0.55 * other);
+      vec2 pa = at - root, ba = end - root;
+      float along = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0);
+      float off = length(pa - ba * along);
+      float stout = VELLUS_STOUT * (1.0 - 0.75 * along);            // it fines away to nothing
+      // (finer than a pixel, it is a part of that pixel and no more)
+      float seen = smoothstep(stout + 0.75 * px, stout, off) * min(1.0, 2.0 * stout / max(px, 1e-5));
+      if (seen > found.x) found = vec2(seen, own);
+    }
+  }
+  return found;
+}
+
 vec3 skinLit(vec2 s, vec2 fold, vec4 grain, float redness, float occlusion, float gloss, float thin, vec2 shade, vec4 tint) {
   // Two copies of the relief at different sizes and angles, traded off slowly
   // across the face, so that the pattern is never seen to repeat.
@@ -1603,6 +1801,7 @@ vec3 skinLit(vec2 s, vec2 fold, vec4 grain, float redness, float occlusion, floa
   light += skinDiffuse(nSoft, n, uKeyDir, uKeyCol * shade.x);
   light += skinDiffuse(nSoft, n, uSweepDir, uSweepCol * shade.y);
   light += skinDiffuse(nSoft, n, EMBER_DIR, uEmberCol);
+  light += skinDiffuse(nSoft, n, uTopDir, uTopCol * topLit);
   // The lamp's light on skin does not stop at the edge of a shadow. It goes on under the skin
   // and comes out a little way inside the shadow, red most of all, for red travels furthest
   // through flesh: so a shadow on skin has no hard grey edge. Its edge is soft, and it is warm,
@@ -1620,6 +1819,7 @@ vec3 skinLit(vec2 s, vec2 fold, vec4 grain, float redness, float occlusion, floa
   vec3 sheen = uKeyCol * shade.x * skinSheen(n, uKeyDir) + uSweepCol * shade.y * skinSheen(n, uSweepDir);
   sheen += uEmberCol * skinSheen(n, EMBER_DIR);
   sheen += uLampCol * lampLit * skinSheen(n, uLampDir);
+  sheen += uTopCol * topLit * skinSheen(n, uTopDir);
   sheen += uAmbient * 0.30 * pow(1.0 - n.z, 3.0);                // the room, glancing off
   // Scattering beneath the skin, for the lamp, which is close and low and shows it plainly.
   // Light that goes into skin travels under it before it comes out, and comes out red, having
@@ -1646,6 +1846,13 @@ vec3 skinLit(vec2 s, vec2 fold, vec4 grain, float redness, float occlusion, floa
   // sweat lies as a film over the skin, and beads where the pores are
   float damp = uSweat * (1.3 + 2.2 * smoothstep(0.42, 0.2, g.r));
   lit += sheen * gloss * uSkinForm.y * (0.45 + 1.1 * g.r) * (1.0 + 1.2 * tint.a) * (1.0 + damp);
+  // the down: each hair a thread of light where a light rakes it, and nearly nothing where none does
+  vec2 down = vellus(grain.xy, uPx * IRIS_R);
+  if (down.x > 0.0) {
+    float rakes = 1.0 - 0.7 * abs(n.z * uLampDir.z);
+    vec3 caught = 0.09 * lampHere * rakes + 0.05 * uKeyCol * shade.x + 0.04 * uTopCol * topLit + 0.03 * uAmbient;
+    lit += down.x * (0.5 + 0.8 * down.y) * caught * vec3(1.0, 0.94, 0.86) * (1.0 - 0.6 * tint.a);
+  }
   return lit * occlusion;
 }
 
@@ -1729,6 +1936,8 @@ float lashShadow(float x, float d, float density, float lenBase, float lenVar, f
   return min(kept, 0.9);
 }
 
+// how many scales there are along a lash, from root to tip
+const float LASH_SCALES = 120.0;
 // A lash is a glossy dark hair: a thin bright line runs along the side of it that faces the light.
 vec3 lashLit(vec4 lash, vec2 shade) {
   // their own colour, covered by however much mascara is on them (which need not be black)
@@ -1737,13 +1946,39 @@ vec3 lashLit(vec4 lash, vec2 shade) {
   vec3 body = mix(uLashCol, uMascara * 0.4, painted);
   // one hair is a little lighter, the next a little darker, one a touch warmer, one cooler: slightly
   float tone = lash.w - 0.5;
-  body *= (1.0 + 0.34 * tone) * vec3(1.0 + 0.08 * tone, 1.0, 1.0 - 0.08 * tone);
-  vec3 light = uKeyCol * shade.x + uSweepCol * shade.y + 0.45 * uLampCol * lampLit;
-  float side = sign(uKeyDir.x) * 0.45;
-  float streak = smoothstep(0.32, 0.0, abs(lash.z - side)) * sin(3.14159265 * clamp(lash.y * 1.1, 0.0, 1.0));
+  body *= (1.0 + 0.7 * tone) * vec3(1.0 + 0.16 * tone, 1.0, 1.0 - 0.16 * tone);
+  // Nor is any one hair the same from end to end, or like its neighbour. It is stout and dark where
+  // it leaves the lid, and fines away to a tip that is paler and lets a little light through; its
+  // surface is scaled, which breaks the light along it into a run of brighter and duller lengths
+  // (mascara clots those into beads); and some hairs are glossy and some are dull, as they happen
+  // to have been oiled or rubbed.
+  float ownA = fract(lash.w * 17.31), ownB = fract(lash.w * 43.73);
+  body *= mix(0.68, 1.0, smoothstep(0.0, 0.28, lash.y));
+  body = mix(body, body * 1.9 + 0.012, (1.0 - painted) * smoothstep(0.5, 1.0, lash.y) * (0.35 + 0.65 * ownA));
+  float scales = tn(vec2(lash.w * 91.0, lash.y * mix(30.0, 11.0, painted)));
+  body *= 0.78 + 0.44 * scales;
+  // Closer than that, a hair is seen to be sheathed: flat scales lapped one over the next like the
+  // tiles of a roof, each a few thousandths of a millimetre long and all pointing to the tip, their
+  // free edges wavering round the shaft. The edge of each is a hair-fine dark line with the bright
+  // shoulder of the next scale beyond it. (Only the scope, right in, is close enough: further out
+  // they run together into the hair's plain sheen. Mascara buries them.)
+  float tiled = lash.y * LASH_SCALES + 0.55 * sin(lash.z * 3.2 + lash.w * 40.0) + 0.9 * tn(vec2(lash.w * 50.0 + lash.z * 1.5, lash.y * 36.0));
+  float close = smoothstep(0.5, 0.12, LASH_SCALES * uPx * IRIS_R / 0.13) * (1.0 - 0.8 * painted);
+  float tile = fract(tiled);
+  float lap = smoothstep(0.76, 0.97, tile);
+  body *= 1.0 - 0.38 * lap * close;
+  float shoulder = smoothstep(0.0, 0.18, tile) * smoothstep(0.5, 0.18, tile);
+  vec3 light = uKeyCol * shade.x + uSweepCol * shade.y + 0.45 * uLampCol * lampLit + 0.7 * uTopCol * topLit;
+  float gloss = mix(0.2, 3.0, ownB * ownB) * mix(1.0, 0.6, painted);
+  float side = sign(uKeyDir.x) * (0.45 + 0.5 * (ownA - 0.5));
+  float bends = sin(3.14159265 * clamp(lash.y * 1.1, 0.0, 1.0));
+  float streak = smoothstep(0.32, 0.0, abs(lash.z - side)) * bends * (0.5 + 1.0 * scales) * (1.0 + close * (1.6 * shoulder - 0.5));
+  // (and on a glossy one, a point of light where it bends over)
+  float glint = smoothstep(0.16, 0.0, abs(lash.z - side)) * pow(max(bends, 0.0), 7.0);
   // (coloured mascara shows most where the light runs along the hair)
   vec3 gleam = mix(vec3(1.0), uMascara / max(max(uMascara.r, max(uMascara.g, uMascara.b)), 1e-3), 0.85 * painted);
-  return body * (0.4 + 0.5 * dot(light, vec3(0.33)) + 1.5 * uAmbient) + (light * 0.06 + uEmberCol * 0.04) * streak * gleam;
+  return body * (0.4 + 0.5 * dot(light, vec3(0.33)) + 1.5 * uAmbient)
+    + ((light * 0.15 + uEmberCol * 0.04) * streak + light * 0.34 * glint) * gloss * gleam;
 }
 `;
 
@@ -1758,6 +1993,9 @@ const LID_SHADOWS = /* glsl */ `
   // way as well (the eye itself is that roundness, and is shaded by how it faces the lamp).
   float lampBase = lampReach(s) * pastTheFace(s, uLampDir);
   float lampOnSkin = lampBase * lampHorizon(s);
+  // (the light overhead has the brow in its way, for the skin under it)
+  float topOnSkin = pastTheFace(s, uTopDir);
+  topLit = topOnSkin;
   lampFalls = lampReach(s);
   lampLit = lampBase;
   // Shadows under the lamp. It is low and to one side, so whatever stands up off the face
@@ -1767,18 +2005,27 @@ const LID_SHADOWS = /* glsl */ `
   // The lower lashes' shadows on the eye: how wide one is where it starts (x), how much wider for each
   // unit its lash stood off (y), and how much light a lash keeps back, as a width of full shadow (z).
   const vec3 LASH_SHADOW = vec3(0.027, 0.36, 0.0085);
+  // (how steeply each lid's edge climbs across the picture just here: for the shadows the lids throw)
+  vec2 goesAcross = vec2(dFdx(s.x), dFdy(s.x));
+  float perStep = max(dot(goesAcross, goesAcross), 1e-12);
+  float upRuns = clamp(dot(vec2(dFdx(yUp), dFdy(yUp)), goesAcross) / perStep, -1.5, 1.5);
+  float loRuns = clamp(dot(vec2(dFdx(yLo), dFdy(yLo)), goesAcross) / perStep, -1.5, 1.5);
   if (onEye) {
-    // (the lower lid's edge stands in its way: a soft shade on the eye just above that lid)
-    lampLit *= mix(0.45, 1.0, smoothstep(0.0, 0.3, dLo));
+    // The lid that is between the eye and the lamp throws its shadow across the eye, away from the
+    // lamp (lidCasts): the lower lid's, up the eye, where the lamp is below; the upper lid's, down
+    // it, if the lamp is put above.
+    lampLit *= 1.0 - LID_SHADOW_DEEP * lidCasts(s, uLampDir, dUp, dLo, upRuns, loRuns) * (1.0 - b);
+    // (and close in under that lid's edge the lamp is a little shut off whatever its angle)
+    lampLit *= mix(0.72, 1.0, smoothstep(0.0, 0.16, dLo));
     // The lower lashes point down and out toward the lens. The lamp is below them: their
     // shadows are thrown up over the lid's wet edge and on to the bottom of the eye. Follow
     // the light back from this point to the lash that would be in its way.
     float runLo = -lampThrown.y * LASH_STANDS - 1.0;
     if (runLo > 0.1) {
-      float along = (dLo + 0.032) / runLo;                    // how far along that lash
+      float along = (dLo + RIM_LO) / runLo;                    // how far along that lash
       float stood = LASH_STANDS * along;
-      float below = 0.032 + along;
-      float xLash = (s.x + lampThrown.x * stood) / (1.0 + 0.7 * max(below - 0.04, 0.0));
+      float below = RIM_LO + along;
+      float xLash = (s.x + lampThrown.x * stood) / (1.0 + 0.7 * max(below - RIM_LO - 0.008, 0.0));
       // (soft from the first, and spreading: by half way up the white they have run together: see lashShadow)
       float spread = LASH_SHADOW.x + LASH_SHADOW.y * max(stood, 0.0);
       float lashes = lashShadow(xLash + 0.11, along, (15.0 + 6.0 * uLash) * uLashForm.x, 0.09, 0.07 + 0.08 * uLash, LASH_SHADOW.z * (1.0 + 0.3 * uLash), spread, 31.0);
@@ -1837,14 +2084,22 @@ const LID_SHADOWS = /* glsl */ `
     // and beneath the streaks, the dimmer shade of the fringe as a whole
     float fringe = (0.07 + 0.08 * uLash) * smoothstep(0.42 * lashLong * run + 0.14, -0.03, dUp);
     float lashShade = (streaks + fringe) * lashEnds * max(lashTurn, 0.0);
-    shade.x *= mix(0.56, 1.0, lidShade) * (1.0 - lashShade);
-    shade.y *= mix(0.68, 1.0, lidShade) * (1.0 - 0.6 * lashShade);
+    // The light overhead: the upper lid is square in its way. Its shadow comes down over the top of
+    // the eye, with the lashes' shadows in it (lidCasts).
+    topLit *= (1.0 - LID_SHADOW_DEEP * lidCasts(s, uTopDir, dUp, dLo, upRuns, loRuns) * (1.0 - b)) * (1.0 - 0.8 * lashShade);
+    // (the lid is a thick thing standing on the ball, and the ball under its edge is in its shadow)
+    shade.x *= mix(0.62, 1.0, lidShade) * (1.0 - lashShade);
+    shade.y *= mix(0.72, 1.0, lidShade) * (1.0 - 0.6 * lashShade);
+    // (and the lid's own shadow, with its shape, in the window's light and a flyer's: see lidCasts)
+    shade.x *= 1.0 - LID_SHADOW_DEEP * lidCasts(s, uKeyDir, dUp, dLo, upRuns, loRuns) * (1.0 - b);
+    shade.y *= 1.0 - LID_SHADOW_DEEP * lidCasts(s, uSweepDir, dUp, dLo, upRuns, loRuns) * (1.0 - b);
   }
 `;
 
 const TAIL_CINEMATIC = /* glsl */ `
   shade = shadeSkin;
   lampLit = lampOnSkin;
+  topLit = topOnSkin;
 
   // ---------- the inner corner ----------
   // The eyeball stops short of this corner (see the white, above). What is seen
@@ -1855,7 +2110,7 @@ const TAIL_CINEMATIC = /* glsl */ `
   // lens, so its edge shows as the place where the shading changes.
   float lidRun = smoothstep(0.04, 0.15, u);                  // the lids' own edges only begin beyond it
   float wet = tn(vec2(s.x * 11.0, uTime * 0.25));
-  vec3 glint = uKeyCol * shade.x + uSweepCol * shade.y + uLampCol * lampLit + uAmbient * 1.5;
+  vec3 glint = uKeyCol * shade.x + uSweepCol * shade.y + uLampCol * lampLit + uTopCol * topLit + uAmbient * 1.5;
   if (onEye && u < 0.2) {
     float gapH = max(yUp - yLo, 1e-3);
     float mid = 0.5 * (yUp + yLo);
@@ -1885,25 +2140,36 @@ const TAIL_CINEMATIC = /* glsl */ `
       foldSkin *= 0.84 + 0.2 * mottle * uFlesh.z + 0.1 * fine;
       foldSkin = mix(foldSkin, vec3(0.55, 0.14, 0.13), (0.08 + 0.38 * uFlesh.y) * vessels);
       // (the mound is a shade deeper and redder than the fold it sits on)
-      vec3 moundSkin = mix(vec3(0.85, 0.47, 0.43), vec3(0.64, 0.20, 0.19), uFlesh.y) * (0.84 + (0.16 * lump + 0.08 * grain) * uFlesh.z);
-      vec3 tissue = mix(foldSkin, moundSkin, onMound) * lightDiffuse(nT, 0.62, shade);
+      vec3 moundSkin = mix(vec3(0.90, 0.52, 0.47), vec3(0.72, 0.25, 0.23), uFlesh.y) * (0.84 + (0.16 * lump + 0.08 * grain) * uFlesh.z);
+      // (its glands show as pale yellowish points in the pink)
+      moundSkin = mix(moundSkin, vec3(0.95, 0.80, 0.62), 0.45 * smoothstep(0.70, 0.86, tn(s * 47.0 + 5.0 * uSeed)));
+      vec3 flesh = mix(foldSkin, moundSkin, onMound);
+      vec3 tissue = flesh * lightDiffuse(nT, 0.62, shade);
+      // It is soft, wet flesh with blood close under it, and light goes into it as into a lip: it glows
+      // from inside, pink, wherever any light reaches the corner, and is never the grey of a thing lit
+      // only on its surface.
+      tissue += flesh * vec3(1.0, 0.50, 0.42) * (0.85 * uLampCol * max(lampLit, 0.12) + 0.2 * uKeyCol * shade.x + 0.9 * uAmbient) * (0.6 + 0.4 * onMound);
       // moist: the room lies softly in it, with one small light on the mound where it faces the lens
-      tissue += roomSeenByEye(reflect(vec3(0.0, 0.0, -1.0), nT), 0.14) * fresnel(nT.z) * 0.16;
-      tissue += glint * 0.12 * onMound * pow(max(nT.z, 0.0), 48.0) * (0.3 + 0.7 * grain);
+      tissue += roomSeenByEye(reflect(vec3(0.0, 0.0, -1.0), nT), 0.3) * fresnel(nT.z) * 0.14;
+      // (wet: every lobe of it has its own small light)
+      tissue += glint * 0.30 * onMound * pow(max(dot(nT, normalize(vec3(-0.25, -0.2, 1.0))), 0.0), 36.0) * (0.3 + 0.7 * grain);
       // the further into the corner, the deeper among the lids and the nose, and the less light
       tissue *= 1.0 - 0.22 * smoothstep(0.16, 0.0, u);
       col = mix(col, tissue, cover);
       depth = mix(depth, here.x, cover);
       // tears gather in the angle beneath the mound when the eye wells up
-      vec2 q = (s - vec2(CARUNCLE_X, mid - 0.04 * gapH)) / (uFlesh.x * vec2(CARUNCLE_SIZE.x, min(CARUNCLE_SIZE.y, 0.36 * gapH)));
+      vec2 q = (s - vec2(CARUNCLE_X, mid - 0.04 * gapH)) / (uFlesh.x * vec2(CARUNCLE_SIZE.x, min(CARUNCLE_SIZE.y, 0.44 * gapH)));
       col += glint * 0.8 * uTears * exp(-pow((length(q) - 1.0) / 0.16, 2.0)) * smoothstep(0.2, -0.6, q.y) * (0.3 + 0.7 * wet) * cover;
     }
   }
 
   // ---------- the room's stray light is kept off the eye close under the lids ----------
   col *= 1.0 - 0.26 * smoothstep(0.46, 0.0, dUp);
-  col *= 1.0 - 0.22 * exp(-max(dUp, 0.0) / 0.075);
+  col *= 1.0 - 0.30 * exp(-max(dUp, 0.0) / 0.075);
   col *= 1.0 - 0.26 * smoothstep(0.10, 0.0, dLo);
+  // (and right in the angle where each lid's edge meets the ball almost no light gets at all: a dark seam)
+  col *= 1.0 - 0.34 * exp(-max(dUp, 0.0) / 0.020) * lidRun;
+  col *= 1.0 - 0.22 * exp(-max(dLo, 0.0) / 0.016) * lidRun;
   // tear meniscus: a bright line along the lower lid that thickens as the eye wells up
   float pool = smoothstep(0.012 + 0.03 * uTears, 0.003, abs(dLo - 0.010 - 0.012 * uTears));
   col += glint * (0.18 + 0.9 * uTears) * pool * (0.35 + 0.65 * wet) * (1.0 - b) * lidRun;
@@ -1989,7 +2255,7 @@ const TAIL_CINEMATIC = /* glsl */ `
       selfShade[k] = 1.0 - LID_SELF_SHADE * smoothstep(0.0, 1.0, inWay);
     }
     float crow = crowsFeet(s) * uAge * (0.3 + 0.7 * uAge) * (1.0 + 1.2 * uSquint);
-    float hgt = relief + 0.022 * crinkle - 0.014 * crow;
+    float hgt = relief + 0.022 * crinkle - 0.014 * crow - LID_LIP * exp(-e0 / 0.05) * lidRun;
     vec2 fold = vec2(dFdx(hgt), dFdy(hgt)) / pixel;
     float inGroove = exp(-pow(above / 0.05, 2.0)) * foldDepth;
     float occ = 1.0 - (0.34 + 0.2 * hood) * inGroove;        // little of the room's light gets into the groove
@@ -2025,15 +2291,19 @@ const TAIL_CINEMATIC = /* glsl */ `
     // through: a few fine branching threads, blue-violet, plainest in fair skin and in the old,
     // and not at all under powder. They belong to the skin and stretch with it as the lid closes.
     {
-      // (they run up the lid from the lashes, wandering, and fork as they go)
-      vec2 at = vec2(s.x * 2.6, v * 1.1) + uSeed;
-      float bends = tn(at * 0.9 + 7.0) + 0.5 * tn(at * 2.3 + 1.0);
-      float trunk = 1.0 - abs(2.0 * tf(vec2(at.x * 1.5 + 1.6 * bends, at.y * 0.45 + 3.0)) - 1.0);
-      float twig = 1.0 - abs(2.0 * tf2(vec2(at.x * 3.4 + 2.2 * bends + 4.0, at.y * 1.1 + 2.0)) - 1.0);
-      float veined = max(smoothstep(0.93, 0.985, trunk), 0.7 * smoothstep(0.95, 0.99, twig) * smoothstep(0.5, 0.9, trunk));
+      // (They are grown, as the vessels in the white are: a few veins coming up across the lid from
+      // either corner, forking and forking again into threads, and a scatter of hair-fine ones that
+      // belong to none of them: see growLidVeins. They lie under the skin, so their edges are soft.)
+      vec2 on = vec2(s.x / LID_VEIN_SPAN + 0.5, clamp(v / LID_VEIN_UP, 0.0, 1.0));
+      vec3 net = texture2D(tLidVeins, on, 0.7).rgb;
+      float veined = smoothstep(0.06, 0.5, net.r);
+      float threads = smoothstep(0.05, 0.6, net.b);
       float there = smoothstep(0.06, 0.3, v) * smoothstep(2.6, 1.4, v) * smoothstep(0.03, 0.2, u) * smoothstep(1.0, 0.8, u);
       float thin = (0.38 + 0.5 * uAge) * (0.5 + 0.5 * smoothstep(0.2, 0.6, uSkin.r));
-      lid *= mix(vec3(1.0), vec3(0.52, 0.64, 0.98), veined * there * thin * (1.0 - clamp(powder, 0.0, 1.0)));
+      float bare = there * thin * (1.0 - clamp(powder, 0.0, 1.0));
+      // the veins are blue-violet through the skin; the finest threads are nearer the surface, and redder
+      lid *= mix(vec3(1.0), vec3(0.50, 0.63, 0.98), 0.9 * veined * bare);
+      lid *= mix(vec3(1.0), vec3(0.88, 0.60, 0.74), 0.75 * threads * bare);
     }
     // the lid's own edge: turned down toward the eye and away from the window, and moist
     vec3 edge = skinLit(s, vec2(0.0, 1.5), vec4(s.x, e0, 1.0, 1.0), 0.35, 0.5 - 0.3 * uLiner, 1.8, 0.0, shade, vec4(0.0));
@@ -2056,7 +2326,8 @@ const TAIL_CINEMATIC = /* glsl */ `
     float crow = crowsFeet(s) * uAge * (0.3 + 0.7 * uAge) * (1.0 + 1.2 * uSquint);
     // the lid swells a little below the lashes, then drops into the fold under the eye
     float bag = exp(-pow((e - 0.36 - 0.04 * x2) / 0.07, 2.0));
-    float hgt = 0.022 * crinkle + underLies(e, s.x) + underCreases(e, s.x) - 0.014 * crow;
+    float creased = underCreases(e, s.x);
+    float hgt = 0.022 * crinkle + underLies(e, s.x) + creased - 0.014 * crow - LID_LIP * exp(-max(e - RIM_LO, 0.0) / 0.05) * lidRun;
     vec2 fold = vec2(dFdx(hgt), dFdy(hgt)) / pixel;
     // And so does the lower lid: its swell under the lashes and the hollow under that (deep, in the
     // old) are in each other's light. The lamp, from below, leaves the hollow in the shade of the
@@ -2078,13 +2349,17 @@ const TAIL_CINEMATIC = /* glsl */ `
     }
 
     float occ = (1.0 - (0.03 + 0.22 * uAge) * bag) * (1.0 - 0.15 * smoothstep(0.9, 1.9, abs(s.x))) * (1.0 - 0.25 * crow);
+    // (a crease is a cut with sides: the room's light does not get to the bottom of it)
+    occ *= 1.0 - 0.5 * clamp(-creased / 0.014, 0.0, 1.0);
+    // (nor under the foot of a bag, where it folds on to the cheek)
+    occ *= 1.0 - 0.3 * uUnder.y * exp(-pow((e - 0.42 - 0.035 * x2) / 0.03, 2.0)) * exp(-pow((s.x + 0.15) / 1.2, 2.0));
     float smudge = uShadow * 0.5 * exp(-max(e - 0.05, 0.0) / 0.08) * (0.6 + 0.6 * u);   // shadow smudged under the lashes
     float red = 0.08 + 0.28 * exp(-e / 0.08) + (0.04 + 0.20 * uAge) * bag + 0.35 * uTears * exp(-e / 0.15);
     // (the lower lashes hang out over this skin, and the lamp is below them: between their roots
     // and the lid's edge their shadows lie on it)
     float runSkin = -lampThrown.y * LASH_STANDS - 1.0;
-    if (runSkin > 0.1 && e < 0.032) {
-      float along = (0.032 - e) / runSkin;
+    if (runSkin > 0.1 && e < RIM_LO) {
+      float along = (RIM_LO - e) / runSkin;
       float stood = LASH_STANDS * along;
       float xLash = (s.x + lampThrown.x * stood) / (1.0 + 0.7 * max(along - 0.008, 0.0));
       // (soft, as they are on the eye: see lashShadow)
@@ -2097,7 +2372,7 @@ const TAIL_CINEMATIC = /* glsl */ `
     lampLit = lampOnSkin;
     // Liner on the lower lid: drawn along under the lashes from the tear duct outward,
     // heavier and wider toward the outer corner, and smudged down a little into the skin.
-    float kohl = uLowerLine.a * smoothstep(0.016, 0.03, e) * exp(-max(e - 0.03, 0.0) / (0.016 + 0.03 * uLowerLine.a));
+    float kohl = uLowerLine.a * smoothstep(RIM_LO - 0.016, RIM_LO - 0.002, e) * exp(-max(e - RIM_LO + 0.002, 0.0) / (0.016 + 0.03 * uLowerLine.a));
     kohl *= smoothstep(0.08, 0.24, u) * (0.6 + 0.55 * u) * smoothstep(1.0, 0.94, u);
     lid = mix(lid, uLowerLine.rgb * (0.5 + 0.6 * dot(glint, vec3(0.33))), clamp(kohl, 0.0, 0.92));
     // the shadow under the eye: thin skin over dark blood, bluish, deepest toward the nose
@@ -2115,12 +2390,17 @@ const TAIL_CINEMATIC = /* glsl */ `
     stain = mix(stain, vec3(0.50, 0.44, 0.46), 0.6 * smoothstep(0.45, 0.8, soot));
     lid = mix(lid, lid * stain, clamp(0.85 * ring, 0.0, 0.9));
     // the waterline: the wet inner rim of the lid, facing up toward the camera, with the window in it
-    float rim = smoothstep(0.030, 0.017, e) * (1.0 - 0.9 * b) * lidRun;       // the lids meet edge to edge, and the rim is hidden
-    vec3 nRim = normalize(vec3(-0.5 * faceSlope(s).x + 0.07 * (tn(s * 40.0) - 0.5), 0.55, 0.84));
-    vec3 water = vec3(0.74, 0.36, 0.34) * (0.62 + 0.3 * tn(vec2(s.x * 30.0, e * 60.0))) * lightDiffuse(nRim, 0.5, shade);
-    water += glint * (0.26 + 0.5 * uTears) * smoothstep(0.012, 0.002, abs(e - 0.013)) * (0.3 + 0.7 * wet);
+    float rim = smoothstep(RIM_LO - 0.002, RIM_LO - 0.015, e) * (1.0 - 0.9 * b) * lidRun;       // the lids meet edge to edge, and the rim is hidden
+    // (a ledge: nearly flat on top where it meets the eye, and rounding over into the skin at its outer edge)
+    float over = smoothstep(0.45 * RIM_LO, RIM_LO, e);
+    vec3 nRim = normalize(vec3(-0.5 * faceSlope(s).x + 0.07 * (tn(s * 40.0) - 0.5), mix(0.62, 0.25, over), mix(0.78, 0.95, over)));
+    vec3 rimFlesh = vec3(0.80, 0.40, 0.37) * (0.62 + 0.3 * tn(vec2(s.x * 30.0, e * 60.0)));
+    vec3 water = rimFlesh * lightDiffuse(nRim, 0.5, shade);
+    // (it is the same wet, blood-filled flesh as the corner's, and glows as that does: pink, never grey)
+    water += rimFlesh * vec3(1.0, 0.50, 0.42) * (0.26 * uLampCol * lampOnSkin + 0.12 * uKeyCol * shade.x + 0.6 * uAmbient);
+    water += glint * (0.26 + 0.5 * uTears) * smoothstep(0.012, 0.002, abs(e - 0.4 * RIM_LO)) * (0.3 + 0.7 * wet);
     // (wet in patches, not a bright seam from end to end)
-    water += roomSeenByEye(reflect(vec3(0.0, 0.0, -1.0), nRim), 0.10) * fresnel(nRim.z) * (0.16 + 0.8 * uTears) * smoothstep(0.3, 0.75, wet);
+    water += roomSeenByEye(reflect(vec3(0.0, 0.0, -1.0), nRim), 0.10) * fresnel(nRim.z) * (0.10 + 0.8 * uTears) * smoothstep(0.3, 0.75, wet);
     // (heavy liner is run along the wet rim itself as well)
     water = mix(water, uLowerLine.rgb * (0.4 + 0.5 * dot(glint, vec3(0.33))), 0.75 * smoothstep(0.5, 1.0, uLowerLine.a) * smoothstep(0.08, 0.2, u));
     lid = mix(lid, water, rim);
@@ -2150,12 +2430,12 @@ const TAIL_CINEMATIC = /* glsl */ `
     float lip = exp(-fromLip * fromLip);
     lid *= 1.0 - 0.38 * lip * there * (1.0 - pit);
     lid += glint * 0.5 * lip * there * pow(max(-dot(outward, lampFrom), 0.0), 3.0) * (0.45 + 0.55 * wet);
-    lid *= 1.0 - (0.25 + 0.5 * uLiner) * lidRun * exp(-pow((e - 0.036) / 0.011, 2.0)) * (1.0 - 0.75 * rise * there);   // lash line just below the rim (it stops for the tear duct)
+    lid *= 1.0 - (0.25 + 0.5 * uLiner) * lidRun * exp(-pow((e - RIM_LO - 0.004) / 0.011, 2.0)) * (1.0 - 0.75 * rise * there);   // lash line just below the rim (it stops for the tear duct)
     col = mix(col, lid, smoothstep(0.004, -0.008, dLo));
     depth = mix(depth, skinDepth, smoothstep(0.004, -0.008, dLo));
     // sparse lower lashes
-    float lowX = s.x / (1.0 + 0.7 * max(e - 0.04, 0.0));        // they fan outward as they fall
-    vec4 lower = lashStroke(lowX + 0.11, e - 0.032, (15.0 + 6.0 * uLash) * uLashForm.x, 0.09, 0.07 + 0.08 * uLash, 0.0058 * (1.0 + 0.6 * uLash), 31.0);
+    float lowX = s.x / (1.0 + 0.7 * max(e - RIM_LO - 0.008, 0.0));        // they fan outward as they fall
+    vec4 lower = lashStroke(lowX + 0.11, e - RIM_LO, (15.0 + 6.0 * uLash) * uLashForm.x, 0.09, 0.07 + 0.08 * uLash, 0.0058 * (1.0 + 0.6 * uLash), 31.0);
     float lowerWhich = lashWhich;
     lower.x *= smoothstep(0.07, 0.2, u) * smoothstep(1.0, 0.9, u);   // (none nearer the nose than the tear duct)
     col = mix(col, lashLit(lower, shade), lower.x * min((0.6 + 0.35 * uLash) * uLashForm.z, 1.0));
@@ -2255,16 +2535,73 @@ const TAIL_CINEMATIC = /* glsl */ `
     depth = mix(depth, lashRoot + 0.30 * front.y, front.x * lashEnds);
   }
 
+  // ---------- spectacles ----------
+  if (uGlasses.x > 0.5) {
+    float fd = frameDist(sFace);
+    float soften = max(1.5 * pixel, 0.004);
+    bool horn = uGlasses.x > 1.5 && uGlasses.x < 2.5;
+    bool cut = uGlasses.x > 2.5 && uGlasses.x < 3.5;
+    float ld = lensEdge(sFace);
+    // The cut lens has no frame about it, but it has an edge: a millimetre and a half of polished
+    // glass seen end on, which is dark where it looks into the lens's own thickness and has a bright
+    // line where it turns the window's light or the lamp's toward the lens.
+    if (cut) {
+      float lip = smoothstep(0.035, 0.012, abs(ld + 0.02));
+      const float E = 0.01;
+      vec2 g = normalize(vec2(lensEdge(sFace + vec2(E, 0.0)) - lensEdge(sFace - vec2(E, 0.0)), lensEdge(sFace + vec2(0.0, E)) - lensEdge(sFace - vec2(0.0, E))) + 1e-5);
+      vec3 turned = roomSeenByEye(reflect(vec3(0.0, 0.0, -1.0), normalize(vec3(0.82 * g, 0.57))), 0.06);
+      col = mix(col, col * 0.5 + 0.09 * min(turned, vec3(8.0)) + 0.6 * uAmbient + 0.7 * uLampCol * max(lampOnSkin, 0.1) * max(dot(g, -normalize(uLampDir.xy)), 0.0), lip);
+    }
+    if (fd < soften) {
+      const float E = 0.01;
+      vec2 g = vec2(frameDist(sFace + vec2(E, 0.0)) - frameDist(sFace - vec2(E, 0.0)), frameDist(sFace + vec2(0.0, E)) - frameDist(sFace - vec2(0.0, E)));
+      g /= max(length(g), 1e-4);
+      // (wire is round in section; horn and the bar are flat, with their edges taken off)
+      float bevel = horn ? 0.12 : cut ? 0.06 : 0.065;
+      float t = clamp(1.0 + fd / bevel, 0.0, 1.0);
+      vec3 nF = normalize(vec3(g * t, sqrt(max(1.0 - t * t, 0.03))));
+      vec3 room = min(roomSeenByEye(reflect(vec3(0.0, 0.0, -1.0), nF), 0.03), vec3(9.0));
+      lampLit = lampOnSkin;
+      vec3 lightF = lightDiffuse(nF, 0.15, shadeSkin);
+      vec3 shine = lightSpecular(nF, 70.0, shadeSkin);
+      vec3 frame;
+      if (horn) {
+        // horn, or what passes for it: dark, with paler amber clouds in it, under a polish that mirrors the room
+        float cloud = smoothstep(0.45, 0.8, tn(sFace * 1.7 + 3.0 * uSeed)) * (0.6 + 0.4 * tn(sFace * 6.0));
+        vec3 body = mix(uGlassCol, uGlassCol * vec3(6.0, 3.2, 1.3) + vec3(0.05, 0.02, 0.0), cloud);
+        frame = body * (lightF + 2.2 * uAmbient) + room * (fresnel(nF.z) * 0.9 + 0.012) + shine * 0.5;
+      } else if (cut) {
+        // dark metal, brushed along its length, with a hair of light let into it near its lower edge
+        float brushed = 0.75 + 0.5 * tn(vec2(sFace.x * 1.5, sFace.y * 160.0));
+        frame = uGlassCol * brushed * (0.5 * lightF + 0.35 * room + 1.2 * shine + 1.6 * uAmbient);
+        float line = exp(-pow((sFace.y - LENS_AT.y - 1.86) / 0.016, 2.0));
+        frame += vec3(0.30, 1.0, 0.78) * 1.5 * line * (0.8 + 0.2 * sin(uTime * 1.7));
+      } else {
+        // bright metal: it has next to no colour of its own, and shows the room, tinted
+        frame = uGlassCol * (0.12 * lightF + 0.9 * room + 1.6 * shine);
+      }
+      float on = smoothstep(soften, -soften, fd);
+      col = mix(col, frame, on);
+      depth = mix(depth, skinDepth + GLASS_OFF, on);
+    }
+  }
+
   // ---------- cigarette smoke drifting between the eye and the lens ----------
   if (uSmoke > 0.01) {
     vec2 q = screen * 1.25 + vec2(uTime * 0.07, -uTime * 0.21);
     vec2 curl = vec2(tf(q * 0.8 + 3.0), tf2(q * 0.8 + 9.0 + uTime * 0.05));
-    float density = smoothstep(0.34, 0.8, tf(q + 1.6 * curl)) * uSmoke;
+    float density = smoothstep(0.20, 0.62, tf(q + 1.6 * curl)) * uSmoke;
     // it comes up from the cigarette, below: a ragged front that climbs the picture, with the eye clear above it
     float front = mix(-1.9, 2.1, uSmokeRise) + 0.4 * (tf(vec2(screen.x * 1.2, uTime * 0.2)) - 0.5);
     density *= smoothstep(front + 0.2, front - 0.6, screen.y);
-    vec3 smoke = (uAmbient * 1.6 + uKeyCol * 0.42 * shade.x + uSweepCol * 0.6 * shade.y + uEmberCol * 0.5) * vec3(0.86, 0.88, 0.92);
-    col = mix(col, smoke, clamp(density * 0.8, 0.0, 0.85));
+    // It is breath with smoke in it, thick as milk, and it is between the lamp and the lens: every
+    // particle of it is lit. So it does not veil the eye, it hides it: where the smoke is, there is
+    // smoke to look at and nothing behind it, brightest where it is thickest.
+    float thick = clamp(density * SMOKE_HIDES, 0.0, 0.97);
+    float billow = tf(q * 2.3 + 2.0 * curl + 5.0);
+    vec3 smoke = (uAmbient * 2.4 + uKeyCol * 0.8 + uSweepCol * 0.6 * shade.y + uEmberCol * 0.5 + uLampCol * 0.62) * vec3(0.92, 0.92, 0.94);
+    smoke *= 0.55 + 0.75 * billow * thick;
+    col = mix(col, smoke, thick);
   }
 
   // alpha carries how far each point stands toward the lens, for the scope's focus
