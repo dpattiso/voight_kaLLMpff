@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { BlendFunction, Effect, EffectAttribute } from 'postprocessing';
+import { BREATH_BOX, type BreathFluid, breathLookup } from './Breath';
 import { Smoother, Stage, fullscreenVertex } from './screen';
 
 // Light in the air.
@@ -37,7 +38,17 @@ uniform float uTime;
 uniform float uFrame;
 uniform float uWall;      // how far back the room goes (z)
 uniform vec4 uPrism;      // the window as the light sees it: its least and greatest across and up, in the shadow map
+// A breath of cigarette smoke, if one is in the air: a block of the room worked out as a fluid
+// (Breath.ts). r how much smoke is in each cell of it, g how much of the window's light gets to
+// that cell through the rest of the smoke.
+uniform highp sampler2D tBreath;
+uniform float uBreathOn;
+uniform vec3 uBreathMin;
+uniform vec3 uBreathSize;
+uniform vec3 uBreathGlow;   // the room's own light in the smoke, from every side
+uniform float uBreathThick; // how much of what is behind it a unit's length of full smoke hides
 varying vec2 vUv;
+${breathLookup}
 
 // one number per pixel, different every frame: where along its first step each walk starts
 float jitter(vec2 p) {
@@ -93,6 +104,57 @@ void main() {
       t += stride;
     }
     scattered += uLight * phase * lightInAir * uHaze * stride;
+  }
+  // ---------- a breath of smoke ----------
+  // The same walk, through the block the breath is in, as far as whatever the line of sight ends on
+  // (so the machine hides what is behind it, and nothing is cut off at an edge). Smoke is thick:
+  // each step hides some of what is behind it, and shows instead the light that is in it there. The
+  // window's light, where the blind lets it fall and as much as comes through the smoke on its way,
+  // thrown mostly forward; and the room's own light, which is in it everywhere.
+  if (uBreathOn > 0.5) {
+    vec3 safe = sign(dir) * max(abs(dir), vec3(1e-5));
+    vec3 one = (uBreathMin - uCamPos) / safe, other = (uBreathMin + uBreathSize - uCamPos) / safe;
+    vec3 first = min(one, other), last = max(one, other);
+    float from = max(max(first.x, first.y), max(first.z, 0.0));
+    float to = min(min(last.x, last.y), min(last.z, reach));
+    if (to > from) {
+      float stride = (to - from) / float(BREATH_STEPS);
+      float t = from + stride * jitter(gl_FragCoord.xy + 17.0);
+      float shows = 1.0;
+      vec3 lit = vec3(0.0);
+      for (int i = 0; i < BREATH_STEPS; i++) {
+        vec3 p = uCamPos + dir * t;
+        vec4 smoke = breathAt(tBreath, (p - uBreathMin) / uBreathSize * GRID);
+        // (smoke has an edge: the thinnest of it, which the sum spreads everywhere, is not seen at all)
+        // (and it is not as even as the sum's cells make it: it is in folds and threads finer than they are)
+        // Its grain is its own: looked up by the marks the smoke was given at the mouth, which have
+        // travelled with it, so the threads go where the smoke goes and are drawn out as it is. Threads,
+        // not clouds: the crests of the pattern, with nearly clear air between.
+        // (Smoke leaves the mouth in layers, and the air draws each layer out into a sheet and folds
+        // it: a sheet seen edge on is a bright thread, and seen flat is a veil. So the grain is layers
+        // across the mouth, a few of them, each uneven along its length.)
+        vec2 uneven = texture2D(tNoise, smoke.ba * vec2(0.31, 0.23) + vec2(0.011 * p.z, 0.017 * p.x)).rg;
+        float layer = 1.0 - abs(2.0 * fract(smoke.a * 1.5 + 0.9 * uneven.r) - 1.0);
+        float fine = smoke.r * (0.05 + 3.4 * layer * layer * layer * (0.35 + 1.3 * uneven.g));
+        float thick = fine * smoothstep(0.003, 0.03, fine);
+        if (thick > 0.002) {
+          float hides = 1.0 - exp(-uBreathThick * thick * stride);
+          vec3 s = (uShadowMatrix * vec4(p, 1.0)).xyz;
+          bool inLight = s.x > uPrism.x && s.x < uPrism.z && s.y > uPrism.y && s.y < uPrism.w && s.z < 1.0
+            && s.z - 0.0015 < unpackRGBAToDepth(texture2D(tShadow, s.xy));
+          // (The room's light is in it everywhere, and most of that is the window's, come round by the
+          // walls: so it too is thrown forward, and smoke between the lens and the window is the brightest.)
+          vec3 here = uBreathGlow * (0.2 + 0.8 * smoke.g) * (0.55 + 1.5 * phase);
+          if (inLight) here += uLight * (0.3 + 1.8 * phase) * smoke.g;
+          lit += shows * hides * here;
+          shows *= 1.0 - hides;
+          if (shows < 0.01) break;
+        }
+        t += stride;
+      }
+      scattered = scattered * shows + lit;
+      through *= shows;
+    }
   }
   gl_FragColor = vec4(scattered, through);
 }
@@ -157,6 +219,11 @@ export class ShaftsEffect extends Effect {
   ordinary = 4.2;
   /** How strongly the window's light shows in it, beside what it does to a surface. */
   strength = 1.1;
+  /** A breath of smoke in the air, if the room has one to show. */
+  breath?: BreathFluid;
+  /** The room's own light as thick smoke shows it, and how much a unit's length of full smoke hides. */
+  readonly breathGlow = new THREE.Color(2.6, 2.8, 3.1);
+  breathThick = 6;
   /** The room's own glow, as the haze scatters it: the colour the far wall is lifted toward. */
   readonly ambient = new THREE.Color(0.02, 0.035, 0.04);
 
@@ -191,7 +258,7 @@ export class ShaftsEffect extends Effect {
     this.march = new THREE.ShaderMaterial({
       vertexShader: fullscreenVertex,
       fragmentShader: marchFragment,
-      defines: { SHAFT_STEPS: steps },
+      defines: { SHAFT_STEPS: steps, BREATH_STEPS: 36 },
       depthTest: false,
       depthWrite: false,
       uniforms: {
@@ -209,6 +276,12 @@ export class ShaftsEffect extends Effect {
         uFrame: { value: 0 },
         uWall: { value: wall },
         uPrism: { value: new THREE.Vector4(0, 0, 1, 1) },
+        tBreath: { value: null },
+        uBreathOn: { value: 0 },
+        uBreathMin: { value: BREATH_BOX.min },
+        uBreathSize: { value: BREATH_BOX.size },
+        uBreathGlow: { value: new THREE.Vector3() },
+        uBreathThick: { value: 0 },
       },
     });
     this.uniforms.get('tShafts')!.value = this.targets[0].texture;
@@ -262,6 +335,18 @@ export class ShaftsEffect extends Effect {
         Math.max(prism.z, this.seen.x),
         Math.max(prism.w, this.seen.y),
       );
+    }
+    // the breath, if there is one in the air
+    const breath = this.breath;
+    u.uBreathOn.value = breath?.active ? 1 : 0;
+    if (breath) {
+      u.tBreath.value = breath.texture;
+      breath.toLight.copy(this.toLight);
+      const level = Math.pow(this.light.intensity / this.ordinary, 0.3);
+      (u.uBreathGlow.value as THREE.Vector3)
+        .set(this.breathGlow.r, this.breathGlow.g, this.breathGlow.b)
+        .multiplyScalar(level);
+      u.uBreathThick.value = this.breathThick;
     }
     u.uHaze.value = this.haze;
     u.uTime.value = this.clock;

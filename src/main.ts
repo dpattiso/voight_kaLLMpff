@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import GUI from 'lil-gui';
 import { HalationEffect, PrintEffect } from './scene/Film';
 import { ShaftsEffect } from './scene/Shafts';
+import { BREATH, BreathFluid } from './scene/Breath';
 import { OcclusionEffect } from './scene/Occlusion';
 import { loadGraphics, saveGraphics, type Graphics } from './scene/graphics';
 import { Connection } from './game/connection';
@@ -242,6 +243,12 @@ const puff = new SmokePuff(
   new THREE.Vector3(2.4, 2.3, 2.5),
 );
 scene.add(puff.group);
+// (Where the light in the air is traced, the breath is a fluid, worked out and lit as one: Breath.ts. The
+// painted pieces above are what is shown where it is not.)
+const breath = new BreathFluid(
+  new THREE.Vector3(SUBJECT.x - 0.3, SUBJECT.y - 0.9, SUBJECT.z - 0.1),
+  new THREE.Vector3(0.8, 3.3, -2.8),
+);
 
 // ---------- post-processing ----------
 // The room is photographed, not just drawn. In order: the corners and recesses are shaded; a
@@ -256,6 +263,7 @@ const occlusionPass = new EffectPass(camera, occlusion);
 composer.addPass(occlusionPass);
 const shafts = new ShaftsEffect(camera, room.key, -11.9, room.opening);
 const shaftsPass = new EffectPass(camera, shafts);
+shafts.breath = breath;
 const lens = new DepthOfFieldEffect(camera, {
   focusDistance: 9.4,
   focusRange: 13,
@@ -398,7 +406,10 @@ gui.close();
 let consoleShown = DEBUG;
 if (!DEBUG) gui.hide();
 // (with ?debug, the room is also put where the browser's own console can get at it)
-if (DEBUG) Object.assign(window, { __vk: { scene, camera, renderer, room, lights, traffic, eye, corridor } });
+if (DEBUG)
+  Object.assign(window, {
+    __vk: { scene, camera, renderer, room, lights, traffic, eye, corridor, breath, shafts, shaftsPass, BREATH },
+  });
 function toggleConsole(): void {
   consoleShown = !consoleShown;
   if (consoleShown) gui.show().open();
@@ -492,6 +503,8 @@ let subjectGone = false;
 let serial: SerialMark | undefined;
 /** Where the eye is held turned, in the one-eye debug view. */
 let eyeHeld: { x: number; y: number; byHand?: boolean } | undefined;
+/** For building: a breath of smoke to be let out and run on to this age (see ?puff). */
+let breathHeld: number | undefined;
 /** For building: the lids held so far shut (see ?shut). */
 let lidsHeld: number | undefined;
 /** For building: smoke held across the lens (see ?smoke). */
@@ -832,7 +845,7 @@ if (DEBUG) {
   if (asked.has('hem')) (eye.uniforms.uDoorShade.value as THREE.Vector2).x = Number(asked.get('hem')) || 0;
   if (asked.has('nodoor')) (eye.uniforms.uDoorGlow.value as THREE.Vector3).set(0, 0, 0);
   // (&puff=seconds hangs a breath of smoke in the room, so old)
-  if (asked.has('puff')) puff.hold(Number(asked.get('puff')) || 2.5);
+  if (asked.has('puff')) breathHeld = Number(asked.get('puff')) || 2.5;
   // (&doorglow=k makes the corridor's light k times what it is: to find it in a tube's glass)
   if (asked.has('doorglow'))
     (eye.uniforms.uDoorGlow.value as THREE.Vector3).multiplyScalar(Number(asked.get('doorglow')) || 1);
@@ -1162,7 +1175,8 @@ async function perform(cue: Cue, signal: AbortSignal): Promise<void> {
 cigarette.onDrag = () => ambience.breath('drag');
 cigarette.onExhale = () => {
   ambience.breath('out');
-  puff.emit();
+  if (shaftsPass.enabled) breath.exhale();
+  else puff.emit();
   // (and their breath, crossing the table, catches the smoke of the one in the ashtray)
   ashtray.blow();
   // smoke in the eye: a couple of blinks as it drifts past
@@ -1326,6 +1340,13 @@ function frame(): void {
   // (they smoke of their own accord while they wait, and not across the middle of an answer)
   cigarette.update(dt, !subjectGone && !interview.isBusy);
   puff.update(dt);
+  if (breathHeld !== undefined) {
+    // (for building: a breath run on to this age and left there)
+    if (shaftsPass.enabled) breath.hold(renderer, breathHeld);
+    else puff.hold(breathHeld);
+    breathHeld = undefined;
+  }
+  breath.update(renderer, dt);
   const live = {
     time: t,
     bio,
