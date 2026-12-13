@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { BREATH_BOX, type BreathFluid, type Puff, breathLookup } from '../scene/Breath';
+import { type Aim, BREATH_BOX, type BreathFluid, type Puff, breathLookup } from '../scene/Breath';
 import { Stage, fullscreenVertex } from '../scene/screen';
 
 // Smoke across the lens.
@@ -55,6 +55,11 @@ export const EYE_SMOKE = {
   /** The fastest the sheet's air goes, and how many times its pressure is gone over at each step. */
   fastest: 24,
   settlesOver: 14,
+  /**
+   * How much of what the room has on the line of sight is let before the eye when the breath was sent
+   * aside: a stray wisp, at most. (A breath sent at the lens is let in whole: that is the point of it.)
+   */
+  strays: 0.12,
   /** How long after a breath the sheet is still worked out: the room's smoke may be a while coming by. */
   watches: 16,
 };
@@ -267,6 +272,8 @@ export class EyeSmoke {
   private readonly gather: THREE.ShaderMaterial;
   private readonly press: THREE.ShaderMaterial;
   private readonly yields: THREE.ShaderMaterial;
+  /** How much of the room's smoke on the line of sight is let before the eye: all of it, or (of a breath sent aside) a stray wisp. */
+  private lets = 1;
   /** Cells to one unit of the eye's picture. */
   private readonly perUnit = EYE_AIR.across / EYE_AIR.size.x;
 
@@ -369,14 +376,20 @@ export class EyeSmoke {
     return this.held || this.room.sinceBreath < EYE_SMOKE.watches;
   }
 
+  /** A breath has been let out, aside or at the lens: what the room has of it on the line of sight will be let before the eye accordingly. */
+  breathed(aim: Aim): void {
+    this.lets = aim === 'lens' ? 1 : EYE_SMOKE.strays;
+  }
+
   /**
    * For building: a breath of this kind let out into still air, the room's fluid and this sheet both
    * run on to this age (seconds), and left there.
    */
-  hold(renderer: THREE.WebGLRenderer, age: number, kind: Puff = 'plain'): void {
+  hold(renderer: THREE.WebGLRenderer, age: number, kind: Puff = 'plain', aim: Aim = 'lens'): void {
     this.clear(renderer);
     this.room.empty(renderer);
-    this.room.exhale(kind);
+    this.room.exhale(kind, aim);
+    this.breathed(aim);
     for (let t = 0; t < age; t += 1 / 60) {
       this.room.advance(renderer, 1 / 60);
       this.step(renderer, 1 / 60);
@@ -471,7 +484,7 @@ export class EyeSmoke {
     u.tThere.value = there.texture;
     u.tBack.value = back.texture;
     (u.uKeeps.value as THREE.Vector4).setScalar(Math.exp(-dt / EYE_SMOKE.fades));
-    u.uFeeds.value = EYE_SMOKE.feeds;
+    u.uFeeds.value = EYE_SMOKE.feeds * this.lets;
     stage.draw(renderer, this.sharp, next);
     this.smoke[0] = next;
     this.smoke[3] = was;

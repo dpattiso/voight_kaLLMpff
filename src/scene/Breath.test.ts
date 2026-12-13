@@ -7,12 +7,15 @@ import {
   BREATH_GRID,
   BREATH_SOLIDS,
   BreathFluid,
+  IDLE_ASIDE,
+  PAST_THE_LENS,
   PUFFS,
   PUFF_KINDS,
   THREAD,
+  THREAD_RISES,
   breathLookup,
 } from './Breath';
-import { SUBJECT } from './layout';
+import { LENS, SUBJECT } from './layout';
 
 describe('the block of air a breath of smoke is worked out in', () => {
   it('is cut into near-cubes of a centimetre or so, and kept as tiles in one picture', () => {
@@ -60,8 +63,8 @@ describe('the block of air a breath of smoke is worked out in', () => {
 
 describe('a breath, as it is blown', () => {
   const MOUTH = new THREE.Vector3(6.7, 3.1, 2.4),
-    BEHIND = new THREE.Vector3(2.2, 3.4, -4.2);
-  const fluid = () => new BreathFluid(MOUTH, BEHIND);
+    ASIDE = new THREE.Vector3(5.4, 3.4, -4.0);
+  const fluid = () => new BreathFluid(MOUTH, ASIDE, LENS);
 
   it('comes on at once, is held, and tails off: over a second and a bit', () => {
     const lasts = PUFFS.plain.lasts;
@@ -76,13 +79,54 @@ describe('a breath, as it is blown', () => {
     expect(lasts).toBeLessThan(2.5);
   });
 
-  it('is blown behind the machine, and not at its screen', () => {
-    const [jet] = fluid().jetsFor('plain', 0.5);
-    // (the screen faces the room at z 1.8, and the housing behind it goes back to -0.9 and across to x 3)
-    // by the time the breath has come level with the housing's right side it is well behind its back
-    const reaches = (MOUTH.x - 3.0) / -jet.way.x;
-    expect(MOUTH.z + jet.way.z * reaches).toBeLessThan(-0.9);
-    expect(jet.way.z).toBeLessThan(-0.7);
+  it('is sent aside by anybody with manners: clear of the lens, and nowhere near the screens', () => {
+    const [jet] = fluid().jetsFor('plain', 0.5, 'aside');
+    // the lens looks at the subject's eye straight down the way a breath would otherwise go
+    const sight = LENS.clone().sub(MOUTH).normalize();
+    const off = (Math.acos(jet.way.dot(sight)) * 180) / Math.PI;
+    expect(off).toBeGreaterThan(25);
+    // level with the lens, the middle of the breath is well off to one side of it: further than the breath is wide
+    const reach = LENS.clone().sub(MOUTH).dot(jet.way);
+    const passes = MOUTH.clone().addScaledVector(jet.way, reach);
+    expect(passes.distanceTo(LENS)).toBeGreaterThan(1.5);
+    // and it goes back into the room, not forward over the table at the screens (which face the room at z 1.8)
+    expect(jet.way.z).toBeLessThan(-0.8);
+    expect(passes.x).toBeGreaterThan(LENS.x);
+  });
+
+  it('is blown straight at the lens by those who mean it', () => {
+    const [jet] = fluid().jetsFor('plain', 0.5, 'lens');
+    const toLens = LENS.clone().sub(MOUTH).normalize();
+    expect(jet.way.dot(toLens)).toBeGreaterThan(0.999);
+    // the nervous one's puffs, at the lens, are still all about it
+    for (const t of [0.1, 0.6, 1.1]) {
+      const puff = fluid().jetsFor('nervous', t, 'lens')[0];
+      if (puff) expect(puff.way.dot(toLens)).toBeGreaterThan(0.9);
+    }
+  });
+
+  it('keeps smoke that is simply let go, or let down the nose, off the eyes unless it is meant for the lens', () => {
+    const f = fluid();
+    const sight = LENS.clone().sub(MOUTH).setY(0).normalize();
+    const side = (p: THREE.Vector3) => p.clone().sub(MOUTH).setY(0).cross(sight).y; // which side of the face
+    const [aside] = f.jetsFor('idle', 1, 'aside'),
+      [atLens] = f.jetsFor('idle', 1, 'lens');
+    // let go from the corner of the mouth away from the lens's line, to climb beside the face
+    expect(aside.at.distanceTo(MOUTH)).toBeCloseTo(IDLE_ASIDE, 6);
+    expect(atLens.at.distanceTo(MOUTH)).toBeLessThan(1e-9);
+    expect(Math.sign(side(aside.at))).toBe(Math.sign(side(ASIDE)));
+    // and the nose's two streams lean the same way
+    const lean = (jets: ReturnType<BreathFluid['jetsFor']>) => jets[0].way.clone().add(jets[1].way).setY(0);
+    const turned = lean(f.jetsFor('nose', 0.6, 'aside')),
+      square = lean(f.jetsFor('nose', 0.6, 'lens'));
+    expect(turned.clone().sub(square).dot(aside.at.clone().sub(MOUTH))).toBeGreaterThan(0.1);
+  });
+
+  it('does not let what was blown at the lens go on into the middle of the room', () => {
+    // from the lens on, and everywhere but well to its right, smoke is thinned away: most of it within a second
+    expect(Math.exp(-PAST_THE_LENS.thins)).toBeLessThan(0.05);
+    // a breath sent aside goes further to the right than that, and is left alone
+    expect(ASIDE.x - LENS.x).toBeGreaterThan(PAST_THE_LENS.right + 0.3);
   });
 
   it('is short hard puffs from a nervous smoker: several, quick, narrow, each a little differently aimed', () => {
@@ -168,16 +212,23 @@ describe('a breath, as it is blown', () => {
 
 describe('a cigarette left burning in the ashtray', () => {
   it('keeps the air worked out for as long as it burns, and its smoke is a thread beside a breath', () => {
-    const f = new BreathFluid(new THREE.Vector3(6.7, 3.1, 2.4), new THREE.Vector3(2.2, 3.4, -4.2));
+    const f = new BreathFluid(new THREE.Vector3(6.7, 3.1, 2.4), new THREE.Vector3(5.4, 3.4, -4.0), LENS);
     expect(f.active).toBe(false);
     f.setThread(new THREE.Vector3(3.0, 0.3, 2.9));
     expect(f.active).toBe(true);
     f.setThread();
     expect(f.active).toBe(false);
-    // a twentieth of the smoke of a breath, from a narrower place, and warm enough to climb
-    expect(THREAD.smoke).toBeLessThan(PUFFS.plain.smoke / 15);
-    expect(THREAD.wide).toBeLessThan(PUFFS.plain.wide / 2);
-    expect(THREAD.warmth / THREAD.smoke).toBeGreaterThan(PUFFS.plain.warmth / PUFFS.plain.smoke);
+    // it comes from the lit end and nowhere else: a place narrower than one cell of the block, a quarter the
+    // width of a mouth
+    expect(THREAD.wide).toBeLessThan(BREATH_BOX.size.x / BREATH_GRID.x);
+    expect(THREAD.wide).toBeLessThan(PUFFS.plain.wide / 3);
+    // less smoke than a breath, and far hotter
+    expect(THREAD.smoke).toBeLessThan(PUFFS.plain.smoke / 2);
+    expect(THREAD.warmth / THREAD.smoke).toBeGreaterThan(2 * (PUFFS.plain.warmth / PUFFS.plain.smoke));
+    // and over it the hot air goes straight up in a narrow column, a good way, faster than the room's draught goes anywhere
+    expect(THREAD_RISES.across).toBeLessThan(0.3);
+    expect(THREAD_RISES.tall).toBeGreaterThan(3 * THREAD_RISES.across);
+    expect(THREAD_RISES.rises).toBeGreaterThan(10 * BREATH.draught.length());
     // and the ashtray is inside the block: its floor is the table top
     expect(BREATH_BOX.min.y).toBe(0);
   });

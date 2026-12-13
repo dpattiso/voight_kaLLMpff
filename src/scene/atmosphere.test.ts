@@ -419,3 +419,21 @@ describe('how much smoking there is', () => {
     expect(more).toBeGreaterThan(1.5 * few);
   });
 });
+
+describe('who blows smoke at the machine', () => {
+  it('is the arrogant, by their files: a few of the cast', () => {
+    const atLens = CHARACTERS.filter((c) => c.smoking?.atLens);
+    expect(atLens.length).toBeGreaterThanOrEqual(3);
+    expect(atLens.length).toBeLessThan(CHARACTERS.length / 3);
+    const cigarette = new Cigarette(seededRng(1));
+    cigarette.light(true, 'plain', true, true);
+    expect(cigarette.atLens).toBe(true);
+    cigarette.light(true);
+    expect(cigarette.atLens).toBe(false);
+  });
+
+  it('lets before the eye all of a breath meant for the lens, and of one sent aside a stray wisp at most', () => {
+    expect(EYE_SMOKE.strays).toBeLessThan(0.25);
+    expect(EYE_SMOKE.strays).toBeGreaterThanOrEqual(0);
+  });
+});

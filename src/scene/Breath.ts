@@ -76,10 +76,28 @@ export const PUFFS: Record<
   idle: { lasts: 2.6, puffs: 1, speed: 1.2, wide: 0.42, smoke: 22, warmth: 15, rough: 0.5 },
   nose: { lasts: 1.7, puffs: 1, speed: 4.4, wide: 0.17, smoke: 30, warmth: 4, rough: 0.7 },
 };
+/** Where a breath is sent: aside, clear of the machine's lens, as anybody does who is not trying to give offence; or straight at the lens. */
+export type Aim = 'aside' | 'lens';
+/** How far to the side of the mouth smoke that is simply let go is let go from, by one keeping it clear of the lens. */
+export const IDLE_ASIDE = 0.55;
+/**
+ * Smoke blown at the lens goes on past it, into the middle of the room and over the machine's own
+ * screens: where it is not wanted, for it is the lens it was meant for and the room has smoke
+ * enough. It is not let get there. From a little short of the lens on, and anywhere but well to the
+ * right of it (where a breath sent aside goes), smoke is thinned away at this rate: so much of it
+ * each second. What is seen of a breath blown at the lens is a cloud about the lens, at the edge of
+ * the picture, and no more.
+ */
+export const PAST_THE_LENS = { right: 0.5, thins: 3.5 };
 /** A cigarette left burning: the thread of smoke that climbs from it. */
-// (It leaves the lit end hot, and goes straight up: quickly enough that it has climbed clear before it
-// can cool and settle back about the ashtray.)
-export const THREAD = { speed: 2.4, wide: 0.09, smoke: 2.0, warmth: 24, rough: 0.05 };
+// (It comes from the lit end and from nowhere else: a place narrower than one cell of the block.)
+export const THREAD = { speed: 2.4, wide: 0.07, smoke: 18, warmth: 60, rough: 0.03 };
+/**
+ * And the air over that lit end, which is hot, goes straight up in a narrow column, taking the smoke
+ * with it: how far across that column is, how tall, and how fast it climbs. (Without it the smoke
+ * comes off the whole length of the cigarette and lies about the ashtray.)
+ */
+export const THREAD_RISES = { across: 0.2, tall: 1.1, rises: 3.2 };
 /** How many streams of smoke there can be at once: two nostrils (or one mouth), and a cigarette left burning. */
 const JETS = 3;
 
@@ -197,6 +215,9 @@ uniform vec4 uKeeps;
 uniform vec3 uJetAt[JETS];         // where each stream of smoke comes out, in cells
 uniform float uJetWide[JETS];
 uniform vec2 uJetPuts[JETS];       // what a second of it adds there: smoke, and warmth
+uniform vec3 uLensAt;              // the machine's lens, in the room
+uniform vec3 uSight;               // the way from the subject's face through it
+uniform vec2 uPastLens;            // past it, and not this far to its right: how fast smoke is thinned away
 void main() {
   vec3 c = here();
   if (solid(c)) {
@@ -213,6 +234,10 @@ void main() {
     most = max(most, one);
   }
   vec4 carried = clamp(better, least, most) * uKeeps;
+  // (what was blown at the lens and has gone on past it is not let into the middle of the room)
+  vec3 fromLens = uBoxMin + c * uCell - uLensAt;
+  float past = dot(fromLens, uSight);
+  carried *= exp(-uDt * uPastLens.y * smoothstep(-0.7, 0.0, past) * smoothstep(uPastLens.x + 0.3, uPastLens.x - 0.3, fromLens.x));
   for (int i = 0; i < JETS; i++) {
     vec3 off = (c - uJetAt[i]) / uJetWide[i];
     float put = uDt * exp(-dot(off, off));
@@ -262,9 +287,9 @@ uniform float uJostles;             // how hard smoky air is jostled, in cells a
 uniform vec3 uPumpAt;               // the bellows, in cells
 uniform float uPumpWide;
 uniform float uPumpGoes;            // how fast the air over them is going up (or down), in cells a second
-uniform vec3 uFaceAt;               // the subject's face, in cells: the air against it rises
-uniform float uFaceWide;
-uniform float uFaceRises;
+uniform vec3 uWarmAt[2];            // where the air is warmed and rises: against the subject's face, and over a cigarette's lit end (in cells)
+uniform vec3 uWarmWide[2];
+uniform float uWarmRises[2];
 void main() {
   vec3 c = here();
   if (solid(c)) {
@@ -290,9 +315,15 @@ void main() {
   // the bellows fan the air just over them, up as they open and down as they close: gently
   vec3 fromPump = (c - uPumpAt) / uPumpWide;
   going.y += (uPumpGoes - going.y) * exp(-dot(fromPump, fromPump)) * (1.0 - exp(-uDt * 1.5)) * step(1e-4, abs(uPumpGoes));
-  // and the air against the subject's warm face climbs it, always
-  vec3 fromFace = (c - uFaceAt) / uFaceWide;
-  going.y += (uFaceRises - going.y) * exp(-dot(fromFace, fromFace)) * (1.0 - exp(-uDt * 2.5));
+  // and warmed air climbs: against the subject's face, always, and over the lit end of a cigarette
+  for (int i = 0; i < 2; i++) {
+    if (uWarmRises[i] <= 0.0) continue;
+    vec3 fromWarm = (c - uWarmAt[i]) / uWarmWide[i];
+    float warmed = exp(-dot(fromWarm, fromWarm));
+    going.y += (uWarmRises[i] - going.y) * warmed * (1.0 - exp(-uDt * 3.5));
+    // (and it goes straight: what would carry it sideways is held off, in the thick of the column)
+    going.xz *= 1.0 - 0.6 * warmed * float(i) * (1.0 - exp(-uDt * 6.0));
+  }
   // the room's draught takes it, slowly
   going += (uDraught - going) * (1.0 - exp(-uDt / uSettles));
   // and where smoke is being let out, that stream is simply what the air is doing: never quite steadily
@@ -447,15 +478,25 @@ export class BreathFluid {
   private readonly jetWide = new Array<number>(JETS).fill(1);
   private readonly jetRough = new Array<number>(JETS).fill(0);
   private readonly jetPuts = Array.from({ length: JETS }, () => new THREE.Vector2());
+  private readonly warmAt = [new THREE.Vector3(), new THREE.Vector3()];
+  private readonly warmWide = [new THREE.Vector3(1, 1, 1), new THREE.Vector3(1, 1, 1)];
+  private readonly warmRises = [0, 0];
   /** A cigarette left burning in the block, if there is one: where its lit end is. */
   private thread?: THREE.Vector3;
   /** The way to the window's light, in the room. Set by whoever knows it. */
   readonly toLight = new THREE.Vector3(0.6, 0.5, -0.6).normalize();
 
-  /** mouth: where the smoke leaves the subject. toward: the point a breath is blown at. */
+  /** Where the breath now being let out (or the last) is sent: aside, clear of the lens, or straight at it. */
+  private aim: Aim = 'aside';
+
+  /**
+   * mouth: where the smoke leaves the subject. aside: the point a breath is blown at by anybody
+   * with manners, well clear of the machine's lens. lens: where that lens is, for those without.
+   */
   constructor(
     private readonly mouth: THREE.Vector3,
-    private readonly toward: THREE.Vector3,
+    private readonly aside: THREE.Vector3,
+    private readonly lens: THREE.Vector3 = aside,
   ) {
     const target = () =>
       new THREE.WebGLRenderTarget(BREATH_ATLAS.width, BREATH_ATLAS.height, {
@@ -504,6 +545,15 @@ export class BreathFluid {
       uJetAt: { value: this.jetAt },
       uJetWide: { value: this.jetWide },
       uJetPuts: { value: this.jetPuts },
+      uLensAt: { value: lens },
+      uSight: {
+        value: lens
+          .clone()
+          .sub(mouth)
+          .add(new THREE.Vector3(0, -0.9, 0))
+          .normalize(),
+      },
+      uPastLens: { value: new THREE.Vector2(PAST_THE_LENS.right, lens === aside ? 0 : PAST_THE_LENS.thins) },
     });
     this.turn = material(turningFragment, { tAir: { value: null } });
     this.push = material(pushFragment, {
@@ -524,20 +574,22 @@ export class BreathFluid {
       uPumpAt: { value: new THREE.Vector3() },
       uPumpWide: { value: BELLOWS.reach / this.cell.x },
       uPumpGoes: { value: 0 },
-      uFaceAt: {
-        value: mouth
-          .clone()
-          .add(new THREE.Vector3(0, FACE_WARMS.above, 0))
-          .sub(BREATH_BOX.min)
-          .divide(this.cell),
-      },
-      uFaceWide: { value: FACE_WARMS.reach / this.cell.x },
-      uFaceRises: { value: FACE_WARMS.rises / this.cell.y },
+      uWarmAt: { value: this.warmAt },
+      uWarmWide: { value: this.warmWide },
+      uWarmRises: { value: this.warmRises },
       uFastest: { value: (1.5 * BREATH.speed) / this.cell.x },
     });
     this.gather = material(gathersFragment, { tAir: { value: null } });
     this.press = material(pressureFragment, { tPressure: { value: null }, tGathers: { value: this.gathers.texture } });
     this.yields = material(yieldsFragment, { tPressure: { value: null }, tAir: { value: null } });
+    // the air against the subject's face
+    this.warmAt[0]
+      .copy(mouth)
+      .add(new THREE.Vector3(0, FACE_WARMS.above, 0))
+      .sub(BREATH_BOX.min)
+      .divide(this.cell);
+    this.warmWide[0].setScalar(FACE_WARMS.reach / this.cell.x);
+    this.warmRises[0] = FACE_WARMS.rises / this.cell.y;
     this.light = material(
       litFragment,
       { tSmoke: { value: null }, uToLight: { value: new THREE.Vector3() }, uStops: { value: 0.3 } },
@@ -561,9 +613,10 @@ export class BreathFluid {
     return !!this.thread || this.since < (this.shown ? BREATH.hangs : BREATH.unseen);
   }
 
-  /** Let a breath out, in one way or another. */
-  exhale(kind: Puff = 'plain'): void {
+  /** Let a breath out, in one way or another, aside or at the lens. */
+  exhale(kind: Puff = 'plain', aim: Aim = 'aside'): void {
     this.kind = kind;
+    this.aim = aim;
     this.since = 0;
     this.held = false;
   }
@@ -602,6 +655,15 @@ export class BreathFluid {
   /** A cigarette is left burning with its lit end here (or, with nothing given, it is put out). */
   setThread(at?: THREE.Vector3): void {
     this.thread = at?.clone();
+    // (and the column of hot air over it)
+    this.warmRises[1] = at ? THREAD_RISES.rises / this.cell.y : 0;
+    if (!at) return;
+    this.warmAt[1]
+      .copy(at)
+      .add(new THREE.Vector3(0, 0.75 * THREAD_RISES.tall, 0))
+      .sub(BREATH_BOX.min)
+      .divide(this.cell);
+    this.warmWide[1].set(THREAD_RISES.across, THREAD_RISES.tall, THREAD_RISES.across).divide(this.cell);
   }
 
   /** How hard smoke of this kind is being let out, this long after it began: 0 not at all .. 1. */
@@ -621,12 +683,18 @@ export class BreathFluid {
    * nose is two, a little apart and going down; and let go without blowing, it barely moves at all,
    * and what moves it is its own warmth.
    */
-  jetsFor(kind: Puff, since: number): Jet[] {
+  jetsFor(kind: Puff, since: number, aim: Aim = this.aim): Jet[] {
     const blowing = BreathFluid.blowing(since, kind);
     if (blowing <= 0) return [];
     const p = PUFFS[kind];
-    const ahead = this.toward.clone().sub(this.mouth).normalize();
-    const across = new THREE.Vector3().crossVectors(ahead, new THREE.Vector3(0, 1, 0)).normalize();
+    const atLens = aim === 'lens';
+    const ahead = (atLens ? this.lens : this.aside).clone().sub(this.mouth).normalize();
+    // (which side is "aside": the side the breath is sent to by one who is sending it clear of the lens)
+    const facing = this.lens.clone().sub(this.mouth).setY(0).normalize();
+    const side = this.aside.clone().sub(this.mouth).setY(0).normalize();
+    const across = side.addScaledVector(facing, -side.dot(facing));
+    if (across.lengthSq() < 1e-6) across.crossVectors(facing, new THREE.Vector3(0, 1, 0));
+    across.normalize();
     const jet = (at: THREE.Vector3, way: THREE.Vector3): Jet => ({
       at,
       way: way.normalize(),
@@ -642,21 +710,24 @@ export class BreathFluid {
         .clone()
         .add(new THREE.Vector3(0, 0.22, 0))
         .addScaledVector(ahead, 0.08);
-      return [-1, 1].map((side) =>
+      // (and, unless it is meant for the lens, the head is turned a little aside to do it)
+      return [-1, 1].map((nostril) =>
         jet(
-          nose.clone().addScaledVector(across, 0.15 * side),
+          nose.clone().addScaledVector(across, 0.15 * nostril),
           ahead
             .clone()
             .multiplyScalar(0.5)
             .add(new THREE.Vector3(0, -0.85, 0))
-            .addScaledVector(across, 0.12 * side),
+            .addScaledVector(across, 0.12 * nostril + (atLens ? 0 : 0.35)),
         ),
       );
     }
     if (kind === 'idle')
+      // (let go from the corner of the mouth, on the side away from the lens, to climb beside the face
+      // and not across the eyes: unless it is meant for the lens)
       return [
         jet(
-          this.mouth.clone(),
+          this.mouth.clone().addScaledVector(across, atLens ? 0 : IDLE_ASIDE),
           ahead
             .clone()
             .multiplyScalar(0.55)
@@ -680,9 +751,9 @@ export class BreathFluid {
   }
 
   /** For building: a breath let out into still air and run on to this age (seconds), and left there. */
-  hold(renderer: THREE.WebGLRenderer, age: number, kind: Puff = 'plain'): void {
+  hold(renderer: THREE.WebGLRenderer, age: number, kind: Puff = 'plain', aim: Aim = 'aside'): void {
     this.clear(renderer);
-    this.exhale(kind);
+    this.exhale(kind, aim);
     for (let t = 0; t < age; t += 1 / 60) this.step(renderer, 1 / 60);
     this.held = true;
   }

@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import GUI from 'lil-gui';
 import { HalationEffect, PrintEffect } from './scene/Film';
 import { ShaftsEffect } from './scene/Shafts';
-import { BELLOWS, BREATH, BreathFluid, PUFF_KINDS, type Puff } from './scene/Breath';
+import { type Aim, BELLOWS, BREATH, BreathFluid, PUFF_KINDS, type Puff } from './scene/Breath';
 import { OcclusionEffect } from './scene/Occlusion';
 import { loadGraphics, saveGraphics, type Graphics } from './scene/graphics';
 import { Connection } from './game/connection';
@@ -248,8 +248,11 @@ scene.add(puff.group);
 // painted pieces above are what is shown where it is not.)
 const breath = new BreathFluid(
   new THREE.Vector3(SUBJECT.x - 0.3, SUBJECT.y - 0.9, SUBJECT.z - 0.1),
-  // (well behind the machine: none of it is blown at the screen)
-  new THREE.Vector3(2.2, 3.4, -4.2),
+  // (Aside: back into the room to the right of the machine, clear of the line from their eye to the lens,
+  // and nowhere near the screens. The lens is looking straight down the way a breath would otherwise go.)
+  new THREE.Vector3(5.4, 3.4, -4.0),
+  // (and the lens itself, for those who mean to blow it there)
+  LENS,
 );
 // (and what the lens sees of it across the eye is that same smoke, worked out again finely: EyeSmoke.ts)
 const eyeSmoke = new EyeSmoke(breath, LENS, SUBJECT);
@@ -507,6 +510,7 @@ function seatSubject(profile: SubjectProfile, character?: PublicCharacter, smoke
     smoker,
     character?.smoking?.manner ?? mannerOf(profile.temperament),
     character?.smoking?.nose ?? true,
+    character?.smoking?.atLens ?? false,
   );
   sim.setModel(buildModel(profile, Math.random, character?.blink));
   readouts.aidLevel = aidLevelForDifficulty(ui.difficulty);
@@ -540,8 +544,9 @@ let lidsHeld: number | undefined;
 const bellowsAt = machine.group.localToWorld(BELLOWS.at.clone());
 let breathWas = 0.5;
 let bellowsRise = 0;
-/** For building: which way a held breath is let out (see ?kind). */
+/** For building: which way a held breath is let out, and where it is sent (see ?kind and ?aim). */
 let heldKind: Puff = 'plain';
+let heldAim: Aim = 'aside';
 /** For building: a breath of smoke before the eye, to be run on to this age and left (see ?smoke). */
 let smokeHeld: number | undefined;
 /** Where the eye has got to while it is being turned by hand (it goes after the stick as an eye does, quickly, and not in no time). */
@@ -806,10 +811,20 @@ fAtmo.add({ hauler: () => traffic.sendHauler() }, 'hauler').name('send the haule
 fAtmo.add({ barge: () => traffic.sendBarge() }, 'barge').name('send the advert barge past');
 fAtmo.add({ blimp: () => ambience.blimp() }, 'blimp').name('play a blimp advert');
 // (a puff from whoever is in the chair, now: in their own way, or in any of the others)
-const puffAs = { as: 'as they smoke' };
+const puffAs = { as: 'as they smoke', at: 'as they would' };
 fAtmo.add(puffAs, 'as', ['as they smoke', ...PUFF_KINDS]).name('puff: let out how');
+fAtmo.add(puffAs, 'at', ['as they would', 'aside', 'lens']).name('puff: sent where');
 fAtmo
-  .add({ puff: () => forcePuff(puffAs.as === 'as they smoke' ? undefined : (puffAs.as as Puff)) }, 'puff')
+  .add(
+    {
+      puff: () =>
+        forcePuff(
+          puffAs.as === 'as they smoke' ? undefined : (puffAs.as as Puff),
+          puffAs.at === 'as they would' ? undefined : (puffAs.at as Aim),
+        ),
+    },
+    'puff',
+  )
   .name('have the subject puff');
 fAtmo.add({ pass: () => corridor.send() }, 'pass').name('send somebody past the door');
 fAtmo.add({ meet: () => corridor.send('meet') }, 'meet').name('have two meet at the door');
@@ -888,6 +903,7 @@ if (DEBUG) {
   // (&puff=seconds hangs a breath of smoke in the room, so old)
   if (asked.has('puff')) breathHeld = Number(asked.get('puff')) || 2.5;
   if (PUFF_KINDS.includes(asked.get('kind') as Puff)) heldKind = asked.get('kind') as Puff;
+  if (asked.get('aim') === 'lens') heldAim = 'lens';
   // (&doorglow=k makes the corridor's light k times what it is: to find it in a tube's glass)
   if (asked.has('doorglow'))
     (eye.uniforms.uDoorGlow.value as THREE.Vector3).multiplyScalar(Number(asked.get('doorglow')) || 1);
@@ -1217,19 +1233,34 @@ async function perform(cue: Cue, signal: AbortSignal): Promise<void> {
 cigarette.onDrag = () => ambience.breath('drag');
 cigarette.onExhale = (kind) => {
   ambience.breath('out');
+  // Most people send it aside, clear of the lens that is a hand's breadth from their face. The arrogant
+  // do not trouble to; and anybody who has been pressed until they are on edge, or who came in spoiling
+  // for it and has begun to fidget, blows it straight at the thing.
+  const aim: Aim = forcedAim ?? (blowsAtLens() ? 'lens' : 'aside');
+  forcedAim = undefined;
   // (the breath is worked out as a fluid whether or not the room draws it: the lens sees it across the eye)
-  breath.exhale(kind);
+  breath.exhale(kind, aim);
+  eyeSmoke.breathed(aim);
   if (!shaftsPass.enabled) puff.emit();
   // (and their breath, crossing the table, catches the smoke of the one in the ashtray)
   ashtray.blow();
-  // smoke in the eye: a blink or two as it goes past (let down through the nose, it does not come near)
-  if (kind !== 'nose') {
+  // smoke in the eye: a blink or two as it goes past (sent aside, or let down through the nose, it does not come near)
+  if (aim === 'lens' && kind !== 'nose') {
     setTimeout(() => sim.blinkNow(), 350);
     setTimeout(() => sim.blinkNow(), 1200);
   }
 };
+/** Whether whoever is in the chair is, just now, one to blow their smoke at the machine's lens. */
+function blowsAtLens(): boolean {
+  if (cigarette.atLens) return true;
+  const composure = interview.composure;
+  return composure === 'on edge' || (composure === 'restless' && interview.mannerNow === 'combative');
+}
+/** For building: where the next breath is to be sent, whoever is in the chair. */
+let forcedAim: Aim | undefined;
 /** Have whoever is in the chair take a pull now and let it out, in their own way or the way given: for looking at it. */
-function forcePuff(kind?: Puff): void {
+function forcePuff(kind?: Puff, aim?: Aim): void {
+  forcedAim = aim;
   if (!cigarette.lit) cigarette.light(true, cigarette.manner, cigarette.nose);
   cigarette.drag(kind);
   ambience.breath('drag');
@@ -1393,12 +1424,12 @@ function frame(): void {
   puff.update(dt);
   if (breathHeld !== undefined) {
     // (for building: a breath run on to this age and left there)
-    if (shaftsPass.enabled) breath.hold(renderer, breathHeld, heldKind);
+    if (shaftsPass.enabled) breath.hold(renderer, breathHeld, heldKind, heldAim);
     else puff.hold(breathHeld);
     breathHeld = undefined;
   }
   if (smokeHeld !== undefined) {
-    eyeSmoke.hold(renderer, smokeHeld, heldKind);
+    eyeSmoke.hold(renderer, smokeHeld, heldKind, heldAim);
     smokeHeld = undefined;
   }
   // (the bellows, which breathe with the subject, fan the air over them)

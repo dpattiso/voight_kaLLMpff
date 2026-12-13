@@ -46,6 +46,8 @@ export class Cigarette {
   /** How this smoker lets smoke out of the mouth, and whether they ever let it down through the nose. */
   manner: SmokingManner = 'plain';
   nose = true;
+  /** Whether they are the sort to blow it at the machine's lens. */
+  atLens = false;
   private pending: Puff = 'plain';
   /** Called when they take a pull of their own accord (one asked for with drag() is the asker's to announce). */
   onDrag: () => void = () => {};
@@ -59,9 +61,10 @@ export class Cigarette {
     this.nextPuff = this.t + lo + (hi - lo) * this.rng();
   }
 
-  light(on: boolean, manner: SmokingManner = 'plain', nose = true): void {
+  light(on: boolean, manner: SmokingManner = 'plain', nose = true, atLens = false): void {
     this.manner = manner;
     this.nose = nose;
+    this.atLens = atLens;
     this.lit = on;
     this.dragLeft = 0;
     this.breathAge = 99;

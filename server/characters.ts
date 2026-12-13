@@ -106,6 +106,8 @@ export const CHARACTERS: Character[] = [
       lashes: 0.05,
     },
     smokeChance: 0.5,
+    // (quietly contemptuous of the whole procedure: he blows it at the machine)
+    smoking: { atLens: true },
     blink: { rate: 0.7, flutter: 0.03, heavy: 0.3 },
     interview: [
       'You take the same train every morning. Which one, and where do you sit?',
@@ -273,6 +275,8 @@ export const CHARACTERS: Character[] = [
       whiteTone: [1, 0.97, 0.9],
     },
     smokeChance: 0.1,
+    // (patronising: she would no more turn her head aside for this machine than for a student)
+    smoking: { atLens: true },
     blink: { rate: 0.8, flutter: 0.05, heavy: 0.35 },
     interview: [
       'You designed ocular tissue for thirty years. What does your day look like now?',
@@ -538,6 +542,8 @@ export const CHARACTERS: Character[] = [
       underEye: 0.65,
     },
     smokeChance: 0.4,
+    // (hostile, and quick to feel disrespected: at the lens, every time)
+    smoking: { atLens: true },
     blink: { rate: 1.25, flutter: 0.3, heavy: 0.05 },
     interview: [
       'You work the lobby doors at the arcology. How long is a shift?',
@@ -711,6 +717,8 @@ export const CHARACTERS: Character[] = [
       lashes: 0.35,
     },
     smokeChance: 0.6,
+    // (she laughs at authority, and its instruments)
+    smoking: { atLens: true },
     blink: { rate: 1.0, flutter: 0.1, heavy: 0.15 },
     interview: [
       'You pilot the cross-bay ferry. When is your first run?',

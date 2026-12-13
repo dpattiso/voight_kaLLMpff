@@ -96,6 +96,16 @@ export class Interview {
     return this.busy;
   }
 
+  /** How the subject is bearing up just now, as anyone across the table could see. */
+  get composure(): Composure {
+    return this.round?.composure ?? 'settled';
+  }
+
+  /** The manner they have taken with the examiner this round. */
+  get mannerNow(): Manner {
+    return this.manner;
+  }
+
   /** The hidden truth about the current subject. For the verdict and the debug panel. */
   get truth(): SubjectProfile {
     return this.profile;

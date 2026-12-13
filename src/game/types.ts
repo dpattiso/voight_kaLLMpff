@@ -25,10 +25,11 @@ export interface PublicCharacter {
   smokeChance: number;
   /**
    * How they smoke, where their file says: the way they let the smoke out (a nervous one in short hard puffs,
-   * an idle one not blowing at all), and whether they ever let it down through the nose. Left unsaid, it goes
-   * by their temperament, and they do.
+   * an idle one not blowing at all), whether they ever let it down through the nose, and whether they are the
+   * sort to blow it at the machine's lens (the arrogant are: anybody will who is annoyed enough). Left unsaid, it
+   * goes by their temperament, they do, and they are not.
    */
-  smoking?: { manner?: SmokingManner; nose?: boolean };
+  smoking?: { manner?: SmokingManner; nose?: boolean; atLens?: boolean };
   /** Their own way of blinking. */
   blink: BlinkStyle;
   /**
