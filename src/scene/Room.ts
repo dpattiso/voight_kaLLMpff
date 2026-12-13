@@ -36,8 +36,9 @@ float rain(vec2 uv, float t) {
     // most of the time it creeps, then it lets go
     float run = t * (0.05 + 0.09 * h) + 0.06 * sin(t * (0.5 + h) + h * 30.0) + h * 13.0;
     float behind = fract(uv.y + run);                        // 0 at the drop, rising up its trail
-    float head = exp(-x * x * 11.0) * exp(-behind * behind * 700.0);
-    float trail = exp(-x * x * 22.0) * exp(-behind * 5.0) * (0.5 + 0.5 * hash1(floor(uv.y * 60.0) + col));
+    // (a drop on a pane is a millimetre or two: a point of light with a hair of a trail, not a bead)
+    float head = exp(-x * x * 40.0) * exp(-behind * behind * 2600.0);
+    float trail = exp(-x * x * 80.0) * exp(-behind * 5.0) * (0.5 + 0.5 * hash1(floor(uv.y * 60.0) + col));
     // only some columns have a drop on them at any time
     float live = step(0.45, hash1(col * 3.1 + floor(run) * 7.0 + float(layer)));
     lit += (head * 1.6 + trail * 0.8) * live;
@@ -46,7 +47,7 @@ float rain(vec2 uv, float t) {
   vec2 cell = floor(uv * vec2(56.0, 45.0));
   float bh = hash1(cell.x * 1.7 + cell.y * 57.0);
   vec2 bp = fract(uv * vec2(56.0, 45.0)) - 0.5 - (vec2(hash1(bh * 11.0), hash1(bh * 23.0)) - 0.5) * 0.5;
-  lit += step(0.8, bh) * exp(-dot(bp, bp) * 22.0) * 0.8;
+  lit += step(0.8, bh) * exp(-dot(bp, bp) * 80.0) * 0.8;
   return lit;
 }
 void main() {

@@ -6,6 +6,8 @@ import {
   WINDOW_SPAN,
   scopeFraming,
   scopeWide,
+  MONITOR_FOLLOWS,
+  MONITOR_TAKES_IN,
   SCOPE_STARTS,
   SCOPE_STOPS,
   SCOPE_WIDE,
@@ -238,8 +240,12 @@ describe('the scope with its limits off', () => {
     expect(scopeFraming(0.25, 16 / 9, iris)).toEqual(scopeFraming(1, 16 / 9, iris));
   });
 
-  it('starts closer in than its widest, by about a third', () => {
-    expect(SCOPE_STARTS).toBeCloseTo(1.3, 9);
+  it('starts well closer in than its widest: on the iris, with no bare brow over it', () => {
+    expect(SCOPE_STARTS).toBeCloseTo(1.7, 9);
+    // and the machine's own screen is closer than it was by the same, going half way after the iris so as not to lose it
+    expect(1 / MONITOR_TAKES_IN).toBeCloseTo(1.3, 1);
+    expect(MONITOR_FOLLOWS).toBeGreaterThan(0.3);
+    expect(MONITOR_FOLLOWS).toBeLessThan(0.8);
   });
 });
 

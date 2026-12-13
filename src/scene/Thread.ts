@@ -18,14 +18,18 @@ import { Stage, fullscreenVertex } from './screen';
 // as the loose, spreading thing it has by then become.
 
 /** The block: how many cells each way, and how its layers are laid out as tiles. Five to one of the room's cells. */
-export const THREAD_GRID = { x: 39, y: 143, z: 39, tilesX: 8, tilesY: 5 };
-/** How big the block is, and how far below the cigarette's lit end it starts. */
-export const THREAD_BOX = { size: new THREE.Vector3(0.9, 3.3, 0.9), below: 0.12 };
+export const THREAD_GRID = { x: 65, y: 143, z: 39, tilesX: 8, tilesY: 5 };
+/**
+ * How big the block is, how far below the cigarette's lit end it starts, and how much of it lies to the
+ * lit end's left: the room's draught goes that way, and the thread must have room to lean before it comes
+ * to the block's side.
+ */
+export const THREAD_BOX = { size: new THREE.Vector3(1.5, 3.3, 0.9), below: 0.12, left: 1.0 };
 
 /** How the thread behaves. Lengths in the room's units (a tenth of a metre), times in seconds. */
 export const THREAD_SMOKE = {
   /** How wide the lit end is (three millimetres), how fast the smoke leaves it, and how much smoke and warmth a second of burning gives. */
-  wide: 0.03,
+  wide: 0.024,
   speed: 0.5,
   smoke: 11,
   warmth: 6,
@@ -33,13 +37,13 @@ export const THREAD_SMOKE = {
   lifts: 0.7,
   fastest: 1.1,
   /** How long smoke and warmth last, left to themselves. */
-  fades: 9,
+  fades: 18,
   warmthFades: 3.5,
   /** How hard the thread is jostled, once it is well clear of the lit end: where it begins to waver, and by what height it is breaking up. */
   /** How hard the room's slow air currents push it sideways (the room's units a second, each second). */
   currents: 0.09,
   wanders: 0.6,
-  wavers: [1.0, 2.6],
+  wavers: [0.3, 1.6],
   /** How much of the room's sideways air this block's air takes on, and how quickly. */
   takes: 0.3,
   follows: 1.5,
@@ -122,6 +126,9 @@ void main() {
   vec4 carried = clamp(better, least, most) * uKeeps;
   // (it is let go as it comes to the top of the block: the room's fluid has it from there)
   carried *= smoothstep(THREAD_GRID.y - 1.0, THREAD_GRID.y - 14.0, c.y);
+  // (and it thins away well before it comes to a side: there is no wall there for it to stop at)
+  vec2 toSide = min(c.xz, THREAD_GRID.xz - c.xz);
+  carried *= mix(exp(-uDt * 3.0), 1.0, smoothstep(1.0, 12.0, min(toSide.x, toSide.y)));
   vec3 off = (c - uTipAt) / uTipWide;
   carried.rg += uPuts * uDt * exp(-dot(off, off));
   gl_FragColor = carried;
@@ -284,7 +291,7 @@ export class ThreadFluid {
     private readonly room: BreathFluid,
     tip: THREE.Vector3,
   ) {
-    this.min.set(tip.x - THREAD_BOX.size.x / 2, tip.y - THREAD_BOX.below, tip.z - THREAD_BOX.size.z / 2);
+    this.min.set(tip.x - THREAD_BOX.left, tip.y - THREAD_BOX.below, tip.z - THREAD_BOX.size.z / 2);
     this.top.set(tip.x, this.min.y + THREAD_BOX.size.y - 0.15, tip.z);
     const target = () =>
       new THREE.WebGLRenderTarget(THREAD_ATLAS.width, THREAD_ATLAS.height, {

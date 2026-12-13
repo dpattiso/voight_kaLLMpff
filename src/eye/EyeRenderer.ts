@@ -143,8 +143,15 @@ const SCOPE_ACROSS = 1.72;
  * the eye, with the caruncle just inside it. There is no going past that.
  */
 export const SCOPE_STOPS = -1.81;
+/**
+ * The machine's own screen: how much of the eye its picture takes in (1 was the whole opening, lids and all,
+ * with a good deal of bare brow over it), how high it is aimed, and how much of the way it goes after the iris.
+ */
+export const MONITOR_TAKES_IN = 0.77;
+export const MONITOR_AIM_Y = -0.03;
+export const MONITOR_FOLLOWS = 0.5;
 /** How far in the scope is when it is first put to the eye: closer than its widest, which is there to be backed out to. */
-export const SCOPE_STARTS = 1.3;
+export const SCOPE_STARTS = 1.7;
 /** The middle of the eye from corner to corner, across the picture: where the scope looks with its limits off. */
 const EYE_MIDDLE = 0.19;
 /** How high the widest view is aimed, in the eye's units. */
@@ -1162,7 +1169,17 @@ export class EyeRenderer {
 
   render(renderer: THREE.WebGLRenderer): void {
     this.bake(renderer);
-    this.aim(this.target.width, this.target.height, 0, 0, 1);
+    // The machine's screen is closer in than the lids need: the iris nearly fills it, and the bare
+    // skin where a brow would be is out of the picture. So that a glance aside does not take the iris
+    // off the screen, the picture goes half of the way after it.
+    const now = this.pose();
+    this.aim(
+      this.target.width,
+      this.target.height,
+      MONITOR_FOLLOWS * (now.headX + now.gazeX * now.headScale),
+      MONITOR_FOLLOWS * (now.headY + now.gazeY * now.headScale) + MONITOR_AIM_Y,
+      MONITOR_TAKES_IN,
+    );
     const prev = renderer.getRenderTarget();
     renderer.setRenderTarget(this.target);
     renderer.render(this.scene, this.camera);

@@ -222,15 +222,16 @@ describe('a cigarette left burning in the ashtray', () => {
     const cell = THREAD_BOX.size.clone().divide(new THREE.Vector3(THREAD_GRID.x, THREAD_GRID.y, THREAD_GRID.z));
     expect(Math.max(...cell.toArray()) / Math.min(...cell.toArray())).toBeLessThan(1.03);
     expect(THREAD_GRID.tilesX * THREAD_GRID.tilesY).toBeGreaterThanOrEqual(THREAD_GRID.z);
-    expect(THREAD_ATLAS.width * THREAD_ATLAS.height).toBeLessThan(260000);
+    expect(THREAD_ATLAS.width * THREAD_ATLAS.height).toBeLessThan(400000);
     // tall and narrow, over the ashtray: a thread goes up
-    expect(THREAD_BOX.size.y).toBeGreaterThan(3 * THREAD_BOX.size.x);
+    expect(THREAD_BOX.size.y).toBeGreaterThan(2 * THREAD_BOX.size.x);
   });
 
   it('gives off a thread as thin as its lit end, which climbs slowly', () => {
     // three millimetres across (the room's unit is ten centimetres): a cell and a bit of its own block, a quarter of one of the room's
     expect(THREAD_SMOKE.wide * 100).toBeLessThanOrEqual(4);
     expect(THREAD_SMOKE.wide).toBeGreaterThan(THREAD_BOX.size.x / THREAD_GRID.x);
+    expect(THREAD_SMOKE.wide * 100).toBeLessThan(3);
     expect(THREAD_SMOKE.wide).toBeLessThan(0.3 * (BREATH_BOX.size.x / BREATH_GRID.x));
     // ten centimetres a second at the most: not a jet (it was thirty and more, and looked like one)
     expect(THREAD_SMOKE.fastest).toBeLessThanOrEqual(1.2);
@@ -239,7 +240,11 @@ describe('a cigarette left burning in the ashtray', () => {
     expect(THREAD_SMOKE.currents).toBeGreaterThan(0);
     expect(THREAD_SMOKE.currents).toBeLessThan(0.2 * THREAD_SMOKE.fastest);
     // straight for the first hand's length, wavering above that
-    expect(THREAD_SMOKE.wavers[0]).toBeGreaterThan(0.5);
+    // (straight for three centimetres, no more: it was ten, and stood up like a rod)
+    expect(THREAD_SMOKE.wavers[0]).toBeLessThanOrEqual(0.35);
+    expect(THREAD_SMOKE.wavers[0]).toBeGreaterThan(0.1);
+    // and its smoke hangs about: a quarter of a minute and more
+    expect(THREAD_SMOKE.fades).toBeGreaterThanOrEqual(18);
     expect(THREAD_SMOKE.wavers[1]).toBeGreaterThan(THREAD_SMOKE.wavers[0] + 1);
   });
 
@@ -247,7 +252,9 @@ describe('a cigarette left burning in the ashtray', () => {
     const room = new BreathFluid(new THREE.Vector3(6.7, 3.1, 2.4), new THREE.Vector3(5.4, 3.4, -4.0), LENS);
     const thread = new ThreadFluid(room, tip);
     // the lit end is inside the block, in the middle of it across and near the bottom
-    expect(tip.x - thread.min.x).toBeCloseTo(THREAD_BOX.size.x / 2, 9);
+    // (most of the block is to its left, the way the room's draught leans it: so that it has thinned away before it comes to a side)
+    expect(tip.x - thread.min.x).toBeCloseTo(THREAD_BOX.left, 9);
+    expect(THREAD_BOX.left).toBeGreaterThan(0.6 * THREAD_BOX.size.x);
     expect(tip.z - thread.min.z).toBeCloseTo(THREAD_BOX.size.z / 2, 9);
     expect(tip.y - thread.min.y).toBeCloseTo(THREAD_BOX.below, 9);
     // where it is let go is at the top, and inside the room's own block
