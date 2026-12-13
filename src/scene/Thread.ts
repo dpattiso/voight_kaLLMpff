@@ -18,20 +18,20 @@ import { Stage, fullscreenVertex } from './screen';
 // as the loose, spreading thing it has by then become.
 
 /** The block: how many cells each way, and how its layers are laid out as tiles. Five to one of the room's cells. */
-export const THREAD_GRID = { x: 65, y: 143, z: 39, tilesX: 8, tilesY: 5 };
+export const THREAD_GRID = { x: 217, y: 143, z: 39, tilesX: 8, tilesY: 5 };
 /**
  * How big the block is, how far below the cigarette's lit end it starts, and how much of it lies to the
  * lit end's left: the room's draught goes that way, and the thread must have room to lean before it comes
  * to the block's side.
  */
-export const THREAD_BOX = { size: new THREE.Vector3(1.5, 3.3, 0.9), below: 0.12, left: 1.0 };
+export const THREAD_BOX = { size: new THREE.Vector3(5.0, 3.3, 0.9), below: 0.12, left: 2.5 };
 
 /** How the thread behaves. Lengths in the room's units (a tenth of a metre), times in seconds. */
 export const THREAD_SMOKE = {
   /** How wide the lit end is (three millimetres), how fast the smoke leaves it, and how much smoke and warmth a second of burning gives. */
   wide: 0.024,
   speed: 0.5,
-  smoke: 11,
+  smoke: 7.5,
   warmth: 6,
   /** How hard warmth lifts the air; and the fastest the air goes (a thread climbs at a walking finger's pace, not a jet's). */
   lifts: 0.7,
@@ -48,7 +48,7 @@ export const THREAD_SMOKE = {
   takes: 0.3,
   follows: 1.5,
   /** How many times the pressure is gone over at each step. */
-  settles: 10,
+  settles: 7,
 };
 
 const { x: NX, y: NY, z: NZ, tilesX: TX, tilesY: TY } = THREAD_GRID;
@@ -270,7 +270,7 @@ export class ThreadFluid {
   private clock = 0;
   private cleared = true;
   private owed = 0;
-  private skipped = false;
+  private waited = 0;
   private readonly stage = new Stage();
   private readonly air: [THREE.WebGLRenderTarget, THREE.WebGLRenderTarget];
   private readonly smoke: THREE.WebGLRenderTarget[];
@@ -396,21 +396,22 @@ export class ThreadFluid {
       if (!this.cleared) this.clear(renderer);
       return;
     }
-    // (a thread climbs slowly: every other frame is enough)
-    this.skipped = !this.skipped;
-    if (this.skipped) {
+    // (a thread climbs slowly, and its block is a large one: one frame in three is enough)
+    this.waited = (this.waited + 1) % 3;
+    if (this.waited !== 0) {
       this.owed += dt;
       return;
     }
     dt += this.owed;
     this.owed = 0;
-    this.step(renderer, Math.min(Math.max(dt, 1e-4), 1 / 20));
+    this.step(renderer, Math.min(Math.max(dt, 1e-4), 1 / 12));
   }
 
   /** For building: the thread run on by so many seconds at once, from still air. */
   settle(renderer: THREE.WebGLRenderer, seconds: number): void {
     this.clear(renderer);
-    for (let t = 0; t < seconds; t += 1 / 30) this.step(renderer, 1 / 30);
+    // (in longer strides than it is watched in: nobody sees these)
+    for (let t = 0; t < seconds; t += 1 / 15) this.step(renderer, 1 / 15);
   }
 
   private step(renderer: THREE.WebGLRenderer, dt: number): void {

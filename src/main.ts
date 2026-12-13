@@ -1453,6 +1453,14 @@ function frame(): void {
   // Smoke that is there when the picture comes up has been there a while. The cigarette in the ashtray
   // has been burning, and a subject who smokes has been smoking: so the air is run on ten seconds before
   // it is first shown, and is never an empty room with smoke just starting into it.
+  // (not when only the eye is being drawn, for building: there is no room to see it in)
+  if (EYE_ONLY) {
+    smokeToSeed.room = smokeToSeed.breath = false;
+    if (threadSmoke.on) {
+      threadSmoke.on = false;
+      breath.setThread();
+    }
+  }
   if (smokeToSeed.breath) {
     breath.exhale(cigarette.manner, 'aside');
     eyeSmoke.breathed('aside');

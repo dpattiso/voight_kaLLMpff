@@ -266,7 +266,7 @@ export class ShaftsEffect extends Effect {
   breath?: BreathFluid;
   /** The thread from a cigarette left burning, if there is one, and how much a unit's length of its smoke hides. */
   thread?: ThreadFluid;
-  threadThick = 40;
+  threadThick = 24;
   /** The room's own light as thick smoke shows it, and how much a unit's length of full smoke hides. */
   readonly breathGlow = new THREE.Color(1.55, 1.68, 1.86);
   breathThick = 6;
