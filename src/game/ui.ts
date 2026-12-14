@@ -12,7 +12,6 @@ import { MAX_QUESTION_LENGTH } from './types';
 import { Dictation } from '../voice/Dictation';
 import type { VoiceMode } from '../voice/Voice';
 import type { MusicLevel } from '../audio/Music';
-import type { EyeQuality } from '../eye/EyeRenderer';
 import type { TubeStyle } from '../crt/crtMaterial';
 import type { Graphics } from '../scene/graphics';
 
@@ -23,7 +22,6 @@ export interface HudActions {
   setVoiceMode(mode: VoiceMode): void;
   setSound(on: boolean): void;
   setMusic(level: MusicLevel): void;
-  setEyeQuality(quality: EyeQuality): void;
   setTubeStyle(style: TubeStyle): void;
   setGraphics(level: Graphics): void;
   setView(view: View): void;
@@ -106,12 +104,6 @@ export class Hud {
     { ariaLabel: 'Sound' },
     el('option', { value: 'on' }, 'Sound: on'),
     el('option', { value: 'off' }, 'Sound: off'),
-  );
-  private readonly eyeSelect = el(
-    'select',
-    { ariaLabel: 'Eye rendering', title: 'How the eye is drawn. Classic is lighter on the graphics card.' },
-    el('option', { value: 'cinematic' }, 'Eye: cinematic'),
-    el('option', { value: 'classic' }, 'Eye: classic'),
   );
   private readonly viewSelect = el(
     'select',
@@ -207,7 +199,7 @@ export class Hud {
     this.options.append(
       el('div', { className: 'row spaced' }, this.viewSelect, this.fullscreenButton),
       el('div', { className: 'row spaced' }, this.voiceSelect, this.soundSelect),
-      el('div', { className: 'row spaced' }, this.musicSelect, this.eyeSelect),
+      el('div', { className: 'row spaced' }, this.musicSelect),
       el('div', { className: 'row spaced' }, this.graphicsSelect, this.tubeSelect),
       el('div', { className: 'count keys' }, '1 room · 2 monitor · 3 scope · scroll to zoom through · F full screen'),
     );
@@ -225,7 +217,6 @@ export class Hud {
       this.fullscreenButton.blur();
     });
     const cards = this.panel('cards', 'Questions', undefined, this.cards);
-    this.eyeSelect.addEventListener('change', () => this.actions.setEyeQuality(this.eyeSelect.value as EyeQuality));
     this.graphicsSelect.addEventListener('change', () => {
       this.actions.setGraphics(this.graphicsSelect.value as Graphics);
       this.graphicsSelect.blur();
@@ -525,10 +516,6 @@ export class Hud {
 
   setTube(style: TubeStyle): void {
     this.tubeSelect.value = style;
-  }
-
-  setEye(quality: EyeQuality): void {
-    this.eyeSelect.value = quality;
   }
 
   /** Whether the game has the whole screen. */

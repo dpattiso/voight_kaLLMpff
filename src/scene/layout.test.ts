@@ -37,7 +37,10 @@ import {
   gazeAcross,
   gazeToward,
   inTheEyesPicture,
+  machineToRoom,
+  roomToMachine,
 } from './layout';
+import { ARM, BODY, SCREENS } from '../machine/body';
 import { WALL, WINDOW } from './windowPattern';
 
 const degrees = (radians: number) => (radians * 180) / Math.PI;
@@ -125,6 +128,45 @@ describe('the room as it is set out', () => {
     expect(Math.hypot(SUBJECT.x - ASHTRAY.x, SUBJECT.z - ASHTRAY.z)).toBeLessThan(4.5);
     expect(ASHTRAY.z).toBeGreaterThan(MACHINE.pivot.z + 0.8);
     expect(Math.hypot(EXAMINER.x - ASHTRAY.x, EXAMINER.z - ASHTRAY.z)).toBeLessThan(9);
+  });
+
+  it('stands the machine in front of the examiner, a little off square, its screens turned from the subject', () => {
+    // where its own measure has it: the middle of its main screen is what it is turned about, and that is where it stands
+    expect(MACHINE.at.distanceTo(MACHINE.pivot)).toBeCloseTo(0, 9);
+    for (const place of [new THREE.Vector3(...BODY.housing.slice(3)), new THREE.Vector3(...ARM.elbow)])
+      expect(roomToMachine(machineToRoom(place)).distanceTo(place)).toBeCloseTo(0, 9);
+    expect(machineToRoom(new THREE.Vector3(...SCREENS.main)).x).toBeCloseTo(MACHINE.at.x, 9);
+    // the examiner has its screens very nearly square on
+    const examiner = roomToMachine(EXAMINER);
+    const [mx, , face] = SCREENS.main;
+    expect(examiner.z).toBeGreaterThan(face + 8);
+    expect(Math.abs(degrees(Math.atan2(examiner.x - mx, examiner.z - face)))).toBeLessThan(6);
+    // The subject, at the end of the table, is all but edge on to the main screen: under three degrees off its
+    // face, from where nothing on it can be made out. (It is turned from them, a little: square to the table it
+    // would be nearer six.)
+    const eye = roomToMachine(SUBJECT);
+    const off = degrees(Math.atan2(eye.z - face, eye.x - mx));
+    expect(off).toBeLessThan(3);
+    expect(degrees(MACHINE.turn)).toBeLessThan(-2);
+    expect(degrees(Math.atan2(SUBJECT.z - MACHINE.at.z, SUBJECT.x - MACHINE.at.x))).toBeGreaterThan(off + 2);
+    // and the two small screens, set back beside the main one's housing, have that housing between them and the subject
+    const [w, h, d, x, y, z] = BODY.housing;
+    for (const small of SCREENS.small) {
+      const to = new THREE.Vector3(...small);
+      let near = 0,
+        far = 1;
+      for (const [from, toward, least, most] of [
+        [eye.x, to.x, x - w / 2, x + w / 2],
+        [eye.y, to.y, y - h / 2, y + h / 2],
+        [eye.z, to.z, z - d / 2, z + d / 2],
+      ]) {
+        const a = (least - from) / (toward - from),
+          b = (most - from) / (toward - from);
+        near = Math.max(near, Math.min(a, b));
+        far = Math.min(far, Math.max(a, b));
+      }
+      expect(near).toBeLessThan(far);
+    }
   });
 
   it('gives the subject the great craft that call at the building when the examiner has them, and not before', () => {

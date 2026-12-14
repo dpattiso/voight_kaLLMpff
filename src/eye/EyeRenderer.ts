@@ -1,4 +1,4 @@
-import { serialTexture, type SerialMark } from './serial';
+import { SERIAL_SPANS, serialLine, serialTexture, type SerialMark } from './serial';
 import * as THREE from 'three';
 import { individualLook } from './look';
 import type { LightState } from '../scene/LightRig';
@@ -14,7 +14,6 @@ import {
   fibreFloorFragment,
   fibreFragment,
   fibreVertex,
-  irisBakeFragment,
   makeNoiseTexture,
   scleraBakeFragment,
   skinBakeFragment,
@@ -23,45 +22,22 @@ import {
 } from './eyeBake';
 import { VEIN_SPAN, growLidVeins, growVeins } from './eyeVeins';
 import { EYE_AIR } from './EyeSmoke';
-import { growIris } from './irisFibres';
-import { IRIS_RADIUS, WINDOW_SPAN, ownNumbers, eyeFragment, eyeFragmentCinematic, eyeVertex } from './eyeShader';
+import { type Cord, growIris } from './irisFibres';
+import { IRIS_RADIUS, WINDOW_SPAN, ownNumbers, eyeFragment, eyeVertex } from './eyeShader';
 import { flareFragment, scopeFragment } from './scopeShader';
 import { between, drawingsFor, moments, travel, type Pose } from './shutter';
 
-/**
- * How the eyeball is drawn. Classic paints it with one inexpensive shader.
- * Cinematic ray-traces it as a solid object: light bends through the cornea
- * and the room is mirrored in it. The lids, the lashes and everything the
- * subject's body does are the same in both.
- */
-export type EyeQuality = 'classic' | 'cinematic';
-export const EYE_QUALITIES: readonly EyeQuality[] = ['cinematic', 'classic'];
-
-const STORAGE_KEY = 'vk-eye';
-
-/** The saved choice. Cinematic unless the player picked otherwise: it costs about the same to draw. */
-export function loadEyeQuality(storage: Pick<Storage, 'getItem'> | undefined = globalThis.localStorage): EyeQuality {
-  try {
-    if (storage?.getItem(STORAGE_KEY) === 'classic') return 'classic';
-  } catch {
-    // storage is unavailable: use the default
-  }
-  return 'cinematic';
-}
-
-export function saveEyeQuality(
-  quality: EyeQuality,
-  storage: Pick<Storage, 'setItem'> | undefined = globalThis.localStorage,
-): void {
-  try {
-    storage?.setItem(STORAGE_KEY, quality);
-  } catch {
-    // not saved: the choice lasts for this visit only
-  }
-}
-
 /** Where the scope's eyepiece is centred: the clear part of the screen, above the console and beside the dossier. */
 const SCOPE_CENTRE = new THREE.Vector2(0.3, 0.3);
+/** How many millimetres one of the eye's units is (its iris, 0.78 across the radius, is 11.7 mm wide). */
+export const MM_PER_UNIT = 7.5;
+/**
+ * The reticle's rings ride on the iris and the pupil as the lens sees them, which is not quite where
+ * they are. The cornea is a lens too, and through it the pupil looks a seventh wider than it is; and
+ * the iris's edge is lost under the white's own rim a little short of where the iris ends. (Measured
+ * off the scope's picture: the pupil's edge at 1.15 of its true radius, the last of the iris at 0.90.)
+ */
+export const RETICLE = { iris: 0.94, pupil: 1.15 };
 
 /** The depth the scope's lens is held on: the iris, where the reflections in the cornea also come to a focus. */
 const FOCUS_DEPTH = 1.25;
@@ -419,8 +395,8 @@ export class EyeRenderer {
   readonly target: THREE.WebGLRenderTarget;
   /** Shared by both versions of the eye, so switching between them carries everything over. */
   readonly uniforms: Record<string, THREE.IUniform>;
-  private readonly materials: Record<EyeQuality, THREE.ShaderMaterial>;
-  private current: EyeQuality = 'classic';
+  /** The eye's own material: the one shader that draws it. */
+  readonly material: THREE.ShaderMaterial;
   // The scope: the eye drawn straight to the screen at full sharpness, through a lens.
   private readonly scopeTarget = new THREE.WebGLRenderTarget(16, 16, {
     type: THREE.HalfFloatType,
@@ -460,8 +436,18 @@ export class EyeRenderer {
       uBlur: { value: 0 },
       uFlare: { value: 1 },
       uTaps: { value: 18 },
+      uReticle: { value: 1 },
+      uIrisAt: { value: new THREE.Vector3() },
+      uPupilR: { value: 0 },
+      uPupilMm: { value: 0 },
+      uMm: { value: 0 },
+      uSharp: { value: 1 },
+      uLidsShut: { value: 0 },
     },
   });
+  /** Whether the scope's reticle is drawn (see scopeShader). */
+  reticle = true;
+  private reticleShown = 1;
   /** The most moments the scope may draw into one frame for motion blur. Lower it on slow graphics hardware. */
   motionSamples = 6;
   /** How many samples the scope's out-of-focus blur is built from. Fewer is cheaper and a little grainier. */
@@ -471,29 +457,10 @@ export class EyeRenderer {
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   // Baked detail: redrawn only when the subject's iris or pattern changes.
-  private readonly irisBake = new THREE.WebGLRenderTarget(2048, 384, {
-    type: THREE.HalfFloatType,
-    depthBuffer: false,
-    minFilter: THREE.LinearFilter,
-    magFilter: THREE.LinearFilter,
-    wrapS: THREE.RepeatWrapping,
-    wrapT: THREE.ClampToEdgeWrapping,
-  });
   private readonly scleraBake = new THREE.WebGLRenderTarget(512, 512, {
     depthBuffer: false,
     minFilter: THREE.LinearFilter,
     magFilter: THREE.LinearFilter,
-  });
-  private readonly irisBakeMaterial = new THREE.ShaderMaterial({
-    vertexShader: bakeVertex,
-    fragmentShader: irisBakeFragment,
-    depthTest: false,
-    depthWrite: false,
-    uniforms: {
-      uSeed: { value: 1 },
-      uColInner: { value: new THREE.Vector3() },
-      uColOuter: { value: new THREE.Vector3() },
-    },
   });
   private readonly scleraBakeMaterial = new THREE.ShaderMaterial({
     vertexShader: bakeVertex,
@@ -581,7 +548,7 @@ export class EyeRenderer {
   private grownSeed = NaN;
   private readonly quad: THREE.Mesh;
   // Which baked textures are out of date. Each version of the eye bakes only what it uses.
-  private readonly stale = { classic: true, cinematic: true, sclera: true, skin: true };
+  private readonly stale = { fibres: true, sclera: true, skin: true };
 
   /** The smoke before the eye, as it now lies (EyeSmoke.ts), or none. */
   setSmoke(sheet: THREE.Texture | null): void {
@@ -648,6 +615,8 @@ export class EyeRenderer {
       uFlesh: { value: new THREE.Vector3(1, 0.45, 1) },
       tSerial: { value: null as THREE.Texture | null },
       uSerial: { value: new THREE.Vector3(0, 0, 0) },
+      uSerialRuns: { value: new Array<number>(SERIAL_SPANS + 1).fill(0) },
+      uSerialOn: { value: new THREE.Vector4(0, 0, 0, 0) },
       uSkinForm: { value: new THREE.Vector4(1, 1, 0.1, 0.05) },
       uWhite: { value: new THREE.Vector3(1, 1, 1) },
       uMascara: { value: new THREE.Vector3(0.008, 0.006, 0.006) },
@@ -696,7 +665,6 @@ export class EyeRenderer {
       uTremor: { value: 0 },
       uSweat: { value: 0 },
       uPulse: { value: 0 },
-      tIris: { value: this.irisBake.texture },
       tFibre: { value: this.fibreBake.texture },
       tSkin: { value: this.skinBake.texture },
       tVeins: { value: this.veinBake.texture },
@@ -708,15 +676,13 @@ export class EyeRenderer {
       tSclera: { value: this.scleraBake.texture },
       tNoise: { value: makeNoiseTexture() },
     };
-    const make = (fragmentShader: string) =>
-      new THREE.ShaderMaterial({
-        vertexShader: eyeVertex,
-        fragmentShader,
-        depthTest: false,
-        depthWrite: false,
-        uniforms: this.uniforms,
-      });
-    this.materials = { classic: make(eyeFragment), cinematic: make(eyeFragmentCinematic) };
+    this.material = new THREE.ShaderMaterial({
+      vertexShader: eyeVertex,
+      fragmentShader: eyeFragment,
+      depthTest: false,
+      depthWrite: false,
+      uniforms: this.uniforms,
+    });
     this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.material);
     this.scene.add(this.quad);
     this.fibreMesh.frustumCulled = false;
@@ -729,19 +695,6 @@ export class EyeRenderer {
     this.scopeTarget.texture.anisotropy = 8; // the scope's flare reads long thin slivers of the picture
     this.setPreset('hazel');
     this.setLook(DEFAULT_LOOK);
-  }
-
-  get material(): THREE.ShaderMaterial {
-    return this.materials[this.current];
-  }
-
-  get quality(): EyeQuality {
-    return this.current;
-  }
-
-  setQuality(quality: EyeQuality): void {
-    this.current = quality;
-    this.quad.material = this.material;
   }
 
   /** Match the texture to how large the screen appears, so no pixels are wasted. */
@@ -795,7 +748,7 @@ export class EyeRenderer {
     (u.uColInner.value as THREE.Vector3).fromArray(p.inner);
     (u.uColOuter.value as THREE.Vector3).fromArray(p.outer);
     (u.uColRim.value as THREE.Vector3).fromArray(p.rim);
-    this.stale.classic = this.stale.cinematic = this.stale.sclera = true;
+    this.stale.fibres = this.stale.sclera = true;
   }
 
   /** The pattern of this particular eye: fibres, flecks, veins. */
@@ -805,12 +758,12 @@ export class EyeRenderer {
     (this.uniforms.uOwn.value as THREE.Vector4).fromArray(own);
     this.uniforms.uLoose.value = loose;
     (this.uniforms.uStray.value as THREE.Vector3[]).forEach((strand, i) => strand.fromArray(stray[i]));
-    this.stale.classic = this.stale.cinematic = this.stale.sclera = true;
+    this.stale.fibres = this.stale.sclera = true;
   }
 
   /** Redraw whichever baked textures the current eye needs and does not have. */
   private bake(renderer: THREE.WebGLRenderer): void {
-    if (!this.stale.sclera && !this.stale[this.current] && !(this.current === 'cinematic' && this.stale.skin)) return;
+    if (!this.stale.sclera && !this.stale.fibres && !this.stale.skin) return;
     const u = this.uniforms;
     const prev = renderer.getRenderTarget();
     const draw = (material: THREE.ShaderMaterial, target: THREE.WebGLRenderTarget) => {
@@ -823,21 +776,13 @@ export class EyeRenderer {
       draw(this.scleraBakeMaterial, this.scleraBake);
       this.stale.sclera = false;
     }
-    if (this.current === 'classic' && this.stale.classic) {
-      const iu = this.irisBakeMaterial.uniforms;
-      iu.uSeed.value = u.uSeed.value;
-      (iu.uColInner.value as THREE.Vector3).copy(u.uColInner.value as THREE.Vector3);
-      (iu.uColOuter.value as THREE.Vector3).copy(u.uColOuter.value as THREE.Vector3);
-      draw(this.irisBakeMaterial, this.irisBake);
-      this.stale.classic = false;
-    }
-    if (this.current === 'cinematic' && this.stale.skin) {
+    if (this.stale.skin) {
       draw(this.skinBakeMaterial, this.skinBake);
       this.stale.skin = false;
     }
-    if (this.current === 'cinematic' && this.stale.cinematic) {
+    if (this.stale.fibres) {
       this.bakeFibres(renderer);
-      this.stale.cinematic = false;
+      this.stale.fibres = false;
     }
     this.quad.material = this.material;
     renderer.setRenderTarget(prev);
@@ -888,6 +833,8 @@ export class EyeRenderer {
       this.fibreMesh.geometry.dispose();
       this.fibreMesh.geometry = geometry;
       this.grownSeed = seed;
+      this.cords = grown.cords;
+      this.placeSerial();
     }
     const fu = this.fibreMaterial.uniforms;
     fu.uSeed.value = seed;
@@ -917,6 +864,31 @@ export class EyeRenderer {
     (u.tSerial.value as THREE.Texture | null)?.dispose();
     u.tSerial.value = mark ? serialTexture(mark.text) : null;
     (u.uSerial.value as THREE.Vector3).set(mark ? (mark.where === 'iris' ? 1 : 2) : 0, mark?.at ?? 0, show ? 1 : 0);
+    this.serialMark = mark;
+    this.placeSerial();
+  }
+
+  private serialMark: SerialMark | undefined;
+  private cords: readonly Cord[] = [];
+  /**
+   * Find the strand of this iris that its serial number is written along (if it has one, and it is in
+   * the iris). The iris has to have been grown first: until it is, there is nowhere to write, and
+   * nothing is written.
+   */
+  private placeSerial(): void {
+    const u = this.uniforms;
+    const line =
+      this.serialMark?.where === 'iris' && this.grownSeed === (u.uSeed.value as number)
+        ? serialLine(this.cords, this.serialMark.at)
+        : undefined;
+    const on = u.uSerialOn.value as THREE.Vector4;
+    if (!line) {
+      on.set(0, 0, 0, 0);
+      return;
+    }
+    on.set(line.from, line.long, line.half, line.height);
+    const runs = u.uSerialRuns.value as number[];
+    line.runs.forEach((at, i) => (runs[i] = at));
   }
 
   /** Who is passing the door just now, and how each is built, for its reflection in the eye: see Corridor.inThePane. */
@@ -977,7 +949,7 @@ export class EyeRenderer {
     // The cinematic eye is lit by the machine's lamp first, and the room only fills in its
     // shadows: the window is a long way off and the lamp a hand away. (The window is as bright
     // as ever where the eye mirrors it; it is what it sheds on the face that is little.)
-    const fill = this.current === 'cinematic' ? this.fill : 1;
+    const fill = this.fill;
     (u.uKeyCol.value as THREE.Vector3).set(1.3, 1.22, 1.1).multiplyScalar(light.key * fill);
     (u.uSweepDir.value as THREE.Vector3).set(light.sweepX * 0.85, 0.28, 0.6).normalize();
     (u.uSweepCol.value as THREE.Vector3).set(0.95, 1.02, 1.12).multiplyScalar(light.sweep);
@@ -1033,15 +1005,15 @@ export class EyeRenderer {
    * one depth only; bright points flare.
    */
   /** How bright the machine's own lamp is on the eye: 0 off, about 1 as built. Only the cinematic eye is lit by it. */
-  lamp = 1.85;
+  lamp = 2.4;
   /** How bright the light over the subject's head is on the eye: 0 off. It is what throws the upper lid's shadow down the eye. */
-  overhead = 1.3;
+  overhead = 0.5;
   /**
    * How much of the room's own light (the window's, and the glow of the room) falls on the
    * cinematic eye beside the lamp's: 1 as much as the room has, less to leave the lamp the
    * main light. A searchlight in the window is not held back: that floods everything.
    */
-  fill = 0.14;
+  fill = 0.065;
 
   /** How much of the pan last asked of the scope it could use. */
   readonly scopePan = { x: 0, y: 0 };
@@ -1058,7 +1030,6 @@ export class EyeRenderer {
 
   /** Where the scope's focus has got to, having looked (now and then) at how far off the middle of its picture is. */
   private focusOn(renderer: THREE.WebGLRenderer, size: THREE.Vector2, time: number, dt: number): number {
-    if (this.current !== 'cinematic') return FOCUS_DEPTH; // (only the cinematic eye records depth)
     if (!this.focusPending && Math.abs(time - this.focusAsked) > FOCUS_LOOKS) {
       this.focusAsked = time;
       this.focusPending = true;
@@ -1143,7 +1114,23 @@ export class EyeRenderer {
     (su.uCentre.value as THREE.Vector2).copy(SCOPE_CENTRE);
     (su.uTexel.value as THREE.Vector2).set(1 / size.x, 1 / size.y);
     su.uFocus.value = this.focusOn(renderer, size, time, sinceLast) + shot.defocus;
-    su.uBlur.value = this.current === 'cinematic' ? APERTURE * pixelsPerUnit : 0;
+    // The reticle: where the iris and the pupil are in the picture, as the lens has them, and how
+    // big; how sharp the picture is; and whether the lid is in the way.
+    this.reticleShown += ((this.reticle ? 1 : 0) - this.reticleShown) * (1 - Math.exp(-sinceLast / 0.12));
+    su.uReticle.value = this.reticleShown;
+    const irisSeen = (RETICLE.iris * IRIS_RADIUS * now.headScale) / scale;
+    (su.uIrisAt.value as THREE.Vector3).set(
+      (irisX - x) / scale - SCOPE_CENTRE.x,
+      (irisY - y) / scale - SCOPE_CENTRE.y,
+      irisSeen,
+    );
+    su.uPupilR.value = (RETICLE.pupil * now.pupil * IRIS_RADIUS * now.headScale) / scale;
+    su.uPupilMm.value = 2 * now.pupil * IRIS_RADIUS * MM_PER_UNIT;
+    su.uMm.value = now.headScale / (MM_PER_UNIT * scale);
+    const offFocus = Math.abs(this.focusFound - (su.uFocus.value as number));
+    su.uSharp.value = 1 - THREE.MathUtils.smoothstep(offFocus, 0.04, 0.3);
+    su.uLidsShut.value = now.blink;
+    su.uBlur.value = APERTURE * pixelsPerUnit;
     su.uTaps.value = this.focusSamples;
     (this.flareMaterial.uniforms.uTexel.value as THREE.Vector2).set(1 / size.x, 1 / size.y);
     this.quad.material = this.flareMaterial;

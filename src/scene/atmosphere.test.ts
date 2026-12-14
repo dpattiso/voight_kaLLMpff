@@ -6,7 +6,7 @@ import { CHARACTERS } from '../../server/characters';
 import { EYE_AIR, EYE_SMOKE, EyeSmoke, sightAxes } from '../eye/EyeSmoke';
 import { BELLOWS, BREATH, BREATH_BOX, BREATH_GRID, BreathFluid } from './Breath';
 import { Dust } from './Dust';
-import { eyeFragment, eyeFragmentCinematic } from '../eye/eyeShader';
+import { eyeFragment } from '../eye/eyeShader';
 import { FLOOD } from './Room';
 import { crtFragment, loadTubeStyle, saveTubeStyle } from '../crt/crtMaterial';
 import { seededRng } from '../sim/rng';
@@ -147,19 +147,18 @@ describe('the view out of the window, for the eye to reflect', () => {
     // and wide enough that the window never shows its edge
     expect(FLOOD.span).toBeGreaterThan(1.3);
     // the eye no longer paints a beam of its own over what it reflects
-    expect(eyeFragmentCinematic).not.toContain('uSweepCol * 60.0 * beam');
+    expect(eyeFragment).not.toContain('uSweepCol * 60.0 * beam');
   });
 
-  it('is what both eyes reflect, the other way round, in place of a drawn stand-in', () => {
-    for (const shader of [eyeFragment, eyeFragmentCinematic]) {
+  it('is what the eye reflects, the other way round, in place of a drawn stand-in', () => {
+    for (const shader of [eyeFragment]) {
       expect(shader).toContain('uniform sampler2D tWindow;');
       expect(shader).toContain('vec3 throughWindow(');
       expect(shader).not.toContain('uOcclude');
       expect(shader).not.toContain('speederShape');
     }
     // a point on the window is seen in the eye with left and right exchanged
-    expect(eyeFragmentCinematic).toContain('throughWindow(vec2(-p.x, p.y), soft)');
-    expect(eyeFragment).toMatch(/throughWindow\(vec2\(-hp\.x/);
+    expect(eyeFragment).toContain('throughWindow(vec2(-p.x, p.y), soft)');
   });
 });
 

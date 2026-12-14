@@ -50,8 +50,25 @@ export const LENS = new THREE.Vector3(4.41, 4.1, -0.54);
  * How the machine stands on the table. Nobody sets a thing down dead square: it is turned a
  * few degrees, about the middle of its main screen, the way the examiner pushed it, with its
  * screens a little away from the subject. turn is in radians, anticlockwise seen from above.
+ *
+ * pivot: the middle of its main screen, in the machine's own measure: what it is turned about.
+ * at: where in the room that stands. (The same place: the machine is where its own measure has
+ * it. It was tried further along the table, to the examiner's left, to bring it clear of the
+ * window behind; and the room was the worse to look at for it, and it was put back.)
  */
-export const MACHINE = { turn: THREE.MathUtils.degToRad(-3.6), pivot: new THREE.Vector3(0.45, 0, 1.815) };
+export const MACHINE = {
+  turn: THREE.MathUtils.degToRad(-3.6),
+  pivot: new THREE.Vector3(0.45, 0, 1.815),
+  at: new THREE.Vector3(0.45, 0, 1.815),
+};
+
+/** A place on the machine, given in the machine's own measure, as a place in the room; and the other way. */
+export function machineToRoom(local: THREE.Vector3, into = new THREE.Vector3()): THREE.Vector3 {
+  return into.copy(local).sub(MACHINE.pivot).applyAxisAngle(UP, MACHINE.turn).add(MACHINE.at);
+}
+export function roomToMachine(point: THREE.Vector3, into = new THREE.Vector3()): THREE.Vector3 {
+  return into.copy(point).sub(MACHINE.at).applyAxisAngle(UP, -MACHINE.turn).add(MACHINE.pivot);
+}
 
 /** Where the ashtray stands on the table: between the two of them, in reach of both. */
 export const ASHTRAY = { x: 3.0, z: 2.9 };

@@ -259,18 +259,22 @@ export function growVeins(seed: number): VeinGeometry {
 // between them lie hair-fine red ones that seem to belong to nothing, thickest toward the lashes and
 // the nose. They are grown here as the white's are, and drawn into a picture of their own.
 //
-// The lid is measured across in the eye's own units, and up it in the same: but its picture is
-// laid on the lid's skin, which is short when the eye is open and drawn out long when it shuts, so
-// up the lid the picture is kept in lengths of lid (from the lashes to the crease is one).
+// The lid is measured across in the eye's own units, and up it in the same: along its skin, from the
+// lashes. The picture is laid on the skin by that measure (see the upper lid, in eyeShader), so it
+// covers the whole of the lid as it is with the eye shut, and the nearest of the loose skin above the
+// crease. (It was kept in lengths of lid, from the lashes to wherever the crease then was, and was
+// stretched and squeezed with every blink.)
 
 /** The lid's vein picture covers this much across, in the eye's units, centred on the eye. */
 export const LID_VEIN_SPAN = 4.6;
-/** And this much up the lid, in lengths of lid from the lashes to the crease. */
+/** And this much up the lid, in lengths of lid from the lashes to the crease as it stands with the eye open. */
 export const LID_VEIN_UP = 3;
 /** How tall one such length of lid is taken to be, in the eye's units, when the veins are grown. */
-const LID_LENGTH = 0.3;
+const LID_LENGTH = 1.6 / 3;
 const LID_WIDE = 2.05;
 const LID_TALL = LID_VEIN_UP * LID_LENGTH;
+/** How much skin the picture covers up the lid, from the lashes, in the eye's units. */
+export const LID_VEINS_TALL = LID_TALL;
 
 /** Grow the veins of one upper lid. The same seed always grows the same lid. */
 export function growLidVeins(seed: number): VeinGeometry {

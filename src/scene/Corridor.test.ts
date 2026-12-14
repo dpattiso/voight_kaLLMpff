@@ -3,7 +3,7 @@ import { seededRng } from '../sim/rng';
 import { CORRIDOR_LEVEL, FOOTSTEP_THROUGH_DOOR, TUBE_HUM, VOICE_THROUGH_DOOR, tubeHum } from '../audio/Ambience';
 import { crtFragment } from '../crt/crtMaterial';
 import * as THREE from 'three';
-import { eyeFragmentCinematic } from '../eye/eyeShader';
+import { eyeFragment } from '../eye/eyeShader';
 import { Corridor, DOOR, EVERY, GAIT, HEARD, PAIRS, SHADE_LETS, fromAlong, type Heard } from './Corridor';
 import {
   EXAMINER,
@@ -58,28 +58,28 @@ describe('the door behind the examiner', () => {
     expect(DOOR.hem * (DOOR.top - DOOR.bottom)).toBeGreaterThan(0.8);
     expect(DOOR.hem * (DOOR.top - DOOR.bottom)).toBeLessThan(1.6);
     expect(SHADE_LETS).toBeCloseTo(0.3, 2);
-    expect(eyeFragmentCinematic).toContain('float through = mix(uDoorShade.y, 1.0 - 0.85 * hidden, bare);');
+    expect(eyeFragment).toContain('float through = mix(uDoorShade.y, 1.0 - 0.85 * hidden, bare);');
   });
 
   it('is mirrored in the eye where it stands, with whoever is passing as a walking figure, heavily blurred', () => {
-    expect(eyeFragmentCinematic).toContain('uniform vec4 uPassing[2];');
-    expect(eyeFragmentCinematic).toContain(
+    expect(eyeFragment).toContain('uniform vec4 uPassing[2];');
+    expect(eyeFragment).toContain(
       'float hidden = max(walking(q, uPassing[0], uBuilds[0]), walking(q, uPassing[1], uBuilds[1]));',
     );
     // a body with flesh on it (its parts run into one another), legs that stride and arms that swing against them
-    expect(eyeFragmentCinematic).toContain('float joined(float a, float b, float k)');
+    expect(eyeFragment).toContain('float joined(float a, float b, float k)');
     // (and the legs do not swing like pendulums: the foot is on the floor for most of its round, and thrown forward in the rest)
-    expect(eyeFragmentCinematic).toContain('float round = fract(who.z + 0.5 * float(i));');
-    expect(eyeFragmentCinematic).toContain('if (round < 0.62) {');
-    expect(eyeFragmentCinematic).toContain('float upper = -0.40 * cos(6.2831853 * round - 0.35);');
+    expect(eyeFragment).toContain('float round = fract(who.z + 0.5 * float(i));');
+    expect(eyeFragment).toContain('if (round < 0.62) {');
+    expect(eyeFragment).toContain('float upper = -0.40 * cos(6.2831853 * round - 0.35);');
     // they are close against the glass, and loom in it
-    const looms = Number(/const float PASSER_LOOMS = ([\d.]+);/.exec(eyeFragmentCinematic)![1]);
+    const looms = Number(/const float PASSER_LOOMS = ([\d.]+);/.exec(eyeFragment)![1]);
     expect(looms).toBeGreaterThan(1.2);
     // and not all built alike: some stout, with a belly that goes before them, and some in a long coat
-    expect(eyeFragmentCinematic).toContain('float belly = max(stout - 1.0, 0.0);');
-    expect(eyeFragmentCinematic).toContain('if (build.y > 0.5) {');
+    expect(eyeFragment).toContain('float belly = max(stout - 1.0, 0.0);');
+    expect(eyeFragment).toContain('if (build.y > 0.5) {');
     // the frosting smears it by more than a limb is thick
-    const frosted = Number(/const float FROSTED = ([\d.]+);/.exec(eyeFragmentCinematic)![1]);
+    const frosted = Number(/const float FROSTED = ([\d.]+);/.exec(eyeFragment)![1]);
     expect(frosted).toBeGreaterThan(2);
     // and it is not in the tubes' glass any more, where it lay over the eye's picture
     expect(crtFragment).not.toContain('uPassing');

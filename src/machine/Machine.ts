@@ -1,4 +1,5 @@
 import { LENS, MACHINE, SUBJECT } from '../scene/layout';
+import { ARM, BODY } from './body';
 import { weather, weathered } from './finish';
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
@@ -223,7 +224,7 @@ export class Machine {
     // It stands a few degrees off square (layout.ts), turned about the middle of its main screen.
     this.group.rotation.y = MACHINE.turn;
     this.group.position
-      .copy(MACHINE.pivot)
+      .copy(MACHINE.at)
       .sub(MACHINE.pivot.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), MACHINE.turn));
     this.group.updateMatrixWorld(true);
     // (what lights the table is wanted where it is in the room, not where it is on the machine)
@@ -479,16 +480,16 @@ export class Machine {
   // ---------- parts ----------
   private buildBody(): void {
     // base slab
-    this.box(6.4, 1.0, 4.4, 0, 0.5, -0.5, this.casing, 0.12);
+    this.box(...BODY.base, this.casing, 0.12);
     this.box(6.46, 0.1, 4.46, 0, 0.07, -0.5, this.casingDark, 0.04); // plinth
     // main housing
-    this.box(3.85, 3.0, 2.65, 1.075, 1.5, 0.425, this.casing, 0.16);
-    this.box(3.3, 0.14, 2.1, 1.0, 3.05, 0.3, this.casingDark, 0.05); // top plate
-    this.box(1.5, 0.1, 0.9, 0.5, 3.15, 0.5, this.casing, 0.04);
+    this.box(...BODY.housing, this.casing, 0.16);
+    this.box(...BODY.top, this.casingDark, 0.05); // top plate
+    this.box(...BODY.cap, this.casing, 0.04);
     // ribs under the main screen
     for (let i = 0; i < 5; i++) this.box(2.5, 0.028, 0.05, 0.45, 0.14 + i * 0.058, 1.76, this.chrome, 0.012);
     // the deck the small monitors stand on
-    this.box(2.5, 0.5, 1.4, -2.0, 1.25, -1.3, this.casingDark, 0.08);
+    this.box(...BODY.deck, this.casingDark, 0.08);
 
     // side latches on the housing
     this.box(0.05, 0.5, 0.14, -0.86, 2.2, 0.9, this.chrome, 0.02);
@@ -635,7 +636,7 @@ export class Machine {
   }
 
   private buildBellows(): void {
-    this.box(2.3, 2.1, 1.7, 1.95, 2.05, -1.75, this.casingDark, 0.1);
+    this.box(...BODY.bellows, this.casingDark, 0.1);
     const finMat = new THREE.MeshStandardMaterial({ color: 0x0c0c0d, metalness: 0.6, roughness: 0.3 });
     for (let i = 0; i < 6; i++) {
       const hinge = new THREE.Group();
@@ -651,12 +652,12 @@ export class Machine {
   }
 
   private buildArm(): THREE.MeshStandardMaterial {
-    const a = new THREE.Vector3(3.0, 1.0, -2.35);
-    const e = new THREE.Vector3(3.42, 4.15, -1.7);
+    const a = new THREE.Vector3(...ARM.foot);
+    const e = new THREE.Vector3(...ARM.elbow);
     // The lens is held out over the right-hand end of the table, to the subject's eye (see layout.ts).
     const h = this.group.worldToLocal(LENS.clone());
     this.cyl(0.24, 0.3, a.x, a.y + 0.1, a.z, this.casingDark, 'y');
-    this.rod(a, e, 0.085, this.chrome);
+    this.rod(a, e, ARM.upright, this.chrome);
     this.rod(
       a.clone().add(new THREE.Vector3(0.1, 0.4, 0.05)),
       e.clone().add(new THREE.Vector3(0.1, -0.5, 0.05)),
@@ -666,7 +667,7 @@ export class Machine {
     const elbow = new THREE.Mesh(new THREE.SphereGeometry(0.17, 32, 24), this.casingDark);
     elbow.position.copy(e);
     this.group.add(elbow);
-    this.rod(e, h, 0.06, this.chrome);
+    this.rod(e, h, ARM.reach, this.chrome);
     // sensor head: its lens faces the subject, so the examiner sees it from the side
     const head = new THREE.Group();
     head.position.copy(h);

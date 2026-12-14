@@ -33,8 +33,6 @@ import {
   IRIS_PRESETS,
   MACHINE_LAMP,
   gazeIntoWindow,
-  loadEyeQuality,
-  saveEyeQuality,
   scopeWide,
   SCOPE_STARTS,
   GLASSES_KINDS,
@@ -133,7 +131,6 @@ const GPU = (() => {
   const info = gl.getExtension('WEBGL_debug_renderer_info');
   return info ? String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) : 'unknown';
 })();
-eye.setQuality(loadEyeQuality());
 // The scope's camera costs more than the eye itself on integrated graphics, so it is given less to work with there.
 if (/intel/i.test(GPU)) {
   eye.motionSamples = 2;
@@ -167,7 +164,8 @@ const zoomLimits = { off: false };
 const FREE_ZOOM = { least: 0.12, most: 40 };
 const zoomThrough = new ZoomThrough();
 // The main screen: where it is, and where the camera goes to look at it close up (worked out in resize()).
-const SCREEN = { x: 0.45, y: 1.38, z: 1.815, width: 2.3 + 0.34, height: 1.725 + 0.34 };
+// (where the machine's main screen is in the room: the machine is set down about the middle of it)
+const SCREEN = { x: MACHINE.at.x, y: 1.38, z: MACHINE.at.z, width: 2.3 + 0.34, height: 1.725 + 0.34 };
 const closeCamera = new THREE.Vector3(SCREEN.x, SCREEN.y, 8);
 const closeNow = new THREE.Vector3();
 let screenPixels = 0;
@@ -185,13 +183,14 @@ scene.add(machine.group);
 machine.setTubeStyle(loadTubeStyle());
 // (the table needs to know where the machine stands: it is darkest, and mirrors sharpest, at its foot)
 room.table.setFoot(
-  machine.foot.minX,
-  machine.foot.minZ,
-  machine.foot.maxX,
-  machine.foot.maxZ,
+  // (its foot is in its own measure: where it stands in the room is so far along the table from that)
+  machine.foot.minX + MACHINE.at.x - MACHINE.pivot.x,
+  machine.foot.minZ + MACHINE.at.z - MACHINE.pivot.z,
+  machine.foot.maxX + MACHINE.at.x - MACHINE.pivot.x,
+  machine.foot.maxZ + MACHINE.at.z - MACHINE.pivot.z,
   MACHINE.turn,
-  MACHINE.pivot.x,
-  MACHINE.pivot.z,
+  MACHINE.at.x,
+  MACHINE.at.z,
 );
 
 // Smoke: one bank behind the machine catching the window light, one thin veil in front.
@@ -820,6 +819,10 @@ fAtmo.add(ui, 'exposure', 0.3, 2.5, 0.01).onChange((v: number) => {
 });
 fAtmo.add({ flyer: () => lights.trigger() }, 'flyer').name('send a flyer past');
 fAtmo.add({ speeder: () => traffic.sendSpeeder() }, 'speeder').name('send a speeder past');
+fAtmo.add({ patrol: () => traffic.sendPatrol(true, 'pass') }, 'patrol').name('police: past the window, lamps going');
+fAtmo.add({ patrol: () => traffic.sendPatrol(false, 'pass') }, 'patrol').name('police: past the window, quiet');
+fAtmo.add({ patrol: () => traffic.sendPatrol(true, 'arrive') }, 'patrol').name('police: out of the distance, head on');
+fAtmo.add({ patrol: () => traffic.sendPatrol(true, 'depart') }, 'patrol').name('police: away into the distance');
 fAtmo.add({ hauler: () => traffic.sendHauler() }, 'hauler').name('send the hauler past');
 fAtmo.add({ barge: () => traffic.sendBarge() }, 'barge').name('send the advert barge past');
 fAtmo.add({ blimp: () => ambience.blimp() }, 'blimp').name('play a blimp advert');
@@ -920,7 +923,13 @@ if (DEBUG) {
   // (&doorglow=k makes the corridor's light k times what it is: to find it in a tube's glass)
   if (asked.has('doorglow'))
     (eye.uniforms.uDoorGlow.value as THREE.Vector3).multiplyScalar(Number(asked.get('doorglow')) || 1);
-  if (asked.get('view') === 'monitor') setView('monitor');
+  // (&view=monitor or &view=scope opens there; &zoom=n sets how far in, for the scope)
+  // (once the rest of the game is set up: the desk's own controls have to be there to be told of it)
+  const opens = asked.get('view');
+  setTimeout(() => {
+    if (opens === 'monitor') setView('monitor');
+    if (opens === 'scope') setView('scope', Number(asked.get('zoom')) || undefined);
+  }, 0);
 }
 // (?debug&eye&look={...}&seed=n draws one eye, cut as given, with nothing over it: for looking at the cut of the lids)
 if (EYE_ONLY) {
@@ -984,11 +993,6 @@ const hud = new Hud({
     saveTubeStyle(style);
     telemetry.event('tube', { style });
   },
-  setEyeQuality: (quality) => {
-    eye.setQuality(quality);
-    saveEyeQuality(quality);
-    telemetry.event('eye-quality', { quality });
-  },
   setView: (to) => setView(to),
   toggleFullscreen,
   newSubject: (difficulty) => startRound(difficulty),
@@ -1041,7 +1045,6 @@ voice.onStatus = (status) => hud.setVoice(voice.mode, status, voice.fallback);
 hud.setVoice(voice.mode, '');
 hud.setSound(ambience.enabled);
 hud.setMusic(music.level);
-hud.setEye(eye.quality);
 hud.setTube(loadTubeStyle());
 // Questions go to the subject over the internet: with no connection there are none to put.
 const connection = new Connection((online) => {
@@ -1082,6 +1085,13 @@ function toggleFullscreen(): void {
       .catch(() => hud.showNotice('This browser would not go full screen.'));
 }
 document.addEventListener('fullscreenchange', () => hud.setFullscreen(!!document.fullscreenElement));
+/** Where the choice to show the scope's reticle, or not, is kept between visits. */
+const RETICLE_KEPT = 'vk-reticle';
+try {
+  eye.reticle = localStorage.getItem(RETICLE_KEPT) !== 'off';
+} catch {
+  // (as above)
+}
 window.addEventListener('keydown', (e) => {
   // (the plain keys are for the game only when nobody is writing in a box, and not with a modifier held)
   const writing = e.target instanceof HTMLElement && !!e.target.closest('input, textarea, select');
@@ -1096,6 +1106,15 @@ window.addEventListener('keydown', (e) => {
   } else if (plain && e.key.toLowerCase() === 'f') {
     e.preventDefault();
     toggleFullscreen();
+  } else if (plain && e.key.toLowerCase() === 'r' && view === 'scope') {
+    // (the scope's reticle, on and off: it is the machine's, and some would sooner have the bare eye)
+    e.preventDefault();
+    eye.reticle = !eye.reticle;
+    try {
+      localStorage.setItem(RETICLE_KEPT, eye.reticle ? 'on' : 'off');
+    } catch {
+      // (nowhere to keep it: it lasts as long as the page does)
+    }
   } else if (e.key === 'Escape' && view !== 'room' && !hud.modalOpen) setView('room');
 });
 canvas.addEventListener(
@@ -1181,14 +1200,15 @@ const endDrag = (e: PointerEvent) => {
 };
 canvas.addEventListener('pointerup', endDrag);
 canvas.addEventListener('pointercancel', endDrag);
-// If this machine cannot build the ray-traced eye, fall back to the classic one rather than show nothing.
+// If this machine cannot build one of the game's shaders, say so plainly rather than show nothing and no reason.
+// (There was a cheaper eye to fall back to once. It is gone: the one eye is the game.)
+let shaderFailureSaid = false;
 renderer.debug.onShaderError = (gl, _program, _vertex, fragment) => {
   console.error('Shader failed to compile:', gl.getShaderInfoLog(fragment));
-  telemetry.event('shader-error', { quality: eye.quality });
-  if (eye.quality !== 'cinematic') return;
-  eye.setQuality('classic');
-  hud.setEye('classic');
-  hud.showNotice('The cinematic eye is not supported by this graphics hardware. Using the classic eye.');
+  telemetry.event('shader-error', {});
+  if (shaderFailureSaid) return;
+  shaderFailureSaid = true;
+  hud.showNotice('Part of the picture is not supported by this graphics hardware, and may be missing.');
 };
 lights.onFlyby = (duration, from) => ambience.flyby(duration, from);
 traffic.onPass = (seconds, from) => ambience.speeder(seconds, from);
@@ -1356,7 +1376,6 @@ telemetry.start({
   gpu: GPU,
   window: `${window.innerWidth}x${window.innerHeight}`,
   maxRatio: MAX_RATIO,
-  eye: eye.quality,
 });
 // If the graphics driver resets, the browser takes the canvas away. Say so, and record it.
 canvas.addEventListener('webglcontextlost', (e) => {

@@ -29,6 +29,20 @@ export interface Crypt {
   deep: boolean;
 }
 
+/**
+ * One of the cords of the two upper layers, as it runs: for whatever has to find a particular strand
+ * again after the iris is grown (a maker's serial number is written along one: see serial.ts).
+ */
+export interface Cord {
+  kind: FibreKind;
+  /** u, t pairs along its middle: the ribbon is straight between one pair and the next. */
+  path: number[];
+  /** Its half-width at each of those places, in units of u. */
+  half: number[];
+  /** And how high its crest stands there, 0..1. */
+  height: number[];
+}
+
 export interface IrisGeometry {
   /** Two numbers per vertex: u, t. */
   position: Float32Array;
@@ -39,6 +53,8 @@ export interface IrisGeometry {
   index: Uint32Array;
   strands: number;
   crypts: Crypt[];
+  /** The middle and front layers' cords, in the order they were grown. */
+  cords: Cord[];
 }
 
 const TAU = Math.PI * 2;
@@ -103,7 +119,7 @@ class Ribbons {
     this.strands++;
   }
 
-  finish(crypts: Crypt[]): IrisGeometry {
+  finish(crypts: Crypt[], cords: Cord[]): IrisGeometry {
     return {
       position: new Float32Array(this.position),
       shape: new Float32Array(this.shape),
@@ -111,6 +127,7 @@ class Ribbons {
       index: new Uint32Array(this.index),
       strands: this.strands,
       crypts,
+      cords,
     };
   }
 }
@@ -193,6 +210,7 @@ export function growIris(seed: number): IrisGeometry {
   };
 
   const ribbons = new Ribbons();
+  const cords: Cord[] = [];
 
   /** A strand that follows the lie of the iris from t0 to t1, with a waver of its own. */
   const strand = (
@@ -222,13 +240,23 @@ export function growIris(seed: number): IrisGeometry {
       path.push(u, t);
     }
     const tc = collarette(u0);
+    const halfAt = (i: number, n: number) => {
+      const k = i / (n - 1);
+      // pointed where it starts and ends, and narrowing toward the root
+      return width * (1 - opts.taper * k) * Math.min(1, 0.35 + 6 * k, 0.35 + 6 * (1 - k));
+    };
+    if (kind === FibreKind.Mid || kind === FibreKind.Front) {
+      const n = path.length / 2;
+      cords.push({
+        kind,
+        path,
+        half: Array.from({ length: n }, (_, i) => halfAt(i, n)),
+        height: Array.from({ length: n }, (_, i) => crest * thickness(u0, path[2 * i + 1])),
+      });
+    }
     ribbons.add(
       path,
-      (i, n) => {
-        const k = i / (n - 1);
-        // pointed where it starts and ends, and narrowing toward the root
-        return width * (1 - opts.taper * k) * Math.min(1, 0.35 + 6 * k, 0.35 + 6 * (1 - k));
-      },
+      halfAt,
       (t) => crest * thickness(u0, t),
       opts.round ?? 0.1,
       (t) => [bright, smoothstep(tc - 0.1, tc + 0.24, t + zoneShift), own, kind],
@@ -315,5 +343,5 @@ export function growIris(seed: number): IrisGeometry {
     );
   }
 
-  return ribbons.finish(crypts);
+  return ribbons.finish(crypts, cords);
 }

@@ -42,44 +42,6 @@ void main() {
 }
 `;
 
-/**
- * The iris, unwrapped: x is the angle around the pupil, y runs from the pupil
- * edge (0) to the limbus (1). RGB is the surface colour, A the fibre relief.
- */
-export const irisBakeFragment = /* glsl */ `
-precision highp float;
-varying vec2 vUv;
-uniform float uSeed;
-uniform vec3 uColInner;
-uniform vec3 uColOuter;
-${NOISE_GLSL}
-// Fibre relief of the iris stroma.
-float irisHeight(float a, float t) {
-  float w = noise3(polar(a, 3.0, t * 2.0 + uSeed)) - 0.5;
-  float aa = a + w * 0.16 * (0.3 + t);
-  float coarse = fbm3(polar(aa, 9.0, t * 1.1 + uSeed));
-  float fine = fbm3(polar(aa, 36.0, t * 2.4 + uSeed * 1.7));
-  float hair = noise3(polar(aa, 95.0, t * 3.0 + uSeed * 0.3));
-  float ridged = 1.0 - abs(2.0 * fine - 1.0);
-  return 0.42 * coarse + 0.43 * ridged + 0.15 * hair;
-}
-void main() {
-  float a = (vUv.x - 0.5) * 6.28318530718;
-  float t = vUv.y;
-  float h = irisHeight(a, t);
-  float tc = 0.30 + 0.16 * (noise3(polar(a, 5.0, uSeed * 2.0)) - 0.5);   // collarette
-  float inner = 1.0 - smoothstep(tc - 0.10, tc + 0.12, t);
-  vec3 albedo = mix(uColOuter, uColInner, inner);
-  float fleck = smoothstep(0.62, 0.9, noise3(polar(a, 11.0, t * 6.0 + uSeed * 5.0)));
-  albedo = mix(albedo, uColInner * 1.15, fleck * 0.35 * smoothstep(0.2, 0.5, t));
-  albedo *= 0.22 + 2.5 * h * h;
-  albedo += 0.22 * uColInner * exp(-pow((t - tc) / 0.04, 2.0)) * (0.5 + h);   // collarette ridge
-  float crypt = noise3(polar(a, 7.0, t * 5.0 + uSeed * 3.0));
-  albedo *= 1.0 - 0.6 * smoothstep(0.60, 0.82, crypt) * smoothstep(0.12, 0.3, t) * (1.0 - smoothstep(0.5, 0.8, t));
-  gl_FragColor = vec4(albedo, h);
-}
-`;
-
 // ---------- the grown iris (cinematic eye) ----------
 // The strands from irisFibres.ts are drawn here as ribbons, nearest on top,
 // into a texture of the unwrapped iris: RGB the colour of whatever strand is

@@ -10,8 +10,8 @@
 //   flare      an anamorphic lens draws every bright point out sideways into a
 //              blue streak, and its blur is taller than it is wide.
 //   halation   bright points bleed into the film around them, warm.
-//   then the response of film to light, the dark surround of the eyepiece, a
-//   reticle, and grain.
+//   then the response of film to light, the dark surround of the eyepiece, the
+//   machine's reticle (which can be switched off), and grain.
 /**
  * The flare, worked out on its own at a fraction of the picture's size, since
  * it is smooth along its length. Each sample is itself a long thin sliver of
@@ -51,6 +51,20 @@ uniform float uFocus;     // the depth that is sharp
 uniform float uBlur;      // pixels of blur for each unit of depth away from it (0: everything sharp)
 uniform float uFlare;
 uniform int   uTaps;      // how many samples the blur is built from
+// The reticle: what the machine draws over the picture for whoever is at the eyepiece (see main).
+uniform float uReticle;   // 0 not shown .. 1 shown
+uniform vec3  uIrisAt;    // where the iris is, from the eyepiece's centre (xy), and its radius: in half-heights of the picture
+uniform float uPupilR;    // the pupil's radius, in the same
+uniform float uPupilMm;   // how wide the pupil is, in millimetres
+uniform float uMm;        // a millimetre at the eye, in half-heights of the picture
+uniform float uSharp;     // 0 the lens still hunting .. 1 sharp
+uniform float uLidsShut;  // 0 the eye open .. 1 shut
+
+// The print: how hard it is (0 as the film has it .. 1 a full S of contrast), and how far the blacks are
+// let fall away; and the casts of its shadows and of its lights.
+const vec2 PRINT = vec2(0.85, 0.03);
+const vec3 SHADOWS_ARE = vec3(0.74, 1.0, 1.12);
+const vec3 LIGHTS_ARE = vec3(1.08, 1.0, 0.88);
 
 // How film responds to light: a gentle toe, a long shoulder, highlights that roll off instead of clipping.
 vec3 film(vec3 x) {
@@ -61,6 +75,105 @@ float hash(vec2 p) {
   p = fract(p * vec2(443.897, 441.423));
   p += dot(p, p.yx + 19.19);
   return fract((p.x + p.y) * p.x);
+}
+
+// A hair line, a pixel or so wide, where d (how far off it this point is) is nothing.
+float hair(float d, float px) {
+  return smoothstep(1.5 * px, 0.45 * px, abs(d));
+}
+// How far a point is from a stroke between two places.
+float strokeTo(vec2 p, vec2 a, vec2 b) {
+  vec2 pa = p - a, ba = b - a;
+  return length(pa - ba * clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0));
+}
+// One figure of a seven-bar readout, in a box half as wide as it is tall (p: 0..0.5 across, 0..1 up):
+// how far this point is from the nearest bar that is lit.
+float figure(vec2 p, int n) {
+  const int LIT[10] = int[10](0x3F, 0x06, 0x5B, 0x4F, 0x66, 0x6D, 0x7D, 0x07, 0x7F, 0x6F);
+  int on = LIT[clamp(n, 0, 9)];
+  float d = 1e3;
+  if ((on & 1) != 0) d = min(d, strokeTo(p, vec2(0.08, 1.0), vec2(0.42, 1.0)));     // top
+  if ((on & 2) != 0) d = min(d, strokeTo(p, vec2(0.5, 0.92), vec2(0.5, 0.58)));     // upper right
+  if ((on & 4) != 0) d = min(d, strokeTo(p, vec2(0.5, 0.42), vec2(0.5, 0.08)));     // lower right
+  if ((on & 8) != 0) d = min(d, strokeTo(p, vec2(0.08, 0.0), vec2(0.42, 0.0)));     // bottom
+  if ((on & 16) != 0) d = min(d, strokeTo(p, vec2(0.0, 0.42), vec2(0.0, 0.08)));    // lower left
+  if ((on & 32) != 0) d = min(d, strokeTo(p, vec2(0.0, 0.92), vec2(0.0, 0.58)));    // upper left
+  if ((on & 64) != 0) d = min(d, strokeTo(p, vec2(0.08, 0.5), vec2(0.42, 0.5)));    // middle
+  return d;
+}
+
+// The reticle. Everything in it is there to be read:
+//   the ring and the cross   fixed in the eyepiece: where the lens is pointed.
+//   four brackets            stand wide and flicker while the lens hunts for its focus, and close on
+//                            the ring and hold when the picture is sharp: do not trust a reading before.
+//   a ring of hours          rides on the iris and goes where it goes, marked off like a clock face,
+//                            so that a mark in the iris can be called by its hour; a fine line joins
+//                            it to the cross whenever the eye has got away from the lens.
+//   a caliper                closed on the pupil's edge, with the pupil's width beside it in
+//                            millimetres and tenths.
+//   a rule                   under the ring: a centimetre at the eye, in millimetres.
+//   a sweep                  going round the iris, to say the machine is reading it.
+// v: this point, from the eyepiece's centre. Returns how much of the machine's own light is here
+// (x), and how much of its warning colour (y).
+vec2 reticle(vec2 v, float px) {
+  float r = length(v);
+  float ang = atan(v.y, v.x);
+  const float TURN = 6.28318530718;
+  // ---- fixed in the eyepiece ----
+  float ring = hair(r - 0.66, px);
+  float tickAt = abs(fract(ang / TURN * 36.0 + 0.5) - 0.5) / 36.0 * TURN * r;
+  float major = step(abs(fract(ang / TURN * 4.0 + 0.5) - 0.5), 0.02);
+  float ticks = hair(tickAt, px) * step(0.66, r) * step(r, 0.675 + 0.03 * major);
+  float cross_ = hair(min(abs(v.x), abs(v.y)), px) * step(0.012, r) * step(r, 0.035);
+  float lit = 0.16 * ring + 0.30 * ticks + 0.22 * cross_;
+  // the brackets
+  float reach = mix(0.56, 0.468, uSharp);
+  vec2 a = abs(v);
+  float bracket = hair(a.x - reach, px) * step(reach - 0.07, a.y) * step(a.y, reach) + hair(a.y - reach, px) * step(reach - 0.07, a.x) * step(a.x, reach);
+  lit += bracket * mix(0.10 + 0.14 * step(0.5, fract(uTime * 5.0)), 0.42, uSharp);
+  // the rule: a centimetre, in millimetres, with the fifth and the tenth marked taller; or, close in,
+  // where a centimetre would be wider than the eyepiece, a millimetre in tenths
+  float part = 10.0 * uMm > 1.0 ? 0.1 : 1.0;                // what one mark is, in millimetres
+  float along = v.x / max(uMm * part, 1e-5);                // marks from the middle
+  float fine = smoothstep(3.0 * px, 6.0 * px, uMm * part);  // (stood too far back, the marks would run together)
+  float nearest = floor(along + 0.5);
+  float tall = mod(nearest, 5.0) == 0.0 ? 0.026 : 0.013;
+  float below = v.y + 0.735;
+  float rule = hair(below, px) * step(abs(along), 5.0);
+  rule += hair((along - nearest) * uMm * part, px) * step(abs(nearest), 5.0) * step(0.0, below) * step(below, tall) * fine;
+  // (which of the two it is: one small block over its end for a centimetre, none for a millimetre)
+  rule += step(abs(along - 5.0) * uMm * part, 0.006) * step(tall + 0.006, below) * step(below, tall + 0.014) * step(0.5, part);
+  lit += 0.30 * rule;
+  // ---- riding on the eye ----
+  float open = 1.0 - smoothstep(0.25, 0.7, uLidsShut);
+  vec2 w = v - uIrisAt.xy;
+  float rw = length(w);
+  float aw = atan(w.y, w.x);
+  float iris = uIrisAt.z, pupil = uPupilR;
+  // the ring of hours, broken, a little outside the iris's edge
+  float hours = hair(rw - iris, px) * step(0.5, fract(aw / TURN * 60.0));
+  float hourAt = abs(fract(aw / TURN * 12.0 + 0.5) - 0.5) / 12.0 * TURN * rw;
+  float quarter = step(abs(fract(aw / TURN * 4.0 + 0.5) - 0.5), 0.02);
+  hours += hair(hourAt, px) * step(iris, rw) * step(rw, (1.035 + 0.035 * quarter) * iris);
+  // (and a small mark at its middle, with a fine broken line back to the cross when the eye has moved off it)
+  float off = length(uIrisAt.xy);
+  float lead = hair(strokeTo(v, vec2(0.0), uIrisAt.xy), px) * step(0.5, fract(r / 0.018)) * smoothstep(0.03, 0.06, off) * step(0.04, r);
+  float mark = hair(abs(w.x) + abs(w.y) - 0.012, px);
+  // the caliper: four arcs on the pupil's edge, two jaws, and the width read out beside it
+  float arcs = hair(rw - pupil, px) * step(abs(fract(aw / TURN * 4.0 + 0.5) - 0.5), 0.3);
+  float jaws = hair(abs(w.x) - pupil, px) * step(abs(w.y), 0.022);
+  jaws += hair(w.y, px) * step(pupil, w.x) * step(w.x, pupil + 0.05);
+  const float TALL = 0.034;                                 // how tall the figures are
+  vec2 at = (w - vec2(pupil + 0.062, -0.5 * TALL)) / TALL;
+  float mm = clamp(uPupilMm, 0.0, 9.9);
+  float figures = min(figure(at, int(floor(mm))), figure(at - vec2(0.95, 0.0), int(floor(fract(mm) * 10.0 + 1e-3))));
+  figures = min(figures, max(length(at - vec2(0.725, 0.03)) - 0.03, 0.0));   // the point between them
+  float read = smoothstep(0.075 + 1.2 * px / TALL, 0.075, figures);
+  // the sweep, between the pupil and the iris's edge
+  float behind = fract((aw - uTime * 1.3) / TURN);
+  float sweep = exp(-behind * 14.0) * step(1.08 * pupil, rw) * step(rw, iris);
+  lit += open * (0.20 * hours + 0.26 * lead + 0.34 * mark + 0.5 * arcs + 0.5 * jaws + 0.06 * sweep);
+  return vec2(lit, open * 0.75 * read);
 }
 
 // Radius, in pixels, of the disc a point at this depth is smeared into.
@@ -115,26 +228,31 @@ void main() {
   // halation: bright points bleed into the film around them, and the bleed is warm
   vec3 near = textureLod(tEye, vUv, 2.5).rgb, mid = textureLod(tEye, vUv, 4.5).rgb, wide = textureLod(tEye, vUv, 6.5).rgb;
   vec3 glow = near * 0.30 + mid * 0.40 + wide * 0.30;
-  col = mix(col, glow, 0.05) + max(near * 0.4 + mid * 0.6 - 0.9, 0.0) * vec3(0.34, 0.24, 0.17);
+  col = mix(col, glow, 0.07) + max(near * 0.4 + mid * 0.6 - 0.72, 0.0) * vec3(0.56, 0.36, 0.22);
 
   // anamorphic flare: every bright point is drawn out sideways into a thin blue streak
-  col += texture2D(tFlare, vUv).rgb * vec3(0.16, 0.38, 1.0) * 0.15 * uFlare;
+  col += texture2D(tFlare, vUv).rgb * vec3(0.16, 0.38, 1.0) * 0.24 * uFlare;
 
   col = film(col * uExposure);
-  col = mix(col, col * col * (3.0 - 2.0 * col), 0.35);      // a firmer print: deeper shadows, the same highlights
+  // The print. It is a hard one: the picture's range is drawn out at both ends, so that what was
+  // dim is dark and what was bright burns, and there is very little left in the middle that is
+  // merely lit. The blacks go right down (and what little is in them is cold, the green-blue of a
+  // night city); the lights are warm.
+  col = mix(col, col * col * (3.0 - 2.0 * col), PRINT.x);
+  col = max(col - PRINT.y, 0.0) / (1.0 - PRINT.y);
+  float tone = dot(col, vec3(0.25, 0.6, 0.15));
+  col *= mix(SHADOWS_ARE, vec3(1.0), smoothstep(0.0, 0.42, tone));
+  col *= mix(vec3(1.0), LIGHTS_ARE, smoothstep(0.5, 1.0, tone));
 
-  // the eyepiece: a soft dark surround
-  col *= mix(0.05, 1.0, smoothstep(1.55, 0.70, r));
+  // the eyepiece: a dark surround, and it closes in well before the edge
+  col *= mix(0.02, 1.0, smoothstep(1.32, 0.52, r));
 
-  // reticle: a fine ring with tick marks, and a small cross at the centre
-  float px = 2.0 / float(textureSize(tEye, 0).y);
-  float ring = smoothstep(1.6 * px, 0.4 * px, abs(r - 0.66));
-  float ang = atan(v.y, v.x);
-  float tickAt = abs(fract(ang / 6.28318530718 * 36.0 + 0.5) - 0.5) / 36.0 * 6.28318530718 * r;
-  float major = step(abs(fract(ang / 6.28318530718 * 4.0 + 0.5) - 0.5), 0.02);
-  float ticks = smoothstep(1.4 * px, 0.4 * px, tickAt) * step(0.66, r) * step(r, 0.675 + 0.03 * major);
-  float cross_ = smoothstep(1.4 * px, 0.4 * px, min(abs(v.x), abs(v.y))) * step(0.012, r) * step(r, 0.035);
-  col += vec3(0.45, 0.95, 0.90) * (0.16 * ring + 0.30 * ticks + 0.22 * cross_);
+  // the reticle, if it is switched on: the machine's own light, laid over the picture
+  if (uReticle > 0.002) {
+    float px = 2.0 / float(textureSize(tEye, 0).y);
+    vec2 drawn = reticle(v, px);
+    col += uReticle * (vec3(0.45, 0.95, 0.90) * drawn.x + vec3(1.0, 0.72, 0.30) * drawn.y);
+  }
 
   // film grain, finer in the highlights
   float g = hash(gl_FragCoord.xy + fract(uTime) * 311.7) - 0.5;

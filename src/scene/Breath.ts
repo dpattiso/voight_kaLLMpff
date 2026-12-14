@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { MACHINE } from './layout';
 import { Stage, fullscreenVertex } from './screen';
 
 // A breath of smoke, as a fluid.
@@ -33,13 +34,17 @@ export const BREATH_BOX = {
   size: new THREE.Vector3(11.0, 6.4, 8.2),
 };
 /** What stands in the air's way: the machine's base, the housing of its main screen, and the block its small screens stand on. */
-export const BREATH_SOLIDS: Array<[THREE.Vector3, THREE.Vector3]> = [
-  [new THREE.Vector3(-3.2, -1, -2.7), new THREE.Vector3(3.2, 1.0, 1.7)],
-  [new THREE.Vector3(-0.85, -1, -0.9), new THREE.Vector3(3.0, 3.2, 1.75)],
-  [new THREE.Vector3(-3.25, -1, -2.0), new THREE.Vector3(-0.75, 1.5, -0.6)],
-  // (and the box its bellows stand on, behind the housing)
-  [new THREE.Vector3(0.8, -1, -2.6), new THREE.Vector3(3.1, 3.1, -0.9)],
-];
+/** How far along the table the machine stands from where its own measure has it (see layout.ts). */
+const MACHINE_ALONG = MACHINE.at.x - MACHINE.pivot.x;
+export const BREATH_SOLIDS: Array<[THREE.Vector3, THREE.Vector3]> = (
+  [
+    [new THREE.Vector3(-3.2, -1, -2.7), new THREE.Vector3(3.2, 1.0, 1.7)],
+    [new THREE.Vector3(-0.85, -1, -0.9), new THREE.Vector3(3.0, 3.2, 1.75)],
+    [new THREE.Vector3(-3.25, -1, -2.0), new THREE.Vector3(-0.75, 1.5, -0.6)],
+    // (and the box its bellows stand on, behind the housing)
+    [new THREE.Vector3(0.8, -1, -2.6), new THREE.Vector3(3.1, 3.1, -0.9)],
+  ] as Array<[THREE.Vector3, THREE.Vector3]>
+).map(([least, most]) => [least.setX(least.x + MACHINE_ALONG), most.setX(most.x + MACHINE_ALONG)]);
 /**
  * The bellows: the one thing in the room that moves. Their leaves open and close with the subject's
  * breathing, and the air over them goes up and down with them: a little, and only close by. Where they
