@@ -17,39 +17,61 @@ import { Stage, fullscreenVertex } from './screen';
 // At the top of its block the thread is let go, and the room's fluid takes the smoke on from there
 // as the loose, spreading thing it has by then become.
 
-/** The block: how many cells each way, and how its layers are laid out as tiles. Five to one of the room's cells. */
-export const THREAD_GRID = { x: 217, y: 143, z: 39, tilesX: 8, tilesY: 5 };
 /**
- * How big the block is, how far below the cigarette's lit end it starts, and how much of it lies to the
- * lit end's left: the room's draught goes that way, and the thread must have room to lean before it comes
- * to the block's side.
+ * The block: how many cells each way, and how its layers are laid out as tiles. Across and up, five
+ * to one of the room's cells. From front to back they are three times as coarse: that is the way the
+ * examiner looks through the block, and how finely the smoke is cut along the line of sight is not
+ * seen. (Cut as finely that way as the others, the block was three times the work, and it showed in
+ * how fast the picture was drawn.)
  */
-export const THREAD_BOX = { size: new THREE.Vector3(5.0, 3.3, 0.9), below: 0.12, left: 2.5 };
+export const THREAD_GRID = { x: 217, y: 143, z: 22, tilesX: 6, tilesY: 4 };
+/**
+ * How big the block is, how far below the cigarette's lit end it starts, how much of it lies to the
+ * lit end's left, and how much behind it (away from the examiner). The room's draught goes back and to
+ * the left, and the smoke must have room to drift that way before it comes to a side of the block: with
+ * the block nine centimetres from front to back and the lit end in the middle of it, the smoke was at
+ * the back of it in a few seconds, and was thinned away there before it had risen a hand's breadth.
+ */
+export const THREAD_BOX = { size: new THREE.Vector3(5.0, 3.3, 1.5), below: 0.12, left: 2.5, back: 0.95 };
 
 /** How the thread behaves. Lengths in the room's units (a tenth of a metre), times in seconds. */
 export const THREAD_SMOKE = {
   /** How wide the lit end is (three millimetres), how fast the smoke leaves it, and how much smoke and warmth a second of burning gives. */
   wide: 0.024,
   speed: 0.5,
-  smoke: 7.5,
+  smoke: 5,
   warmth: 6,
   /** How hard warmth lifts the air; and the fastest the air goes (a thread climbs at a walking finger's pace, not a jet's). */
-  lifts: 0.7,
+  lifts: 0.45,
   fastest: 1.1,
   /** How long smoke and warmth last, left to themselves. */
+  // (the warmth is kept long enough for the smoke to go on climbing to the top of its block, where the
+  // room's fluid takes it on: losing it in three seconds, the smoke stalled and hung a hand's breadth up)
   fades: 18,
-  warmthFades: 3.5,
-  /** How hard the thread is jostled, once it is well clear of the lit end: where it begins to waver, and by what height it is breaking up. */
+  warmthFades: 8,
   /** How hard the room's slow air currents push it sideways (the room's units a second, each second). */
-  currents: 0.09,
-  wanders: 0.6,
-  wavers: [0.3, 1.6],
+  currents: 0.03,
+  /**
+   * How hard the air stirs it, once it is clear of the lit end: and how far above the lit end that
+   * begins (two or three centimetres), and by what height it is in full (six). Below that it is a
+   * thread; above, it is drawn out into wisps and spread wide.
+   */
+  // (It is the air of a shut room, and gentle: eddies of a centimetre or two a second, that turn over
+  // in ten seconds and more. Stirred five times as hard, the smoke was in a gale. What disturbs it is
+  // somebody's breath across the table: see takes.)
+  wanders: 0.085,
+  /** How long the air takes to come to rest of itself, with nothing stirring it. */
+  rests: 2.5,
+  wavers: [0.25, 0.6],
   /** How much of the room's sideways air this block's air takes on, and how quickly. */
-  takes: 0.3,
-  follows: 1.5,
+  takes: 0.32,
+  follows: 1.2,
   /** How many times the pressure is gone over at each step. */
-  settles: 7,
+  settles: 6,
 };
+
+/** The block is taken on one frame in so many: it is a large one, and its smoke is slow. */
+export const THREAD_EVERY = 3;
 
 const { x: NX, y: NY, z: NZ, tilesX: TX, tilesY: TY } = THREAD_GRID;
 /** The size of the picture the block is kept in. */
@@ -69,6 +91,12 @@ vec4 threadAt(highp sampler2D block, vec3 p) {
   float below = floor(z);
   float above = min(below + 1.0, THREAD_GRID.z - 1.0);
   return mix(texture2D(block, (threadTile(below) + p.xy) / THREAD_ATLAS), texture2D(block, (threadTile(above) + p.xy) / THREAD_ATLAS), z - below);
+}
+// (The same, from the one layer the place is in: half the looking up, for whoever steps through the
+// block from front to back a layer at a time and has no use for what lies between two layers.)
+vec4 threadInLayer(highp sampler2D block, vec3 p) {
+  p = clamp(p, vec3(0.5), THREAD_GRID - 0.5);
+  return texture2D(block, (threadTile(floor(p.z)) + p.xy) / THREAD_ATLAS);
 }
 `;
 
@@ -128,7 +156,7 @@ void main() {
   carried *= smoothstep(THREAD_GRID.y - 1.0, THREAD_GRID.y - 14.0, c.y);
   // (and it thins away well before it comes to a side: there is no wall there for it to stop at)
   vec2 toSide = min(c.xz, THREAD_GRID.xz - c.xz);
-  carried *= mix(exp(-uDt * 3.0), 1.0, smoothstep(1.0, 12.0, min(toSide.x, toSide.y)));
+  carried *= mix(exp(-uDt * 3.0), 1.0, smoothstep(1.0, 9.0, min(toSide.x, 3.0 * toSide.y)));
   vec3 off = (c - uTipAt) / uTipWide;
   carried.rg += uPuts * uDt * exp(-dot(off, off));
   gl_FragColor = carried;
@@ -163,11 +191,26 @@ void main() {
   vec3 going = cell(tAir, c).xyz;
   vec2 smoke = cell(tSmoke, c).rg;
   going.y += uDt * uLifts * smoke.g;
-  // It climbs straight, a line, for the first hand's length. Above that the least stir in the air
-  // is enough to set it wavering, and higher still it breaks into curls.
-  vec3 knot = floor(c / 5.0) + floor(uTime * 2.5) * vec3(3.0, 7.0, 5.0);
-  vec3 jostle = fract(sin(vec3(dot(knot, vec3(17.13, 61.71, 43.37)), dot(knot, vec3(29.31, 13.97, 71.83)), dot(knot, vec3(53.77, 37.19, 11.03)))) * 43758.5453) - 0.5;
-  going += uDt * uWanders * smoothstep(uWavers.x, uWavers.y, c.y - uTipAt.y) * clamp(smoke.r * 6.0, 0.0, 1.0) * jostle * vec3(1.0, 0.35, 1.0);
+  // It climbs straight, a line, for two or three centimetres. Above that the air has it.
+  // The stirring of the air: slow eddies, ten centimetres across and four, turning over one another
+  // and never twice the same. Each part of it goes only across itself (what pushes along x does not
+  // change along x), so it gathers the smoke nowhere and thins it nowhere: it draws it out, into
+  // sheets and then into threads, which is what a wisp is. (It was jostled before, by a different
+  // random push in every centimetre of it and only where the smoke was: and that balled it up.)
+  const float WIDE = 6.2832 / 46.0, CLOSE = 6.2832 / 19.0;
+  // (measured in the cells across: a cell from front to back is so many of those)
+  float deep = uCell.z / uCell.x;
+  vec3 e = c * vec3(1.0, 1.0, deep);
+  vec3 slow = uTime * vec3(0.09, 0.12, 0.07), quick = uTime * vec3(0.17, 0.14, 0.2);
+  vec3 stirs = vec3(
+    sin(WIDE * e.z + slow.x) + cos(WIDE * e.y + 1.7 + slow.y),
+    sin(WIDE * e.x + 2.9 - slow.z) + cos(WIDE * e.z + 0.6 + slow.x),
+    sin(WIDE * e.y + 4.1 + slow.y) + cos(WIDE * e.x + 3.3 - slow.z));
+  stirs += 0.6 * vec3(
+    sin(CLOSE * e.z + 1.1 - quick.x) + cos(CLOSE * e.y + 5.2 + quick.y),
+    sin(CLOSE * e.x + 0.4 + quick.z) + cos(CLOSE * e.z + 2.2 - quick.x),
+    sin(CLOSE * e.y + 3.6 - quick.y) + cos(CLOSE * e.x + 1.9 + quick.z));
+  going += uDt * uWanders * smoothstep(uWavers.x, uWavers.y, c.y - uTipAt.y) * stirs * vec3(1.0, 0.45, 1.0 / deep);
   // No room's air is still. Slow currents cross it, this way at one height and that way at another,
   // shifting all the time: far too gentle to feel, and enough to bend a thread of smoke into a long
   // lazy S that never keeps its shape. (Hardly at all just over the lit end, and more the higher.)
@@ -175,7 +218,7 @@ void main() {
   vec2 current = vec2(
     sin(high * 0.11 + uTime * 0.9) + 0.6 * sin(high * 0.23 - uTime * 1.7 + 1.3),
     sin(high * 0.13 - uTime * 0.7 + 2.1) + 0.6 * sin(high * 0.29 + uTime * 1.3 + 0.4));
-  going.xz += uDt * uCurrents * smoothstep(0.1 * uWavers.x, 1.2 * uWavers.x, high) * current;
+  going.xz += uDt * uCurrents * smoothstep(0.1 * uWavers.x, 1.2 * uWavers.x, high) * current * vec2(1.0, 1.0 / deep);
   // the room's air blows through it: sideways, this air goes as the room's does here
   vec3 wind = breathAt(tRoomAir, ((uBoxMin + c * uCell - uRoomMin) / uRoomSize) * GRID).xyz * uRoomCell / uCell * uTakes;
   // (not just over the lit end, where it is hottest and goes straightest)
@@ -185,7 +228,7 @@ void main() {
   // and at the lit end the smoke simply leaves, upward
   vec3 off = (c - uTipAt) / uTipWide;
   going = mix(going, vec3(0.0, uTipGoes, 0.0), clamp(1.5 * exp(-dot(off, off)), 0.0, 1.0));
-  going *= min(1.0, uFastest / max(length(going), 1e-4));
+  going *= min(1.0, uFastest / max(length(going * vec3(1.0, 1.0, deep)), 1e-4));
   gl_FragColor = vec4(going, 0.0);
 }
 `;
@@ -207,8 +250,12 @@ void main() {
 `;
 
 // (the block's sides and top are open, for the room goes on beyond them; its floor is not)
+// (The cells are not cubes: see THREAD_GRID. The air's speed is kept in cells a second, each way in
+// that way's own cells, so carrying is as it would be for cubes. Where it matters is here: pressure
+// pushes less across a long cell than a short one, as the square of how much longer.)
 const pressureLookup = /* glsl */ `
 uniform highp sampler2D tPressure;
+uniform float uSlack;        // (a cell's size across) / (its size from front to back), squared
 float pressureAt(vec3 c, float mine) {
   if (c.y < 0.0) return mine;
   if (outside(c)) return 0.0;
@@ -225,8 +272,8 @@ void main() {
   float round =
     pressureAt(c + vec3(1.0, 0.0, 0.0), mine) + pressureAt(c - vec3(1.0, 0.0, 0.0), mine) +
     pressureAt(c + vec3(0.0, 1.0, 0.0), mine) + pressureAt(c - vec3(0.0, 1.0, 0.0), mine) +
-    pressureAt(c + vec3(0.0, 0.0, 1.0), mine) + pressureAt(c - vec3(0.0, 0.0, 1.0), mine);
-  gl_FragColor = vec4((round - cell(tGathers, c).r) / 6.0, 0.0, 0.0, 0.0);
+    uSlack * (pressureAt(c + vec3(0.0, 0.0, 1.0), mine) + pressureAt(c - vec3(0.0, 0.0, 1.0), mine));
+  gl_FragColor = vec4((round - cell(tGathers, c).r) / (4.0 + 2.0 * uSlack), 0.0, 0.0, 0.0);
 }
 `;
 const yieldsFragment = /* glsl */ `
@@ -239,7 +286,7 @@ void main() {
   vec3 going = cell(tAir, c).xyz - 0.5 * vec3(
     pressureAt(c + vec3(1.0, 0.0, 0.0), mine) - pressureAt(c - vec3(1.0, 0.0, 0.0), mine),
     pressureAt(c + vec3(0.0, 1.0, 0.0), mine) - pressureAt(c - vec3(0.0, 1.0, 0.0), mine),
-    pressureAt(c + vec3(0.0, 0.0, 1.0), mine) - pressureAt(c - vec3(0.0, 0.0, 1.0), mine));
+    uSlack * (pressureAt(c + vec3(0.0, 0.0, 1.0), mine) - pressureAt(c - vec3(0.0, 0.0, 1.0), mine)));
   if (c.y < 1.0) going.y = max(going.y, 0.0);
   gl_FragColor = vec4(going, 0.0);
 }
@@ -291,7 +338,7 @@ export class ThreadFluid {
     private readonly room: BreathFluid,
     tip: THREE.Vector3,
   ) {
-    this.min.set(tip.x - THREAD_BOX.left, tip.y - THREAD_BOX.below, tip.z - THREAD_BOX.size.z / 2);
+    this.min.set(tip.x - THREAD_BOX.left, tip.y - THREAD_BOX.below, tip.z - THREAD_BOX.back);
     this.top.set(tip.x, this.min.y + THREAD_BOX.size.y - 0.15, tip.z);
     const target = () =>
       new THREE.WebGLRenderTarget(THREAD_ATLAS.width, THREAD_ATLAS.height, {
@@ -357,8 +404,13 @@ export class ThreadFluid {
       uFastest: { value: 1 },
     });
     this.gather = material(gathersFragment, { tAir: { value: null } });
-    this.press = material(pressureFragment, { tPressure: { value: null }, tGathers: { value: this.gathers.texture } });
-    this.yields = material(yieldsFragment, { tPressure: { value: null }, tAir: { value: null } });
+    const slack = { value: (this.cell.x / this.cell.z) ** 2 };
+    this.press = material(pressureFragment, {
+      tPressure: { value: null },
+      tGathers: { value: this.gathers.texture },
+      uSlack: slack,
+    });
+    this.yields = material(yieldsFragment, { tPressure: { value: null }, tAir: { value: null }, uSlack: slack });
     this.light = material(litFragment, {
       tSmoke: { value: null },
       uToLight: { value: new THREE.Vector3() },
@@ -397,7 +449,7 @@ export class ThreadFluid {
       return;
     }
     // (a thread climbs slowly, and its block is a large one: one frame in three is enough)
-    this.waited = (this.waited + 1) % 3;
+    this.waited = (this.waited + 1) % THREAD_EVERY;
     if (this.waited !== 0) {
       this.owed += dt;
       return;
@@ -426,7 +478,8 @@ export class ThreadFluid {
     u.uDt.value = dt;
     u.tAir.value = this.air[0].texture;
     u.tCarried.value = this.air[0].texture;
-    (u.uKeeps.value as THREE.Vector4).setScalar(Math.exp(-dt / 12));
+    // (sideways it comes to rest soon; its rising is left to rise)
+    (u.uKeeps.value as THREE.Vector4).set(Math.exp(-dt / s.rests), Math.exp(-dt / 12), Math.exp(-dt / s.rests), 1);
     stage.draw(renderer, this.carry, this.air[1]);
 
     u = this.push.uniforms;

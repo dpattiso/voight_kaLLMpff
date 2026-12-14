@@ -110,8 +110,8 @@ export class Cigarette {
     // second or two to reach the eye, thickening as it comes, and then thins away over several.
     this.breathAge += dt;
     const a = this.breathAge;
-    // (This is for the classic eye, which paints its smoke, and is as it was. The cinematic eye is given
-    // the smoke itself, worked out as a fluid: see EyeSmoke.ts.)
+    // (This is how much smoke the eye feels, for its lids to narrow against. The smoke that is seen
+    // is the smoke itself, worked out as a fluid: see EyeSmoke.ts.)
     this.smoke = 1.55 * (1 - Math.exp(-a / 1.0)) * Math.exp(-a / 4.4);
     this.smokeRise = 1 - Math.exp(-a / 1.5);
   }

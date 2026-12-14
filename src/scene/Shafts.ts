@@ -177,16 +177,18 @@ void main() {
       float t = from + stride * jitter(gl_FragCoord.xy + 31.0);
       float shows = 1.0;
       vec3 lit = vec3(0.0);
+      // (whether the window's light gets to it is asked once, for the middle of the block on this line
+      // of sight: the block is a hand's breadth through, and what shades one end of that shades the other)
+      vec3 s = (uShadowMatrix * vec4(uCamPos + dir * 0.5 * (from + to), 1.0)).xyz;
+      bool inLight = s.x > uPrism.x && s.x < uPrism.z && s.y > uPrism.y && s.y < uPrism.w && s.z < 1.0
+        && s.z - 0.0015 < unpackRGBAToDepth(texture2D(tShadow, s.xy));
       for (int i = 0; i < THREAD_STEPS; i++) {
         vec3 p = uCamPos + dir * t;
-        vec2 smoke = threadAt(tThread, (p - uThreadMin) / uThreadSize * THREAD_GRID).rg;
-        // (a thread has an edge: the faint spread of it round about, which is the sum's doing, is not drawn)
-        float fine = smoke.r * smoothstep(0.03, 0.2, smoke.r);
+        vec2 smoke = threadInLayer(tThread, (p - uThreadMin) / uThreadSize * THREAD_GRID).rg;
+        // (only the last of it is let go: thin smoke is still smoke, and it is the thin of it that is a wisp)
+        float fine = smoke.r * smoothstep(0.003, 0.04, smoke.r);
         if (fine > 0.004) {
           float hides = 1.0 - exp(-uThreadThick * fine * stride);
-          vec3 s = (uShadowMatrix * vec4(p, 1.0)).xyz;
-          bool inLight = s.x > uPrism.x && s.x < uPrism.z && s.y > uPrism.y && s.y < uPrism.w && s.z < 1.0
-            && s.z - 0.0015 < unpackRGBAToDepth(texture2D(tShadow, s.xy));
           vec3 here = uBreathGlow * (0.2 + 0.8 * smoke.g) * (0.55 + 1.5 * phase);
           if (inLight) here += uLight * (0.3 + 1.8 * phase) * smoke.g;
           lit += shows * hides * here;
@@ -266,7 +268,7 @@ export class ShaftsEffect extends Effect {
   breath?: BreathFluid;
   /** The thread from a cigarette left burning, if there is one, and how much a unit's length of its smoke hides. */
   thread?: ThreadFluid;
-  threadThick = 24;
+  threadThick = 12;
   /** The room's own light as thick smoke shows it, and how much a unit's length of full smoke hides. */
   readonly breathGlow = new THREE.Color(1.55, 1.68, 1.86);
   breathThick = 6;
@@ -304,7 +306,7 @@ export class ShaftsEffect extends Effect {
     this.march = new THREE.ShaderMaterial({
       vertexShader: fullscreenVertex,
       fragmentShader: marchFragment,
-      defines: { SHAFT_STEPS: steps, BREATH_STEPS: 36, THREAD_STEPS: 44 },
+      defines: { SHAFT_STEPS: steps, BREATH_STEPS: 36, THREAD_STEPS: 22 },
       depthTest: false,
       depthWrite: false,
       uniforms: {
