@@ -376,10 +376,13 @@ export function patrol(onCall: boolean): Design {
       ...mirrored(backHub),
       ...mirrored(sill),
       // the bar of lamps across the roof, and its domes
-      block(0.34, 0.1, 0.96, [-0.52, 0.56, 0], 0.03),
-      ...mirrored(ball(0.09, 0.08, 0.09, [-0.42, 0.64, 0.3])),
-      ...mirrored(ball(0.09, 0.08, 0.09, [-0.62, 0.64, 0.3])),
-      ball(0.07, 0.07, 0.07, [-0.52, 0.65, 0]),
+      block(0.3, 0.1, 1.06, [PATROL_LAMPS.bar, 0.56, 0], 0.03),
+      // (five of them, in a row from one side to the other)
+      ...mirrored(ball(0.085, 0.08, 0.085, [PATROL_LAMPS.bar, 0.64, 2 * PATROL_LAMPS.apart])),
+      ...mirrored(ball(0.085, 0.08, 0.085, [PATROL_LAMPS.bar, 0.64, PATROL_LAMPS.apart])),
+      ball(0.085, 0.08, 0.085, [PATROL_LAMPS.bar, 0.64, 0]),
+      // the housing of the great lamp in its nose, between the wheels' arms
+      ball(0.2, 0.17, 0.24, [1.42, -0.04, 0]),
       // a lip across the tail, and the lift rings underneath
       block(0.3, 0.05, 1.22, [-1.36, 0.47, 0], 0.02),
       rod(0.07, 0.25, [0.55, -0.26, 0]),
@@ -388,28 +391,68 @@ export function patrol(onCall: boolean): Design {
       rod(0.5, 0.012, [-1.2, 0.72, 0.4]),
     ]),
     length: 3.9,
-    // Its lamps are what is seen of it, coming on: two great headlamps low down, one in the nose of
-    // each wheel's housing, far apart; the cold glow of the wheels themselves beside them; and above,
-    // on a call, the roof going red and blue. They are far brighter than an ordinary craft's (they are
-    // meant to be seen, and against the glare of a city), and they are seen from all round.
+    // Its lamps are what is seen of it, coming on. One great white headlamp in its nose, in the middle,
+    // between the arms that carry the front wheels; and on the outer side of each front wheel a warm
+    // white one. On a call: five across the roof (red, blue, warm white, blue, red, from one side to
+    // the other), the reds and the blues taking turns; and underneath, at each of its four corners, a
+    // red and a blue doing the same, dimmer than the roof's: they are for whoever is below it.
+    // They are far brighter than an ordinary craft's (they are meant to be seen, and against the glare
+    // of a city), and they are seen from all round.
+    // (A lamp given off the centre line is fitted to both sides: so three are given for the roof's five.)
     lamps: [
-      { at: [2.44, -0.07, 0.56], size: 0.11, color: [17, 19, 23], round: true },
-      // (the glow in the hub of each front wheel)
-      { at: [2.08, -0.07, 0.78], size: 0.13, color: [5, 10, 16], round: true },
+      { at: [1.62, -0.04, 0], size: 0.2, color: PATROL_LAMPS.head },
+      { at: [2.08, -0.07, 0.8], size: 0.12, color: PATROL_LAMPS.warm, round: true },
       { at: [-1.53, 0.12, 0.5], size: 0.08, color: [16, 1.6, 0.7], round: true },
-      { at: [-0.2, -0.17, 0.78], size: 0.045, color: AMBER },
       ...(onCall
         ? ([
-            { at: [-0.42, 0.68, 0.3], size: 0.15, color: [44, 3, 1.5], flash: PATROL.flashes, phase: 0, round: true },
+            // the roof
             {
-              at: [-0.62, 0.68, 0.3],
-              size: 0.15,
-              color: [3, 9, 46],
+              at: [PATROL_LAMPS.bar, 0.68, 2 * PATROL_LAMPS.apart],
+              size: 0.14,
+              color: PATROL_LAMPS.red,
+              flash: PATROL.flashes,
+              phase: 0,
+              round: true,
+            },
+            {
+              at: [PATROL_LAMPS.bar, 0.68, PATROL_LAMPS.apart],
+              size: 0.14,
+              color: PATROL_LAMPS.blue,
               flash: PATROL.flashes,
               phase: Math.PI,
               round: true,
             },
-            { at: [-0.52, 0.7, 0], size: 0.08, color: [30, 30, 36], flash: 2.3 * PATROL.flashes, phase: 1 },
+            {
+              at: [PATROL_LAMPS.bar, 0.69, 0],
+              size: 0.13,
+              color: PATROL_LAMPS.warm,
+              flash: 2.3 * PATROL.flashes,
+              phase: 1,
+            },
+            // underneath: front, and back (which begin the other way about, so that the whole of it is never one colour)
+            ...(
+              [
+                [1.0, 0],
+                [-1.05, Math.PI],
+              ] as const
+            ).flatMap(([x, turn]): Lamp[] => [
+              {
+                at: [x, -0.27, 0.5],
+                size: 0.1,
+                color: dim(PATROL_LAMPS.red),
+                flash: PATROL.flashes,
+                phase: turn,
+                round: true,
+              },
+              {
+                at: [x - 0.2, -0.27, 0.5],
+                size: 0.1,
+                color: dim(PATROL_LAMPS.blue),
+                flash: PATROL.flashes,
+                phase: turn + Math.PI,
+                round: true,
+              },
+            ]),
           ] satisfies Lamp[])
         : []),
     ],
@@ -417,6 +460,21 @@ export function patrol(onCall: boolean): Design {
 }
 /** How fast the lamps on a police flyer's roof flash, each of them, in turns a second. */
 export const PATROL = { flashes: 2.6 };
+/**
+ * A police flyer's lamps: where along it the bar on its roof is, and how far apart the five lamps on
+ * that bar are; their colours; and how bright the ones underneath are beside the roof's.
+ */
+type Rgb = [number, number, number];
+export const PATROL_LAMPS: { bar: number; apart: number; red: Rgb; blue: Rgb; warm: Rgb; head: Rgb; under: number } = {
+  bar: -0.52,
+  apart: 0.21,
+  red: [44, 3, 1.5],
+  blue: [3, 9, 46],
+  warm: [30, 24, 14],
+  head: [34, 35, 38],
+  under: 0.36,
+};
+const dim = (c: Rgb): Rgb => [c[0] * PATROL_LAMPS.under, c[1] * PATROL_LAMPS.under, c[2] * PATROL_LAMPS.under];
 
 /**
  * The hauler: a slab of a thing, a cab at the front and a long box behind,

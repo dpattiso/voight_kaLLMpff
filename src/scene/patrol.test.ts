@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { seededRng } from '../sim/rng';
-import { PATROL, designs, patrol } from './craft';
+import { type Lamp, PATROL, PATROL_LAMPS, designs, patrol } from './craft';
 import { EYE, PATROLS, Traffic } from './Traffic';
 import { WINDOW } from './windowPattern';
 
@@ -28,46 +28,103 @@ describe('a police flyer', () => {
     expect(quiet.lamps.every((l) => !l.flash)).toBe(true);
   });
 
-  it('on a call, has a red lamp and a blue one on its roof that take turns, and a white one between them', () => {
-    const quiet = patrol(false),
-      onCall = patrol(true);
-    const beacons = onCall.lamps.filter((l) => l.flash);
-    expect(onCall.lamps.length - quiet.lamps.length).toBe(beacons.length);
-    expect(beacons).toHaveLength(3);
-    const [red, blue, white] = beacons;
-    expect(red.color[0]).toBeGreaterThan(5 * red.color[2]);
-    expect(blue.color[2]).toBeGreaterThan(5 * blue.color[0]);
-    expect(Math.min(...white.color) / Math.max(...white.color)).toBeGreaterThan(0.75);
-    // the two take turns: half a flash apart, at one pace
+  /** Every lamp of a design as it is fitted: one given off the centre line is on both sides. */
+  const fitted = (lamps: Lamp[]) =>
+    lamps.flatMap((l) => (l.at[2] === 0 ? [l] : [l, { ...l, at: [l.at[0], l.at[1], -l.at[2]] as Lamp['at'] }]));
+  const hue = (c: readonly number[]) =>
+    c[0] > 4 * c[2] ? 'red' : c[2] > 4 * c[0] ? 'blue' : c[0] > c[2] * 1.5 ? 'warm' : 'white';
+
+  it('on a call, has five lamps across its roof: red, blue, warm white, blue, red', () => {
+    const roof = fitted(patrol(true).lamps)
+      .filter((l) => l.at[1] > 0.6)
+      .sort((a, b) => a.at[2] - b.at[2]);
+    expect(roof.map((l) => hue(l.color))).toEqual(['red', 'blue', 'warm', 'blue', 'red']);
+    // in a row from one side to the other, evenly, on the bar
+    for (const l of roof) expect(l.at[0]).toBe(PATROL_LAMPS.bar);
+    for (let i = 1; i < roof.length; i++) expect(roof[i].at[2] - roof[i - 1].at[2]).toBeCloseTo(PATROL_LAMPS.apart, 9);
+    expect(4 * PATROL_LAMPS.apart).toBeLessThan(1.3); // (no wider than the craft)
+    // the reds and the blues take turns: half a flash apart, at one pace, and never lit together
+    const red = roof[0],
+      blue = roof[1];
     expect(red.flash).toBe(PATROL.flashes);
     expect(blue.flash).toBe(PATROL.flashes);
     expect(Math.abs((blue.phase ?? 0) - (red.phase ?? 0))).toBeCloseTo(Math.PI, 9);
-    // (a lamp is lit for the part of its turn where the sine of it stands over 0.2: the two are never lit together)
     for (let t = 0; t < 1; t += 0.01) {
       const lit = (phase: number) => Math.sin(t * 2 * Math.PI + phase) > 0.2;
       expect(lit(red.phase!) && lit(blue.phase!)).toBe(false);
     }
-    // two or three times a second: a beacon, not a flicker
     expect(PATROL.flashes).toBeGreaterThan(1.5);
     expect(PATROL.flashes).toBeLessThan(4);
-    // and all of them are up on the roof
-    for (const l of beacons) expect(l.at[1]).toBeGreaterThan(0.6);
+    // quiet, the roof is dark: the bar is there and nothing on it is lit
+    expect(fitted(patrol(false).lamps).some((l) => l.at[1] > 0.6)).toBe(false);
+  });
+
+  it('on a call, has a red and a blue underneath at each of its four corners, dimmer than the roof', () => {
+    const lamps = fitted(patrol(true).lamps);
+    const under = lamps.filter((l) => l.at[1] < -0.2 && l.flash);
+    expect(under).toHaveLength(8);
+    for (const front of [true, false])
+      for (const side of [1, -1]) {
+        const corner = under.filter((l) => l.at[0] > 0 === front && Math.sign(l.at[2]) === side);
+        expect(corner.map((l) => hue(l.color)).sort()).toEqual(['blue', 'red']);
+        // (the two of a corner take turns, as the roof's do)
+        expect(Math.abs(corner[0].phase! - corner[1].phase!)).toBeCloseTo(Math.PI, 9);
+      }
+    // well apart: the front ones under the nose, the back ones under the tail, out toward either side
+    expect(Math.max(...under.map((l) => l.at[0])) - Math.min(...under.map((l) => l.at[0]))).toBeGreaterThan(1.8);
+    for (const l of under) expect(Math.abs(l.at[2])).toBeGreaterThan(0.35);
+    // dimmer than the roof's, by a good half and more; and smaller
+    const roofRed = lamps.find((l) => l.at[1] > 0.6 && hue(l.color) === 'red')!;
+    for (const l of under) {
+      expect(Math.max(...l.color)).toBeLessThan(0.5 * Math.max(...roofRed.color));
+      expect(Math.max(...l.color)).toBeGreaterThan(0.2 * Math.max(...roofRed.color));
+      expect(l.size).toBeLessThan(roofRed.size);
+      expect(l.round).toBe(true);
+    }
+    expect(PATROL_LAMPS.under).toBeLessThan(0.5);
+    // front and back begin the other way about
+    const first = (front: boolean) => under.find((l) => l.at[0] > 0 === front && hue(l.color) === 'red')!.phase!;
+    expect(Math.abs(first(true) - first(false))).toBeCloseTo(Math.PI, 9);
+    // and none of them when it is not on a call
+    expect(fitted(patrol(false).lamps).some((l) => l.flash)).toBe(false);
+  });
+
+  it('has one great white headlamp in the middle of its nose, and a warm white lamp on the side of each front wheel', () => {
+    for (const onCall of [true, false]) {
+      const lamps = fitted(patrol(onCall).lamps);
+      const steady = lamps.filter((l) => !l.flash);
+      // the headlamp: on the centre line, in the nose between the wheels' arms, the biggest lamp it has, and white
+      const head = steady.find((l) => l.at[2] === 0)!;
+      expect(head.at[0]).toBeGreaterThan(1.4);
+      expect(head.at[0]).toBeLessThan(2.0); // (behind the wheels, which are out ahead of it)
+      expect(head.size).toBe(Math.max(...lamps.map((l) => l.size)));
+      expect(hue(head.color)).toBe('white');
+      expect(Math.min(...head.color)).toBeGreaterThan(25);
+      // the wheels': one each side, out at the wheel, on its outer face, warm
+      const wheels = steady.filter((l) => l.at[0] > 1.9);
+      expect(wheels).toHaveLength(2);
+      expect(wheels[0].at[2]).toBe(-wheels[1].at[2]);
+      for (const l of wheels) {
+        expect(Math.abs(l.at[2])).toBeGreaterThan(0.7);
+        expect(hue(l.color)).toBe('warm');
+        expect(l.round).toBe(true);
+      }
+      // (and a red one each side at the tail, as any craft has)
+      expect(steady.filter((l) => l.at[0] < -1.4).map((l) => hue(l.color))).toEqual(['red', 'red']);
+    }
   });
 
   it("has lamps that are seen from all round, and are far brighter than an ordinary craft's", () => {
     const onCall = patrol(true);
     const ordinary = Math.max(...designs().flatMap((d) => d.lamps.map((l) => Math.max(...l.color))));
-    const beacons = onCall.lamps.filter((l) => l.flash === PATROL.flashes);
-    for (const l of beacons) {
+    const roof = onCall.lamps.filter((l) => l.at[1] > 0.6 && l.flash === PATROL.flashes);
+    expect(roof).toHaveLength(2);
+    for (const l of roof) {
       expect(l.round).toBe(true);
       expect(Math.max(...l.color)).toBeGreaterThan(3 * ordinary);
     }
-    // its headlamps too: coming on, they are what is seen of it, one in each wheel's housing and far apart
-    const head = onCall.lamps[0];
-    expect(head.round).toBe(true);
-    expect(head.at[0]).toBeGreaterThan(2.2);
-    expect(Math.abs(head.at[2])).toBeGreaterThan(0.4);
-    expect(Math.min(...head.color)).toBeGreaterThan(1.5 * Math.min(...designs()[0].lamps[0].color));
+    // its headlamp too: coming on, it is what is seen of it first
+    expect(Math.min(...onCall.lamps[0].color)).toBeGreaterThan(2 * Math.max(...designs()[0].lamps[0].color));
     // (and in the air, a lamp that is seen from all round faces no one way: its glare is not put out for being seen from ahead)
     const traffic = new Traffic(seededRng(3));
     traffic.density = 0;
@@ -179,8 +236,8 @@ describe('a police flyer', () => {
       expect(it.lamps.some((l) => l.flash === PATROL.flashes)).toBe(lit);
       if (lit) {
         // its red and blue begin half a turn apart, as they were told to (every other lamp out there begins where it likes)
-        const turns = it.lamps.filter((l) => l.flash === PATROL.flashes).map((l) => l.phase);
-        expect(new Set(turns.map((p) => p.toFixed(6))).size).toBe(2);
+        const turns = it.lamps.filter((l) => l.flash === PATROL.flashes).map((l) => l.phase % (2 * Math.PI));
+        expect(new Set(turns.map((p) => p.toFixed(4))).size).toBe(2);
       }
     }
     // the police draw on numbers of their own: with or without one sent, the next ordinary craft is the same
