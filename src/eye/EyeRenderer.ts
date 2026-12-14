@@ -3,7 +3,13 @@ import * as THREE from 'three';
 import { individualLook } from './look';
 import type { LightState } from '../scene/LightRig';
 import { DOOR, PANE_GLOW, SHADE_LETS } from '../scene/Corridor';
-import { WINDOW_CENTRE, inTheEyesPicture, placeInTheEyesPicture, wayInTheEyesPicture } from '../scene/layout';
+import {
+  WINDOW_CENTRE,
+  asTheLensHasIt,
+  inTheEyesPicture,
+  placeInTheEyesPicture,
+  wayInTheEyesPicture,
+} from '../scene/layout';
 import type { Biometrics } from '../sim/SubjectSim';
 import {
   FIBRE_SIZE,
@@ -121,17 +127,20 @@ const SCOPE_ACROSS = 1.72;
 export const SCOPE_STOPS = -1.81;
 /**
  * The machine's own screen: how much of the eye its picture takes in (1 was the whole opening, lids and all,
- * with a good deal of bare brow over it), how high it is aimed, and how much of the way it goes after the iris.
+ * with a good deal of bare brow over it), how high it is aimed (at the pupil: no higher and no lower), and how
+ * much of the way it goes after the iris.
  */
 export const MONITOR_TAKES_IN = 0.77;
-export const MONITOR_AIM_Y = -0.03;
+export const MONITOR_AIM_Y = 0;
+/** Where the pupil is across the picture, with the head at rest and the eye on the lens: what the lens is pointed at. */
+export const PUPIL_AT = 0.16;
 export const MONITOR_FOLLOWS = 0.5;
 /** How far in the scope is when it is first put to the eye: closer than its widest, which is there to be backed out to. */
 export const SCOPE_STARTS = 1.7;
 /** The middle of the eye from corner to corner, across the picture: where the scope looks with its limits off. */
 const EYE_MIDDLE = 0.19;
 /** How high the widest view is aimed, in the eye's units. */
-const SCOPE_AIM_Y = 0.1;
+const SCOPE_AIM_Y = 0;
 
 /** Half the height of the scope's widest view, for a picture of this shape. */
 export function scopeWide(aspect: number): number {
@@ -593,8 +602,9 @@ export class EyeRenderer {
       uColInner: { value: new THREE.Vector3() },
       uColOuter: { value: new THREE.Vector3() },
       uColRim: { value: new THREE.Vector3() },
-      uKeyDir: { value: WINDOW_LIGHT.clone() },
-      uWindowDir: { value: WINDOW_SEEN.clone() },
+      // (the room's lights are given as the head has them; the lens looks up at the eye from a little below)
+      uKeyDir: { value: asTheLensHasIt(WINDOW_LIGHT.clone()) },
+      uWindowDir: { value: asTheLensHasIt(WINDOW_SEEN.clone()) },
       uKeyCol: { value: new THREE.Vector3(1.3, 1.22, 1.1) },
       uSweepDir: { value: new THREE.Vector3(0.6, 0.3, 0.74) },
       uSweepCol: { value: new THREE.Vector3() },
@@ -602,7 +612,7 @@ export class EyeRenderer {
       uEmberCol: { value: new THREE.Vector3() },
       uLampDir: { value: MACHINE_LAMP.clone() },
       uLampCol: { value: new THREE.Vector3() },
-      uTopDir: { value: LIGHT_OVERHEAD.clone() },
+      uTopDir: { value: asTheLensHasIt(LIGHT_OVERHEAD.clone()) },
       uTopCol: { value: new THREE.Vector3() },
       uBlinds: { value: 0 },
       uSkin: { value: new THREE.Vector3() },
@@ -1059,7 +1069,7 @@ export class EyeRenderer {
     const now = this.pose();
     // Wide, the whole eye sits clear of the examiner's panels. Close in, the lens follows the iris,
     // and the examiner can move it about within what the wide view takes in.
-    const irisX = now.headX + (0.16 + now.gazeX) * now.headScale;
+    const irisX = now.headX + (PUPIL_AT + now.gazeX) * now.headScale;
     const irisY = now.headY + now.gazeY * now.headScale;
     const { x, y, scale, panX, panY } = scopeFraming(
       shot.zoom,
@@ -1163,7 +1173,7 @@ export class EyeRenderer {
     this.aim(
       this.target.width,
       this.target.height,
-      MONITOR_FOLLOWS * (now.headX + now.gazeX * now.headScale),
+      PUPIL_AT * now.headScale + MONITOR_FOLLOWS * (now.headX + now.gazeX * now.headScale),
       MONITOR_FOLLOWS * (now.headY + now.gazeY * now.headScale) + MONITOR_AIM_Y,
       MONITOR_TAKES_IN,
     );

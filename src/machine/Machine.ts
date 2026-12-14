@@ -1,5 +1,5 @@
 import { LENS, MACHINE, SUBJECT } from '../scene/layout';
-import { ARM, BODY } from './body';
+import { ARM, BODY, SHOULDER } from './body';
 import { weather, weathered } from './finish';
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
@@ -188,6 +188,27 @@ function makeScuffTexture(): THREE.CanvasTexture {
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
   tex.anisotropy = 8;
   return tex;
+}
+
+/** One of two leads twisted together about a line. */
+class Strand extends THREE.Curve<THREE.Vector3> {
+  constructor(
+    private readonly line: THREE.Curve<THREE.Vector3>,
+    private readonly turn: number,
+  ) {
+    super();
+  }
+  override getPoint(t: number, target = new THREE.Vector3()): THREE.Vector3 {
+    const at = this.line.getPoint(t);
+    const way = this.line.getTangent(t);
+    const side = new THREE.Vector3().crossVectors(way, new THREE.Vector3(0, 1, 0)).normalize();
+    const up = new THREE.Vector3().crossVectors(side, way);
+    const angle = t * 46 + this.turn;
+    return target
+      .copy(at)
+      .addScaledVector(side, 0.028 * Math.cos(angle))
+      .addScaledVector(up, 0.028 * Math.sin(angle));
+  }
 }
 
 export class Machine {
@@ -417,9 +438,9 @@ export class Machine {
     if (typeof document === 'undefined') return; // (nothing to draw lettering with)
     const base = 1.7 + 0.004,
       housing = 1.75 + 0.004;
-    // the maker's plate, on the dark panel above the grille
+    // the maker's plate, on the dark panel above the keys
     // (its makers' name: two names joined, as such instruments' are, and nobody's that ever made one)
-    this.legend(['LINDQVIST-MORROW', 'MODEL 4', 'SER 0472-B   24V 3A'], 2.385, 2.1, housing + 0.012, 0.74, 0.44, true);
+    this.legend(['LINDQVIST-MORROW', 'MODEL 4', 'SER 0472-B   24V 3A'], 2.385, 0.97, housing + 0.012, 0.74, 0.3, true);
     // the three keys
     this.legend(['CAL'], 2.02, 0.255, housing + 0.03, 0.26, 0.07);
     this.legend(['HOLD'], 2.38, 0.255, housing + 0.03, 0.26, 0.07);
@@ -484,6 +505,33 @@ export class Machine {
     this.box(6.46, 0.1, 4.46, 0, 0.07, -0.5, this.casingDark, 0.04); // plinth
     // main housing
     this.box(...BODY.housing, this.casing, 0.16);
+    // its shoulder: a low block, and the slope down to it from the housing's top
+    this.box(...BODY.shoulder, this.casing, 0.12);
+    {
+      const [w, h, d, x, , z] = BODY.shoulder;
+      const slope = new THREE.Shape();
+      slope.moveTo(x - w / 2 - 0.1, h - 0.1);
+      slope.lineTo(x + w / 2 - 0.03, h - 0.1);
+      slope.lineTo(x + w / 2 - 0.03, h + 0.04);
+      slope.lineTo(x - w / 2, SHOULDER.from);
+      slope.lineTo(x - w / 2 - 0.1, SHOULDER.from);
+      slope.closePath();
+      const wedge = new THREE.Mesh(
+        new THREE.ExtrudeGeometry(slope, { depth: d - 0.06, bevelEnabled: false }).toNonIndexed(),
+        this.casing,
+      );
+      wedge.position.z = z - d / 2 + 0.03;
+      this.group.add(wedge);
+    }
+    // the block behind the small monitors, and the keys on top of it: three small, and a long one
+    this.box(...BODY.keys, this.casingDark, 0.07);
+    {
+      const [, h, , x, y, z] = BODY.keys;
+      const top = y + h / 2;
+      for (let i = 0; i < 3; i++)
+        this.box(0.42, 0.07, 0.36, x - 0.7 + i * 0.56, top + 0.02, z - 0.22, this.matte, 0.025);
+      this.box(0.7, 0.07, 0.36, x + 0.6, top + 0.02, z + 0.28, this.matte, 0.025);
+    }
     this.box(...BODY.top, this.casingDark, 0.05); // top plate
     this.box(...BODY.cap, this.casing, 0.04);
     // ribs under the main screen
@@ -495,7 +543,7 @@ export class Machine {
     this.box(0.05, 0.5, 0.14, -0.86, 2.2, 0.9, this.chrome, 0.02);
     this.box(0.05, 0.5, 0.14, -0.86, 2.2, 0.1, this.chrome, 0.02);
     // seam strips
-    this.box(3.87, 0.02, 2.67, 1.075, 2.46, 0.425, this.matte, 0.008);
+    this.box(2.72, 0.02, 2.67, 0.5, 2.46, 0.425, this.matte, 0.008);
     this.box(6.42, 0.018, 4.42, 0, 0.82, -0.5, this.matte, 0.008);
   }
 
@@ -608,7 +656,7 @@ export class Machine {
     this.cyl(0.02, 0.1, -1.78, 0.32, z + 0.07, this.chrome);
     this.box(0.07, 0.16, 0.05, -1.3, 0.25, z + 0.04, this.chrome, 0.015);
 
-    // three square keys right of the main screen, with a speaker grille above
+    // three square keys right of the main screen, on the face of the housing's shoulder, with the maker's plate above
     const amber = this.glow(0xffb040, 2.6);
     const white = new THREE.MeshStandardMaterial({
       color: 0xd9d4c6,
@@ -621,17 +669,16 @@ export class Machine {
     this.box(0.28, 0.28, 0.07, 2.02, 0.5, hz + 0.03, amber, 0.03);
     this.box(0.28, 0.28, 0.07, 2.38, 0.5, hz + 0.03, white, 0.03);
     this.box(0.28, 0.28, 0.07, 2.74, 0.5, hz + 0.03, white, 0.03);
-    for (let i = 0; i < 9; i++) this.box(1.0, 0.026, 0.04, 2.38, 0.86 + i * 0.062, hz, this.chrome, 0.01);
     this.screws(
       [
-        [1.95, 2.6],
-        [2.82, 2.6],
-        [1.95, 1.6],
-        [2.82, 1.6],
+        [1.95, 1.14],
+        [2.82, 1.14],
+        [1.95, 0.8],
+        [2.82, 0.8],
       ],
       hz,
     );
-    this.box(0.9, 0.9, 0.02, 2.385, 2.1, hz - 0.005, this.casingDark, 0.008);
+    this.box(0.94, 0.4, 0.02, 2.385, 0.97, hz - 0.005, this.casingDark, 0.008);
     return { amber, redBar };
   }
 
@@ -656,18 +703,61 @@ export class Machine {
     const e = new THREE.Vector3(...ARM.elbow);
     // The lens is held out over the right-hand end of the table, to the subject's eye (see layout.ts).
     const h = this.group.worldToLocal(LENS.clone());
-    this.cyl(0.24, 0.3, a.x, a.y + 0.1, a.z, this.casingDark, 'y');
-    this.rod(a, e, ARM.upright, this.chrome);
-    this.rod(
-      a.clone().add(new THREE.Vector3(0.1, 0.4, 0.05)),
-      e.clone().add(new THREE.Vector3(0.1, -0.5, 0.05)),
-      0.03,
-      this.matte,
-    );
-    const elbow = new THREE.Mesh(new THREE.SphereGeometry(0.17, 32, 24), this.casingDark);
-    elbow.position.copy(e);
-    this.group.add(elbow);
-    this.rod(e, h, ARM.reach, this.chrome);
+    // The hinge on the base's corner: a bracket, and the link's own pin through it.
+    this.box(0.16, 0.5, 0.62, a.x - 0.05, a.y + 0.16, a.z, this.casingDark, 0.04);
+    // The link: a flat bar of bright metal from the hinge to the elbow, a pin through each end of it.
+    const along = e.clone().sub(a);
+    const link = new THREE.Mesh(new RoundedBoxGeometry(along.length() + 0.36, 0.34, 0.07, 3, 0.03), this.chrome);
+    link.position.copy(a).add(e).multiplyScalar(0.5);
+    // (flat side out to the right, toward the subject: its length along the arm, its width in the upright plane the arm lies in)
+    const out = new THREE.Vector3().crossVectors(along, new THREE.Vector3(0, 1, 0)).normalize();
+    const across = new THREE.Vector3().crossVectors(out, along).normalize();
+    link.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(along.clone().normalize(), across, out));
+    this.group.add(link);
+    for (const end of [a, e]) {
+      const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.13, 32), this.matte);
+      pin.position.copy(end);
+      pin.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), out);
+      const boss = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.17, 20), this.chrome);
+      boss.position.copy(end);
+      boss.quaternion.copy(pin.quaternion);
+      this.group.add(pin, boss);
+    }
+    // The rod, in one line with the link: a tube out of the elbow's clamp, and a thinner one out of that.
+    const toHead = h.clone().sub(e);
+    const clamp = new THREE.Mesh(new RoundedBoxGeometry(0.42, 0.26, 0.2, 3, 0.04), this.casingDark);
+    clamp.position.copy(e).addScaledVector(toHead, 0.06);
+    clamp.quaternion.copy(link.quaternion);
+    this.group.add(clamp);
+    const join = e.clone().addScaledVector(toHead, 0.5);
+    this.rod(e, join, ARM.upright, this.chrome);
+    this.rod(join, h, ARM.reach, this.chrome);
+    this.rod(join.clone().addScaledVector(toHead, -0.03), join.clone().addScaledVector(toHead, 0.03), 0.11, this.matte);
+    // Its lead: out of the back of the head, hanging in a slack curve, and in at the side of the bellows' box.
+    {
+      const [w, hh, , bx, by, bz] = BODY.bellows;
+      const into = new THREE.Vector3(bx + w / 2, by + hh * 0.2, bz - 0.2);
+      const from = h.clone().add(new THREE.Vector3(0.05, 0.2, -0.25));
+      const hangs = from
+        .clone()
+        .lerp(into, 0.55)
+        .add(new THREE.Vector3(0.45, -0.75, 0.1));
+      const lead = new THREE.CatmullRomCurve3([
+        from,
+        from
+          .clone()
+          .lerp(hangs, 0.45)
+          .add(new THREE.Vector3(0.2, 0.1, -0.1)),
+        hangs,
+        into.clone().add(new THREE.Vector3(0.3, -0.05, 0)),
+        into,
+      ]);
+      // (two leads twisted together, as it is on the thing itself)
+      for (const turn of [0, Math.PI]) {
+        const strand = new Strand(lead, turn);
+        this.group.add(new THREE.Mesh(new THREE.TubeGeometry(strand, 160, 0.024, 6), this.matte));
+      }
+    }
     // sensor head: its lens faces the subject, so the examiner sees it from the side
     const head = new THREE.Group();
     head.position.copy(h);
@@ -686,7 +776,22 @@ export class Machine {
     const lamp = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.05, 24), this.glow(0xffdca0, 3.5));
     lamp.rotation.x = Math.PI / 2;
     lamp.position.set(0.17, -0.13, 0.32);
-    head.add(body, barrel, cap, ledDot, lamp);
+    // the ring the lens looks through: most of a circle, open underneath, standing off the head on two posts
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.035, 12, 48, Math.PI * 1.55), this.casingDark);
+    ring.rotation.z = -Math.PI * 0.275;
+    ring.position.z = 0.6;
+    const posts = [-1, 1].map((side) => {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.36, 12), this.casingDark);
+      post.rotation.x = Math.PI / 2;
+      post.position.set(side * 0.2, 0.275, 0.44);
+      return post;
+    });
+    // the works on the back of it: a block above and one behind, and the gland the lead comes out of
+    const works = new THREE.Mesh(new RoundedBoxGeometry(0.34, 0.2, 0.4, 3, 0.03), this.casingDark);
+    works.position.set(0, 0.22, -0.2);
+    const back = new THREE.Mesh(new RoundedBoxGeometry(0.4, 0.34, 0.2, 3, 0.03), this.matte);
+    back.position.set(0, -0.02, -0.4);
+    head.add(body, barrel, cap, ledDot, lamp, ring, ...posts, works, back);
     return ledMat;
   }
 

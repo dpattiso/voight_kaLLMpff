@@ -368,6 +368,11 @@ void main() {
   float sags = uAge * uAge * (0.10 + 0.08 * smoothstep(0.3, 0.75, m));
   float cutUp = lidUpper(m, own.y) * (1.0 - droops), cutUpJoin = lidUpper(mJoin, own.y);
   float cutLo = LOWER_DEEPER * lidLower(m, own.z) * (1.0 + sags), cutLoJoin = LOWER_DEEPER * lidLower(mJoin, own.z);
+  // (The lens is below the eye and looks up at it, and the eye looks down into the lens. The upper lid
+  // goes down with the eye, and is where it was over the iris; the lower lid goes down much less, and
+  // from below its edge stands higher against the eye: it comes up toward the pupil.)
+  cutLo *= FROM_BELOW.x;
+  cutLoJoin *= FROM_BELOW.x;
   float openUp = mix((upH * cutUpJoin + 0.05 * bayJoin) * nose, upH * cutUp + 0.05 * bay, joined);
   float lowering = loH * mix(1.0, 0.78, b);                                       // the lower lid rises a little on a blink
   float openLo = mix(
@@ -1060,6 +1065,9 @@ float lidLower(float m, float mine) {
 }
 // (a trim on how deep the lower lid is cut, for building: none)
 const float LOWER_DEEPER = 1.0;
+// The eye as the lens has it from a little below: x how much of its depth below the corners the lower lid keeps,
+// y how much longer the upper lashes are seen to be (they stand out toward the lens, and from under them more of their length shows).
+const vec2 FROM_BELOW = vec2(0.9, 1.16);
 // how far above the lashes the crease of a plain double lid stands, with the eye open
 const float CREASE_STANDS = 0.42;
 // Where the plica's free edge meets the lids, and where the caruncle sits, across the picture.
@@ -1960,7 +1968,7 @@ const LID_SHADOWS = /* glsl */ `
   float edgeW = LASH_ROOT * (1.0 - 0.6 * b);
   float lashThick = 1.3 + 1.0 * uLash;                        // mascara thickens and lengthens them
   // (and they run longer toward the outer corner; but not, under any amount of mascara, past a centimetre as the lens sees them)
-  float lashLong = min(LASHES_LONG * (1.25 + 0.65 * uLash) * (0.72 + 0.6 * u) * uLashForm.y, 3.6);
+  float lashLong = min(LASHES_LONG * (1.25 + 0.65 * uLash) * (0.72 + 0.6 * u) * uLashForm.y, 3.6) * FROM_BELOW.y;
   // The upper lashes come forward off the lid and curl up over it. They turn
   // with the lid as it closes: 1 swept up, 0 pointing straight at the lens,
   // -1 lying down over the cheek on a closed eye.

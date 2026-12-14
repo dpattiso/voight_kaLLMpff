@@ -41,6 +41,10 @@ describe('a police flyer', () => {
     expect(roof.map((l) => hue(l.color))).toEqual(['red', 'blue', 'warm', 'blue', 'red']);
     // in a row from one side to the other, evenly, on the bar
     for (const l of roof) expect(l.at[0]).toBe(PATROL_LAMPS.bar);
+    // (the middle one stands fifteen centimetres above the others: the craft is some five metres long, and four units)
+    expect(roof[2].at[1] - roof[1].at[1]).toBeCloseTo(PATROL_LAMPS.raised + 0.01, 9);
+    expect(PATROL_LAMPS.raised * (5 / 4)).toBeCloseTo(0.15, 9);
+    expect(roof[0].at[1]).toBe(roof[1].at[1]);
     for (let i = 1; i < roof.length; i++) expect(roof[i].at[2] - roof[i - 1].at[2]).toBeCloseTo(PATROL_LAMPS.apart, 9);
     expect(4 * PATROL_LAMPS.apart).toBeLessThan(1.3); // (no wider than the craft)
     // the reds and the blues take turns: half a flash apart, at one pace, and never lit together
@@ -59,7 +63,7 @@ describe('a police flyer', () => {
     expect(fitted(patrol(false).lamps).some((l) => l.at[1] > 0.6)).toBe(false);
   });
 
-  it('on a call, has a red and a blue underneath at each of its four corners, dimmer than the roof', () => {
+  it('on a call, has a strip of red and blue across it underneath, front and back, dimmer than the roof', () => {
     const lamps = fitted(patrol(true).lamps);
     const under = lamps.filter((l) => l.at[1] < -0.2 && l.flash);
     expect(under).toHaveLength(8);
@@ -72,7 +76,15 @@ describe('a police flyer', () => {
       }
     // well apart: the front ones under the nose, the back ones under the tail, out toward either side
     expect(Math.max(...under.map((l) => l.at[0])) - Math.min(...under.map((l) => l.at[0]))).toBeGreaterThan(1.8);
-    for (const l of under) expect(Math.abs(l.at[2])).toBeGreaterThan(0.35);
+    // each is a strip across it: four in a row from side to side, red, blue, blue, red, and no two further apart than a lamp or so
+    for (const front of [true, false]) {
+      const strip = under.filter((l) => l.at[0] > 0 === front).sort((a, b) => a.at[2] - b.at[2]);
+      expect(new Set(strip.map((l) => l.at[0])).size).toBe(1);
+      expect(new Set(strip.map((l) => l.at[1])).size).toBe(1);
+      expect(strip.map((l) => hue(l.color))).toEqual(['red', 'blue', 'blue', 'red']);
+      for (let i = 1; i < 4; i++) expect(strip[i].at[2] - strip[i - 1].at[2]).toBeLessThan(0.45);
+      expect(strip[3].at[2] - strip[0].at[2]).toBeGreaterThan(0.7);
+    }
     // dimmer than the roof's, by a good half and more; and smaller
     const roofRed = lamps.find((l) => l.at[1] > 0.6 && hue(l.color) === 'red')!;
     for (const l of under) {

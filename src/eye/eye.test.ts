@@ -1386,7 +1386,8 @@ describe('hair, seen close', () => {
     expect(0.3 * bare * 7.5).toBeGreaterThan(4.5);
     expect(0.3 * bare * 7.5).toBeLessThan(7);
     // never past a centimetre, whatever is painted on them
-    expect(eyeFragment).toMatch(/float lashLong = min\(LASHES_LONG \* [^;]*, 3\.6\);/);
+    // (and seen from a little below, as the lens sees them, a sixth longer: they stand out toward it)
+    expect(eyeFragment).toMatch(/float lashLong = min\(LASHES_LONG \* [^;]*, 3\.6\) \* FROM_BELOW\.y;/);
     expect(0.3 * 3.6 * 7.5).toBeLessThan(10);
     // the lower ones are shorter than the upper, but not a third of them
     const lowerLong = lower * (0.09 + 0.07) * 7.5;

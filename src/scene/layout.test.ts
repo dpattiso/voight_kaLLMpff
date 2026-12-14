@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import {
+  EyeRenderer,
+  MONITOR_AIM_Y,
+  PUPIL_AT,
   WINDOW_LIGHT,
   WINDOW_SEEN,
   WINDOW_SPAN,
@@ -12,6 +15,7 @@ import {
   SCOPE_STOPS,
   SCOPE_WIDE,
 } from '../eye/EyeRenderer';
+import { eyeFragment } from '../eye/eyeShader';
 import { seededRng } from '../sim/rng';
 import {
   PUFF_HIDES,
@@ -30,8 +34,10 @@ import {
   EXAMINER,
   MACHINE,
   LENS,
+  LENS_LOOKS_UP,
   SUBJECT,
   WINDOW_CENTRE,
+  asTheLensHasIt,
   bearingFromTheSeat,
   fromTheSeat,
   gazeAcross,
@@ -51,7 +57,38 @@ describe('the room as it is set out', () => {
     expect(lens.x).toBeCloseTo(0, 6);
     expect(lens.z).toBeGreaterThan(3);
     expect(lens.z).toBeLessThan(5); // 30 to 50 cm
-    expect(Math.abs(lens.y)).toBeLessThan(0.3); // level with the eye
+    // ten centimetres lower than it was, which was level with the eye: so it looks up at the eye, a little
+    expect(lens.y).toBeCloseTo(-0.9, 6);
+    expect(degrees(LENS_LOOKS_UP)).toBeGreaterThan(9);
+    expect(degrees(LENS_LOOKS_UP)).toBeLessThan(16);
+    expect(Math.tan(LENS_LOOKS_UP)).toBeCloseTo(0.9 / lens.z, 6);
+  });
+
+  it('gives the eye its lights as the lens has them, from below, and points the lens at the pupil', () => {
+    // what is level with the eye and straight in front of it is above the middle of the lens's picture
+    const ahead = asTheLensHasIt(new THREE.Vector3(0, 0, 1));
+    expect(ahead.y).toBeCloseTo(Math.sin(LENS_LOOKS_UP), 9);
+    expect(ahead.length()).toBeCloseTo(1, 9);
+    // the way to the lens itself is the middle of it
+    const toLens = asTheLensHasIt(new THREE.Vector3(0, -Math.sin(LENS_LOOKS_UP), Math.cos(LENS_LOOKS_UP)));
+    expect(toLens.x).toBeCloseTo(0, 9);
+    expect(toLens.y).toBeCloseTo(0, 9);
+    expect(toLens.z).toBeCloseTo(1, 9);
+    // the eye's lights are turned so, and are still of unit length
+    const eye = new EyeRenderer();
+    const key = eye.uniforms.uKeyDir.value as THREE.Vector3;
+    expect(key.distanceTo(asTheLensHasIt(WINDOW_LIGHT.clone()))).toBeLessThan(1e-9);
+    expect(key.length()).toBeCloseTo(1, 3);
+    expect((eye.uniforms.uWindowDir.value as THREE.Vector3).y).toBeGreaterThan(WINDOW_SEEN.y);
+    // the monitor's picture has the pupil in its middle, with the head at rest: across, and up and down
+    expect(PUPIL_AT).toBe(0.16);
+    expect(eyeFragment).toContain('const float EYE_X = 0.16;');
+    expect(MONITOR_AIM_Y).toBe(0);
+    // and seen from below, the lower lid's edge stands a little higher against the eye
+    const below = /const vec2 FROM_BELOW = vec2\(([\d.]+), ([\d.]+)\);/.exec(eyeFragment)!;
+    expect(Number(below[1])).toBeLessThan(0.95);
+    expect(Number(below[1])).toBeGreaterThan(0.75);
+    expect(eyeFragment).toContain('cutLo *= FROM_BELOW.x;');
   });
 
   it('puts the window in front of the subject and to their right, where they can see all of it', () => {

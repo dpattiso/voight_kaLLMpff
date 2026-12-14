@@ -380,7 +380,9 @@ export function patrol(onCall: boolean): Design {
       // (five of them, in a row from one side to the other)
       ...mirrored(ball(0.085, 0.08, 0.085, [PATROL_LAMPS.bar, 0.64, 2 * PATROL_LAMPS.apart])),
       ...mirrored(ball(0.085, 0.08, 0.085, [PATROL_LAMPS.bar, 0.64, PATROL_LAMPS.apart])),
-      ball(0.085, 0.08, 0.085, [PATROL_LAMPS.bar, 0.64, 0]),
+      // (the middle one on a post, above the rest)
+      rod(PATROL_LAMPS.raised, 0.03, [PATROL_LAMPS.bar, 0.64 + PATROL_LAMPS.raised / 2, 0]),
+      ball(0.085, 0.08, 0.085, [PATROL_LAMPS.bar, 0.64 + PATROL_LAMPS.raised, 0]),
       // the housing of the great lamp in its nose, between the wheels' arms
       ball(0.2, 0.17, 0.24, [1.42, -0.04, 0]),
       // a lip across the tail, and the lift rings underneath
@@ -423,13 +425,14 @@ export function patrol(onCall: boolean): Design {
               round: true,
             },
             {
-              at: [PATROL_LAMPS.bar, 0.69, 0],
+              at: [PATROL_LAMPS.bar, 0.69 + PATROL_LAMPS.raised, 0],
               size: 0.13,
               color: PATROL_LAMPS.warm,
               flash: 2.3 * PATROL.flashes,
               phase: 1,
             },
-            // underneath: front, and back (which begin the other way about, so that the whole of it is never one colour)
+            // underneath: a strip of them across it at the front, and another at the back (which begins the
+            // other way about, so that the whole of it is never one colour): red, blue, blue, red
             ...(
               [
                 [1.0, 0],
@@ -437,7 +440,7 @@ export function patrol(onCall: boolean): Design {
               ] as const
             ).flatMap(([x, turn]): Lamp[] => [
               {
-                at: [x, -0.27, 0.5],
+                at: [x, -0.27, PATROL_LAMPS.strip[1]],
                 size: 0.1,
                 color: dim(PATROL_LAMPS.red),
                 flash: PATROL.flashes,
@@ -445,7 +448,7 @@ export function patrol(onCall: boolean): Design {
                 round: true,
               },
               {
-                at: [x - 0.2, -0.27, 0.5],
+                at: [x, -0.27, PATROL_LAMPS.strip[0]],
                 size: 0.1,
                 color: dim(PATROL_LAMPS.blue),
                 flash: PATROL.flashes,
@@ -465,9 +468,24 @@ export const PATROL = { flashes: 2.6 };
  * that bar are; their colours; and how bright the ones underneath are beside the roof's.
  */
 type Rgb = [number, number, number];
-export const PATROL_LAMPS: { bar: number; apart: number; red: Rgb; blue: Rgb; warm: Rgb; head: Rgb; under: number } = {
+export const PATROL_LAMPS: {
+  bar: number;
+  apart: number;
+  raised: number;
+  strip: [number, number];
+  red: Rgb;
+  blue: Rgb;
+  warm: Rgb;
+  head: Rgb;
+  under: number;
+} = {
   bar: -0.52,
   apart: 0.21,
+  // how far above the others the roof's middle lamp stands: fifteen centimetres (the craft is some five
+  // metres long, and four of these units)
+  raised: 0.12,
+  // how far out from the middle the lamps of a strip underneath are, each side: the blue, then the red
+  strip: [0.2, 0.41],
   red: [44, 3, 1.5],
   blue: [3, 9, 46],
   warm: [30, 24, 14],

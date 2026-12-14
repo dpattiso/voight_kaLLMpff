@@ -43,8 +43,23 @@ import { WINDOW } from './windowPattern';
 export const EXAMINER = new THREE.Vector3(0.3, 1.75, 11.2);
 /** The subject's left eye. */
 export const SUBJECT = new THREE.Vector3(7.0, 4.0, 2.5);
-/** The lens at the end of the machine's arm, which looks at that eye. */
-export const LENS = new THREE.Vector3(4.41, 4.1, -0.54);
+/**
+ * The lens at the end of the machine's arm, which looks at that eye: at the middle of its pupil.
+ * It is held a hand's breadth lower than the eye (it was level with it), and so looks up at it a little.
+ */
+export const LENS = new THREE.Vector3(4.41, 3.1, -0.54);
+/** How far up the lens looks to see the eye, in radians. */
+export const LENS_LOOKS_UP = Math.atan2(SUBJECT.y - LENS.y, Math.hypot(SUBJECT.x - LENS.x, SUBJECT.z - LENS.z));
+/**
+ * A way that was given as the subject's head has it (y straight up, z level and toward the lens), as
+ * the lens has it, looking up from below: what is level with the eye and in front of it is above
+ * the middle of the lens's picture, and what is overhead is a little behind it.
+ */
+export function asTheLensHasIt(way: THREE.Vector3): THREE.Vector3 {
+  const c = Math.cos(LENS_LOOKS_UP),
+    s = Math.sin(LENS_LOOKS_UP);
+  return way.set(way.x, way.y * c + way.z * s, way.z * c - way.y * s);
+}
 
 /**
  * How the machine stands on the table. Nobody sets a thing down dead square: it is turned a

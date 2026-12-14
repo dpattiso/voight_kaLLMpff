@@ -422,6 +422,10 @@ resize();
 // backquote key (top left of the keyboard) brings it up and puts it away again.
 // With ?debug in the address it is there from the start.
 const DEBUG = new URLSearchParams(window.location.search).has('debug');
+const CAMERA_PUT = ((): number[] | undefined => {
+  const put = DEBUG ? new URLSearchParams(window.location.search).get('cam')?.split(',').map(Number) : undefined;
+  return put?.length === 6 && put.every(Number.isFinite) ? put : undefined;
+})();
 const gui = new GUI({ title: 'VK debug' });
 gui.close();
 let consoleShown = DEBUG;
@@ -1595,6 +1599,11 @@ function frame(): void {
   camera.position.lerpVectors(roomCamera, closeNow, push);
   aim.lerpVectors(lookAt, aim, push);
   camera.lookAt(aim);
+  // (?debug&cam=x,y,z,ax,ay,az: the camera put somewhere else and aimed, to look at the room from where the game never does)
+  if (CAMERA_PUT) {
+    camera.position.set(CAMERA_PUT[0], CAMERA_PUT[1], CAMERA_PUT[2]);
+    camera.lookAt(CAMERA_PUT[3], CAMERA_PUT[4], CAMERA_PUT[5]);
+  }
 
   // ?debug&eye shows the eye texture alone, full screen
   if (EYE_ONLY) eye.renderToScreen(renderer, EYE_TAKES_IN, EYE_AT);
