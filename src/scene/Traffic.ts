@@ -1,7 +1,7 @@
 import { EXAMINER } from './layout';
 import * as THREE from 'three';
-import type { Rng } from '../sim/rng';
-import { AMBER, HEAD, TAIL, bargeBody, designs, haulerBody, type Design } from './craft';
+import { type Rng, seededRng } from '../sim/rng';
+import { AMBER, HEAD, TAIL, bargeBody, designs, haulerBody, patrol, type Design } from './craft';
 import { OUTSIDE_LAYER, WALL, WINDOW } from './windowPattern';
 
 // The traffic outside the window. Every craft is a real object flying a path
@@ -9,6 +9,12 @@ import { OUTSIDE_LAYER, WALL, WINDOW } from './windowPattern';
 //
 //   near lanes    speeders tearing past just outside, left to right or right
 //                 to left, some peeling away upward as they go;
+//   the police    every couple of minutes a police flyer: slower than the rest and
+//                 never in a straight line. It swings in past the window and out
+//                 again; or comes on out of the distance, head on, and turns
+//                 across the glass at the last; or goes by and away into the city
+//                 until it is a point. On a call, the lamps on its roof are going,
+//                 red and blue by turns;
 //   middle air    others crossing further off, smaller and slower to the eye;
 //   far lanes     a steady stream a long way out, mostly lights;
 //   the hauler    rarely, something very large and very slow: a municipal
@@ -598,7 +604,23 @@ function visitPoint(visit: Visit, clock: number, into: THREE.Vector3): THREE.Vec
 }
 
 /** How many flights are drawn before giving up for now. */
-const TRIES = { near: 6, middle: 6, far: 40, great: 12 };
+const TRIES = { near: 6, middle: 6, far: 40, great: 12, patrol: 10 };
+
+/** How a police flyer goes by: past the window; out of the distance to it; or from it away into the distance. */
+export type PatrolFlight = 'pass' | 'arrive' | 'depart';
+/**
+ * The police: how long between one and the next (seconds, at the usual density of traffic); how many
+ * of them have their roof lamps going; how many go past, and how many come on out of the distance
+ * (the rest go away into it); and how long a pass takes from end to end, and a flight to or from far off.
+ */
+export const PATROLS = {
+  every: [70, 170],
+  onCall: 0.45,
+  pass: 0.45,
+  arrives: 0.25,
+  passes: [8, 11],
+  farFlight: [12, 16],
+};
 
 export class Traffic {
   readonly group = new THREE.Group();
@@ -697,6 +719,9 @@ export class Traffic {
     this.nextMiddle = 2 + 4 * rng();
     this.nextHauler = HAULER_EVERY * (0.7 + 0.3 * rng());
     this.nextBarge = 220 + 260 * rng();
+    // (a seeded sky has seeded police; any other has whatever comes)
+    this.policeRng = rng === Math.random ? Math.random : seededRng(40991);
+    this.nextPatrol = PATROLS.every[0] * (0.3 + 0.7 * this.policeRng());
     this.group.add(this.glares.mesh);
     // the far lanes are never empty
     for (let i = 0; i < BETWEEN_CRAFT.farLanes; i++) this.launchFar(rng());
@@ -744,17 +769,37 @@ export class Traffic {
       }
     }
     const lamps: Craft['lamps'] = [];
-    const lamp = (at: [number, number, number], size: number, color: [number, number, number], flash = 0) => {
+    const lamp = (
+      at: [number, number, number],
+      size: number,
+      color: [number, number, number],
+      flash = 0,
+      phase?: number,
+      round = false,
+    ) => {
       const mesh = new THREE.Mesh(lampGeometry, new THREE.MeshBasicMaterial({ color: new THREE.Color(...color) }));
       mesh.position.set(...at);
       mesh.scale.setScalar(size);
       root.add(mesh);
-      lamps.push({ mesh, flash, phase: this.rng() * 6.283, faces: Math.abs(at[2]) > 0.02 ? Math.sign(at[2]) : 0 });
+      // (each begins its flashing where it likes, unless it has been told when: lamps that take turns have)
+      lamps.push({
+        mesh,
+        flash,
+        phase: phase ?? this.rng() * 6.283,
+        faces: !round && Math.abs(at[2]) > 0.02 ? Math.sign(at[2]) : 0,
+      });
     };
     /** The same lamp on both flanks: these are solid craft, and are seen from every side. */
-    const pair = (at: [number, number, number], size: number, color: [number, number, number], flash = 0) => {
-      lamp(at, size, color, flash);
-      if (at[2] !== 0) lamp([at[0], at[1], -at[2]], size, color, flash);
+    const pair = (
+      at: [number, number, number],
+      size: number,
+      color: [number, number, number],
+      flash = 0,
+      phase?: number,
+      round = false,
+    ) => {
+      lamp(at, size, color, flash, phase, round);
+      if (at[2] !== 0) lamp([at[0], at[1], -at[2]], size, color, flash, phase, round);
     };
     const beams: Craft['beams'] = [];
     let screen: THREE.ShaderMaterial | undefined;
@@ -850,7 +895,7 @@ export class Traffic {
       searchlight(-2.25, -2.25, 0);
       searchlight(0.05, -2.25, 0);
       searchlight(2.6, -2.0, 0);
-    } else for (const l of design.lamps) pair(l.at, l.size, l.color, l.flash ?? 0);
+    } else for (const l of design.lamps) pair(l.at, l.size, l.color, l.flash ?? 0, l.phase, l.round);
 
     this.group.add(root);
     // everything of it is outside, and belongs in the view out of the window that the eye reflects
@@ -883,6 +928,72 @@ export class Traffic {
 
   private pick(): Design {
     return this.designs[Math.floor(this.rng() * this.designs.length)];
+  }
+
+  // ---------- the police ----------
+  private readonly patrolQuiet = patrol(false);
+  private readonly patrolOnCall = patrol(true);
+  /**
+   * The police keep their own counsel: when the next of them comes, and how, is drawn from numbers of
+   * their own, so that nothing else out there is laid out differently for their being about.
+   */
+  private readonly policeRng: Rng;
+  private nextPatrol: number;
+
+  /**
+   * Send a police flyer now. onCall: its roof lamps going. flight: how it goes (left out, it chooses).
+   * False if there is no room in the air for it just yet.
+   */
+  sendPatrol(onCall = true, flight?: PatrolFlight): boolean {
+    for (let i = 0; i < TRIES.patrol; i++) if (this.tryPatrol(onCall, flight)) return true;
+    return false;
+  }
+
+  private tryPatrol(onCall: boolean, asked?: PatrolFlight): boolean {
+    const rng = this.policeRng;
+    const between = (lo: number, hi: number) => lo + (hi - lo) * rng();
+    const dir = rng() < 0.5 ? -1 : 1;
+    const v = between(-0.3, 0.3);
+    const drawn = rng();
+    const flight =
+      asked ?? (drawn < PATROLS.pass ? 'pass' : drawn < PATROLS.pass + PATROLS.arrives ? 'arrive' : 'depart');
+    // (one going away into the distance has its lamps going: that is what is watched of it)
+    const design = onCall || flight === 'depart' ? this.patrolOnCall : this.patrolQuiet;
+    // Each of these is laid through places that are not evenly spaced, and the craft takes as long
+    // between any two of them as between any other two: so where they are far apart it is going
+    // fast, and where they are close, slowly. It is slowest in front of the window.
+    if (flight === 'pass') {
+      // in from one side and some way off, round in a slow curve to pass close by the glass, and out and up on the other
+      const beyond = between(3.4, 5.0);
+      return !!this.launchIfClear(
+        design,
+        [
+          outside(-4.8 * dir, v - 0.3, beyond + 7),
+          outside(-2.3 * dir, v - 0.1, beyond + 2.0),
+          outside(-0.7 * dir, v - 0.02, beyond + 0.25),
+          outside(0.7 * dir, v + 0.03, beyond + 0.3),
+          outside(2.3 * dir, v + 0.16, beyond + 2.2),
+          outside(4.8 * dir, v + 0.5, beyond + 8),
+        ],
+        between(PATROLS.passes[0], PATROLS.passes[1]),
+      );
+    }
+    // out of the distance, head on (all that is seen of it for a long while is its lamps), slowing as it
+    // comes, and round across the glass at the last; or the same the other way about, and away
+    const far = [
+      // (far off it keeps one place in the window, which is to come straight at whoever is looking out of it)
+      outside(0.3 * dir, v + 0.4, between(66, 80)),
+      outside(0.3 * dir, v + 0.4, 36),
+      outside(0.2 * dir, v + 0.18, 15),
+      outside(-0.45 * dir, v + 0.02, 7.2),
+      outside(-2.2 * dir, v - 0.1, between(4.0, 4.8)),
+      outside(-4.9 * dir, v - 0.32, 5.8),
+    ];
+    return !!this.launchIfClear(
+      design,
+      flight === 'arrive' ? far : far.reverse(),
+      between(PATROLS.farFlight[0], PATROLS.farFlight[1]),
+    );
   }
 
   /** Send a speeder past close to the window now. False if there is no room for one just yet. */
@@ -1284,6 +1395,14 @@ export class Traffic {
         const free = !this.craft.some((c) => c.hauler) && !this.waiting;
         if (free) this.sendBarge();
         this.nextBarge = this.time + (free ? this.between(260, 520) / busy : 25);
+      }
+      if (this.time > this.nextPatrol) {
+        const p = this.policeRng;
+        this.nextPatrol =
+          this.time +
+          (this.sendPatrol(p() < PATROLS.onCall)
+            ? (PATROLS.every[0] + (PATROLS.every[1] - PATROLS.every[0]) * p()) / busy
+            : 2.5);
       }
     }
     this.callWaiting();

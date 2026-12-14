@@ -12,6 +12,13 @@ export interface Lamp {
   size: number;
   color: [number, number, number];
   flash?: number;
+  /** Where in its flashing it begins, in radians (left out, each lamp begins where it likes): for lamps that take turns. */
+  phase?: number;
+  /**
+   * Seen from all round. (A lamp off the centre line is otherwise taken to be on that flank and facing
+   * out of it, and is not seen from the other side, nor much from ahead.)
+   */
+  round?: boolean;
 }
 
 export interface Design {
@@ -292,6 +299,124 @@ function skiff(): Design {
 }
 
 export const designs = (): Design[] => [coupe(), cab(), van(), skiff()];
+
+/**
+ * A police flyer. A wedge of a body, low at the nose and tall and square at the back, most of its
+ * front half a bubble of glass; its two front wheels carried well out ahead of it on an arm each,
+ * in housings like drums; the back wheels half sunk in its flanks; and on the roof behind the glass,
+ * a bar of lamps. It is nobody's in particular: the kind of thing a city like this one would have.
+ *
+ * onCall: with its roof lamps going, red and blue by turns and a white one between them stuttering.
+ * (Otherwise they are dark, and it is one more craft with a bar on its roof.)
+ */
+export function patrol(onCall: boolean): Design {
+  const hull = loft({
+    length: 3.0,
+    width: 1.36,
+    top: [
+      [-1, 0.34],
+      [-0.72, 0.5],
+      [-0.3, 0.53],
+      [0.15, 0.4],
+      [0.6, 0.17],
+      [1, 0.02],
+    ],
+    bottom: [
+      [-1, -0.1],
+      [-0.6, -0.24],
+      [0.6, -0.22],
+      [1, -0.08],
+    ],
+    nose: { full: 1.8, blunt: 0.25 },
+    tail: { full: 3.2, blunt: 0.62 },
+    square: 3.0,
+    tuck: 0.2,
+  });
+  // (the glass: set into the slope of the nose, not standing on it)
+  const canopy = tilt(
+    loft({
+      length: 1.6,
+      width: 1.02,
+      top: [
+        [-1, 0.0],
+        [-0.45, 0.27],
+        [0.25, 0.25],
+        [1, 0.0],
+      ],
+      bottom: [
+        [-1, -0.14],
+        [1, -0.14],
+      ],
+      nose: { full: 2, blunt: 0 },
+      tail: { full: 2.2, blunt: 0 },
+      square: 2.1,
+      tuck: 0.3,
+    }).geometry.translate(0.22, 0.36, 0),
+    [0.22, 0.36, 0],
+    0,
+    0,
+    -0.17,
+  );
+  // the front wheels, out ahead on their arms
+  const arm = capsule(1.0, 0.13, [1.62, -0.07, 0.5]);
+  const drum = ball(0.36, 0.36, 0.2, [2.08, -0.07, 0.56]);
+  const tyre = ring(0.35, 0.07, [2.08, -0.07, 0.56], 'z');
+  // the back ones, half in the flank
+  const backTyre = ring(0.31, 0.075, [-0.9, -0.12, 0.64], 'z');
+  const backHub = ball(0.3, 0.3, 0.1, [-0.9, -0.12, 0.66]);
+  const sill = block(1.5, 0.12, 0.2, [0.05, -0.17, 0.66], 0.05);
+  return {
+    body: join([
+      hull.geometry,
+      canopy,
+      ...mirrored(arm),
+      ...mirrored(drum),
+      ...mirrored(tyre),
+      ...mirrored(backTyre),
+      ...mirrored(backHub),
+      ...mirrored(sill),
+      // the bar of lamps across the roof, and its domes
+      block(0.34, 0.1, 0.96, [-0.52, 0.56, 0], 0.03),
+      ...mirrored(ball(0.09, 0.08, 0.09, [-0.42, 0.64, 0.3])),
+      ...mirrored(ball(0.09, 0.08, 0.09, [-0.62, 0.64, 0.3])),
+      ball(0.07, 0.07, 0.07, [-0.52, 0.65, 0]),
+      // a lip across the tail, and the lift rings underneath
+      block(0.3, 0.05, 1.22, [-1.36, 0.47, 0], 0.02),
+      rod(0.07, 0.25, [0.55, -0.26, 0]),
+      rod(0.07, 0.27, [-0.55, -0.27, 0]),
+      // an aerial
+      rod(0.5, 0.012, [-1.2, 0.72, 0.4]),
+    ]),
+    length: 3.9,
+    // Its lamps are what is seen of it, coming on: two great headlamps low down, one in the nose of
+    // each wheel's housing, far apart; the cold glow of the wheels themselves beside them; and above,
+    // on a call, the roof going red and blue. They are far brighter than an ordinary craft's (they are
+    // meant to be seen, and against the glare of a city), and they are seen from all round.
+    lamps: [
+      { at: [2.44, -0.07, 0.56], size: 0.11, color: [17, 19, 23], round: true },
+      // (the glow in the hub of each front wheel)
+      { at: [2.08, -0.07, 0.78], size: 0.13, color: [5, 10, 16], round: true },
+      { at: [-1.53, 0.12, 0.5], size: 0.08, color: [16, 1.6, 0.7], round: true },
+      { at: [-0.2, -0.17, 0.78], size: 0.045, color: AMBER },
+      ...(onCall
+        ? ([
+            { at: [-0.42, 0.68, 0.3], size: 0.15, color: [44, 3, 1.5], flash: PATROL.flashes, phase: 0, round: true },
+            {
+              at: [-0.62, 0.68, 0.3],
+              size: 0.15,
+              color: [3, 9, 46],
+              flash: PATROL.flashes,
+              phase: Math.PI,
+              round: true,
+            },
+            { at: [-0.52, 0.7, 0], size: 0.08, color: [30, 30, 36], flash: 2.3 * PATROL.flashes, phase: 1 },
+          ] satisfies Lamp[])
+        : []),
+    ],
+  };
+}
+/** How fast the lamps on a police flyer's roof flash, each of them, in turns a second. */
+export const PATROL = { flashes: 2.6 };
 
 /**
  * The hauler: a slab of a thing, a cab at the front and a long box behind,
