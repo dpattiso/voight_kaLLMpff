@@ -14,7 +14,7 @@ import {
   THREAD,
   breathLookup,
 } from './Breath';
-import { LENS, SUBJECT } from './layout';
+import { LENS, SUBJECT, SUBJECT_BACK } from './layout';
 import { THREAD_ATLAS, THREAD_BOX, THREAD_EVERY, THREAD_GRID, THREAD_SMOKE, ThreadFluid } from './Thread';
 
 describe('the block of air a breath of smoke is worked out in', () => {
@@ -46,6 +46,8 @@ describe('the block of air a breath of smoke is worked out in', () => {
     // behind the housing of the main screen (whose back is at -0.9), and well past its left side
     expect(BREATH_BOX.min.z).toBeLessThan(-3);
     expect(BREATH_BOX.min.x).toBeLessThan(-3);
+    // (it is the air about the subject, and would go with them if they were sat further along the table)
+    expect(BREATH_BOX.min.x).toBeCloseTo(-3.6 + SUBJECT_BACK, 9);
     // and the machine stands in the air's way: its housing is one of the solids, and nothing is blown through it
     expect(BREATH_SOLIDS.length).toBeGreaterThanOrEqual(2);
     expect(
@@ -172,6 +174,13 @@ describe('a breath, as it is blown', () => {
     expect(left.at.y).toBeGreaterThan(MOUTH.y);
     for (const jet of jets) {
       expect(jet.way.y).toBeLessThan(-0.7); // more down than anything
+      // down and forward together: some fifty degrees below level, to travel at forty-five with its warmth lifting it
+      const below = (Math.atan2(-jet.way.y, Math.hypot(jet.way.x, jet.way.z)) * 180) / Math.PI;
+      expect(below).toBeGreaterThan(44);
+      expect(below).toBeLessThan(56);
+      // blown, not let fall: faster than breath let go, and not so warm that it turns up at once
+      expect(jet.speed).toBeGreaterThan(4);
+      expect(PUFFS.nose.warmth).toBeLessThan(PUFFS.plain.warmth);
       expect(jet.wide).toBeLessThan(PUFFS.plain.wide);
     }
     // (and they part a little as they go)

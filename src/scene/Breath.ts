@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { MACHINE } from './layout';
+import { MACHINE, SUBJECT_BACK } from './layout';
 import { Stage, fullscreenVertex } from './screen';
 
 // A breath of smoke, as a fluid.
@@ -30,7 +30,8 @@ import { Stage, fullscreenVertex } from './screen';
 export const BREATH_GRID = { x: 96, y: 56, z: 72, tilesX: 9, tilesY: 8 };
 /** Where the block is in the room: its least corner and its size. (Its floor is the table's top, which nothing goes through.) */
 export const BREATH_BOX = {
-  min: new THREE.Vector3(-3.6, 0.0, -5.0),
+  // (it is the air about the subject, and goes where they sit)
+  min: new THREE.Vector3(-3.6 + SUBJECT_BACK, 0.0, -5.0),
   size: new THREE.Vector3(11.0, 6.4, 8.2),
 };
 /** What stands in the air's way: the machine's base, the housing of its main screen, and the block its small screens stand on. */
@@ -65,6 +66,13 @@ export const BELLOWS = { at: new THREE.Vector3(1.9, 3.75, -1.75), reach: 1.15, t
  *   idle     not blown at all: the mouth is opened and the smoke let go, to rise round the face as a cloud
  *   nose     let down through the nose: two thin streams, side by side, going downward
  */
+/**
+ * Which way breath comes out of a nose: a little more down than forward (fifty degrees below level),
+ * so that with its own warmth lifting it as it goes it travels at about forty-five. (It is blown
+ * harder than it was, and is less warm: it went a hand's breadth and turned up.)
+ */
+export const NOSE_DOWN = { ahead: 1, down: 1.25 };
+
 export type Puff = 'plain' | 'nervous' | 'idle' | 'nose';
 export const PUFF_KINDS: readonly Puff[] = ['plain', 'nervous', 'idle', 'nose'];
 /**
@@ -79,7 +87,7 @@ export const PUFFS: Record<
   plain: { lasts: 1.3, puffs: 1, speed: 7, wide: 0.26, smoke: 48, warmth: 8, rough: 1.1 },
   nervous: { lasts: 1.5, puffs: 3, speed: 11, wide: 0.19, smoke: 60, warmth: 6, rough: 1.5 },
   idle: { lasts: 2.6, puffs: 1, speed: 1.2, wide: 0.42, smoke: 22, warmth: 15, rough: 0.5 },
-  nose: { lasts: 1.7, puffs: 1, speed: 4.4, wide: 0.17, smoke: 30, warmth: 4, rough: 0.7 },
+  nose: { lasts: 1.7, puffs: 1, speed: 6.2, wide: 0.17, smoke: 30, warmth: 2.2, rough: 0.7 },
 };
 /** Where a breath is sent: aside, clear of the machine's lens, as anybody does who is not trying to give offence; or straight at the lens. */
 export type Aim = 'aside' | 'lens';
@@ -714,11 +722,14 @@ export class BreathFluid {
       return [-1, 1].map((nostril) =>
         jet(
           nose.clone().addScaledVector(across, 0.15 * nostril),
+          // (down and forward: the way a nose points)
           ahead
             .clone()
-            .multiplyScalar(0.5)
-            .add(new THREE.Vector3(0, -0.85, 0))
-            .addScaledVector(across, 0.12 * nostril + (atLens ? 0 : 0.35)),
+            .setY(0)
+            .normalize()
+            .multiplyScalar(NOSE_DOWN.ahead)
+            .add(new THREE.Vector3(0, -NOSE_DOWN.down, 0))
+            .addScaledVector(across, 0.12 * nostril + (atLens ? 0 : 0.3)),
         ),
       );
     }

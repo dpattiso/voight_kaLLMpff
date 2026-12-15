@@ -33,6 +33,8 @@ export const EYE_SMOKE = {
   unit: 0.075,
   /** How much of the way from the face to the lens the room's smoke is looked for, and in how many steps. */
   looks: 0.8,
+  /** And never further from the face than this, in the room's units (thirty-two centimetres). */
+  lookFar: 3.2,
   steps: 10,
   /** How much smoke a second comes into the sheet for each unit of the room's smoke on the line of sight. */
   feeds: 22,
@@ -100,7 +102,10 @@ vec3 before(vec2 c) {
   vec3 going = vec3(0.0);
   for (int i = 0; i < SIGHT_STEPS; i++) {
     float along = (float(i) + 0.5) / float(SIGHT_STEPS);
-    vec3 at = ((mix(onFace, uLens, along * uLooks) - uRoomMin) / uRoomSize) * GRID;
+    vec3 inRoom = (mix(onFace, uLens, along * uLooks) - uRoomMin) / uRoomSize;
+    // (beyond the air that is worked out, there is no smoke to speak of)
+    if (any(lessThan(inRoom, vec3(0.0))) || any(greaterThan(inRoom, vec3(1.0)))) continue;
+    vec3 at = inRoom * GRID;
     float smoke = breathAt(tRoom, at).r * (1.0 - along);
     much += smoke;
     going += smoke * breathAt(tRoomAir, at).xyz;
@@ -318,7 +323,8 @@ export class EyeSmoke {
       uUp: { value: axes.up },
       uAir: { value: new THREE.Vector4(EYE_AIR.min.x, EYE_AIR.min.y, EYE_AIR.size.x, EYE_AIR.size.y) },
       uUnit: { value: EYE_SMOKE.unit },
-      uLooks: { value: EYE_SMOKE.looks },
+      // (so far from the face and no further, however far off the lens is: it is smoke by the face that is seen as smoke)
+      uLooks: { value: Math.min(EYE_SMOKE.looks, EYE_SMOKE.lookFar / Math.max(lens.distanceTo(eye), 1e-6)) },
     });
     this.carry = material(carryFragment, {
       tAir: { value: null },

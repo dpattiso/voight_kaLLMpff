@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { CITY_WINDOW } from './layout';
 import { makeSurroundings } from './Surroundings';
 import type { LightState } from './LightRig';
 import { EYE, SKY } from './Traffic';
@@ -37,8 +38,10 @@ float rain(vec2 uv, float t) {
     float run = t * (0.05 + 0.09 * h) + 0.06 * sin(t * (0.5 + h) + h * 30.0) + h * 13.0;
     float behind = fract(uv.y + run);                        // 0 at the drop, rising up its trail
     // (a drop on a pane is a millimetre or two: a point of light with a hair of a trail, not a bead)
-    float head = exp(-x * x * 40.0) * exp(-behind * behind * 2600.0);
-    float trail = exp(-x * x * 80.0) * exp(-behind * 5.0) * (0.5 + 0.5 * hash1(floor(uv.y * 60.0) + col));
+    // (Round: it has a foot as well as a head. It was cut off square below, and showed as a triangle.)
+    float below = behind < 0.5 ? behind : behind - 1.0;      // how far above the drop's own middle this is (below it: negative)
+    float head = exp(-x * x * 40.0 - below * below * 2600.0);
+    float trail = exp(-x * x * 80.0) * exp(-behind * 5.0) * (0.5 + 0.5 * hash1(floor(uv.y * 60.0) + col)) * smoothstep(0.0, 0.012, behind);
     // only some columns have a drop on them at any time
     float live = step(0.45, hash1(col * 3.1 + floor(run) * 7.0 + float(layer)));
     lit += (head * 1.6 + trail * 0.8) * live;
@@ -81,12 +84,21 @@ void main() {
   float wet = min(1.0, rain(vUv, uTime));
   // (Dark enough to show: the glow behind the glass is many times brighter than the picture can hold, and
   // a drop that kept back only most of it was still as white as the rest.)
-  open *= 1.0 - 0.97 * wet;
+  // A drop is clear water, and a lens: what is seen through it is what is behind it, turned over. So
+  // the upper part of a drop shows what is low outside (the street: dark) and its lower part what is
+  // high (the sky, or the lamp: bright), brighter than the glass beside it. It does not stop the light;
+  // it bends it. (under: the water just below this point. Where there is more below than above, this
+  // is the upper part of a drop.)
+  float under = min(1.0, rain(vUv - vec2(0.0, 0.006), uTime));
+  float over = min(1.0, rain(vUv + vec2(0.0, 0.006), uTime));
+  float upper = clamp((under - over) * 2.2, -1.0, 1.0);        // 1 the top of a drop .. -1 its foot
+  open *= 1.0 - wet * clamp(0.45 + 0.5 * upper, 0.0, 0.95);
+  open = min(open + 0.5 * wet * max(-upper, 0.0) * (1.0 - slat) * edge, 1.0);
   col += wet * (1.0 - slat) * edge * vec3(0.75, 0.86, 1.0) * uSweep * beam * 2.5;
   // And at any time each drop is a small lens with the city behind it: it gathers the glow of the
   // street into a bright point at its foot. Faint, but it is what shows that the glass is wet when
   // no searchlight is on it. (Between the slats only: there is no light on the room's side of a slat.)
-  float bead = min(1.0, rain(vUv + vec2(0.0, 0.006), uTime));
+  float bead = over;
   col += vec3(1.0, 0.88, 0.7) * RAIN_GLINTS * max(wet - 0.55 * bead, 0.0) * (1.0 - slat) * edge;
   // (the colour is added to whatever is behind, which shows through by 'open')
   gl_FragColor = vec4(col, 1.0 - open);
@@ -131,6 +143,15 @@ void main() {
  * it, how far the sill comes into the room, how thick its glazing bars are, and where they
  * cross the opening (-1..1 across it and up it).
  */
+/**
+ * The lamp outside the first window, and the lit air it is seen as: how far beyond the glass each
+ * sheet of that air hangs (in front of the city, and behind whatever flies close; the furthest
+ * first), how far it spreads as the examiner sees it (in the window's half-widths: it is gone before
+ * the second window), how much of what is behind them the sheets hide between them, and how bright
+ * the lit air is beside the lamp's own glow.
+ */
+export const LAMP_OUTSIDE = { beyond: [44, 31, 19], span: 2.7, hides: 0.9, bright: 0.5 };
+
 export const WINDOW_FIT = { deep: WALL.deep, frame: 0.34, sill: 0.72, bar: 0.11, upright: 0.08, across: 0.3 };
 
 /**
@@ -221,6 +242,17 @@ export const KEY = { across: 0.15, down: 0.25, swing: 0.45, from: 44, reach: 12,
 const WARM = new THREE.Color(0xffe2b8);
 const COOL = new THREE.Color(0xdfeaff);
 
+/** How bright the police's beams are in the room beside the window's own light (which is 1). */
+export const POLICE_IN_ROOM = 4.5;
+/**
+ * The lamp that is the police's beams in the room: what it is turned toward (the middle of the
+ * office, at about the height of the table: it is moved across with the flyer), and how wide it
+ * throws (the half-angle of its cone, in radians: wide enough to take in the room from just outside).
+ */
+export const POLICE_LAMP = { aim: [0, 1.5, 4] as [number, number, number], spread: 1.1 };
+/** How far out from the second window, toward the first window's lamp, the thing that keeps that lamp out of it stands. */
+const SHUT_OUT = 24;
+
 /** The room, once built: its table, and the means to apply the current lighting. */
 export interface Room {
   table: Table;
@@ -256,6 +288,17 @@ export function buildRoom(scene: THREE.Scene, renderer: THREE.WebGLRenderer): Ro
       .lineTo(WINDOW.x + gap, WINDOW.y - gap)
       .closePath(),
   );
+  // (and the second window, to the left of the machine, which looks out over the city)
+  const cityGapX = CITY_WINDOW.halfWide - 0.2,
+    cityGapY = CITY_WINDOW.halfTall - 0.2;
+  wallShape.holes.push(
+    new THREE.Path()
+      .moveTo(CITY_WINDOW.x - cityGapX, CITY_WINDOW.y - cityGapY)
+      .lineTo(CITY_WINDOW.x - cityGapX, CITY_WINDOW.y + cityGapY)
+      .lineTo(CITY_WINDOW.x + cityGapX, CITY_WINDOW.y + cityGapY)
+      .lineTo(CITY_WINDOW.x + cityGapX, CITY_WINDOW.y - cityGapY)
+      .closePath(),
+  );
   const wall = new THREE.Mesh(
     new THREE.ShapeGeometry(wallShape),
     new THREE.MeshStandardMaterial({ color: 0x131f22, roughness: 0.95, map: wallPicture() }),
@@ -270,41 +313,65 @@ export function buildRoom(scene: THREE.Scene, renderer: THREE.WebGLRenderer): Ro
   // light comes into the room in stripes.
   const unseen = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
   const pitch = (2 * WINDOW.half) / WINDOW_SLATS;
-  BLIND.forEach((hangs, k) => {
-    // (each is as much shut as that slat is, and hangs as low as it does on the whole)
-    const slat = new THREE.Mesh(new THREE.BoxGeometry(2 * WINDOW.half, hangs.solid * pitch, 0.03), unseen);
-    slat.position.set(WINDOW.x, WINDOW.y - WINDOW.half + (k - 0.6 * hangs.sag) * pitch, WINDOW.z);
-    slat.castShadow = true;
-    scene.add(slat);
-  });
+  // (Both windows' blinds: a police flyer's lamps shine in at either.)
+  for (const at of [WINDOW.x, CITY_WINDOW.x])
+    BLIND.forEach((hangs, k) => {
+      // (each is as much shut as that slat is, and hangs as low as it does on the whole)
+      const slat = new THREE.Mesh(new THREE.BoxGeometry(2 * WINDOW.half, hangs.solid * pitch, 0.03), unseen);
+      slat.position.set(at, WINDOW.y - WINDOW.half + (k - 0.6 * hangs.sag) * pitch, WINDOW.z);
+      slat.castShadow = true;
+      scene.add(slat);
+    });
   // The window as a made thing: an opening through a thick wall, lined; a frame round it on
   // the room's side; a sill; glazing bars; and the rail the blind hangs from. All of it stands
   // in the window's light where it comes in, and throws its own shadows into the room: the
   // bars' most of all, a cross laid over the stripes.
   const joinery = new THREE.MeshStandardMaterial({ color: 0x1b2224, roughness: 0.5, metalness: 0.05 });
-  const fitted = (w: number, h: number, d: number, x: number, y: number, z: number) => {
-    const part = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), joinery);
+  // What is in the thickness of the wall at the second window (the lining of the opening, and the
+  // glazing bars): seen from the room it is outside the blind, against the city, and it is dark. It is
+  // not lit by anything: the first window's lamp does not reach it (though it lay outside what that
+  // lamp's shadows are worked out for, and so stood in its full light: a bright strip down one side of
+  // the opening, like a gap), and a police flyer behind the wall beside it does not light it up either.
+  const inTheDark = new THREE.MeshBasicMaterial({ color: 0x07090a });
+  const fitted = (w: number, h: number, d: number, x: number, y: number, z: number, of: THREE.Material = joinery) => {
+    const part = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), of);
     part.position.set(x, y, z);
     part.castShadow = part.receiveShadow = true;
     scene.add(part);
   };
   const wallAt = WALL.at;
   const { deep, frame, sill, bar } = WINDOW_FIT;
-  // the lining of the opening, through the wall's thickness
-  for (const side of [-1, 1]) {
-    fitted(2 * gap + 0.2, 0.1, deep, WINDOW.x, WINDOW.y + side * (gap + 0.05), wallAt - deep / 2);
-    fitted(0.1, 2 * gap, deep, WINDOW.x + side * (gap + 0.05), WINDOW.y, wallAt - deep / 2);
-    // the frame round it, standing a little proud of the wall
-    fitted(2 * gap + 2 * frame, frame, 0.16, WINDOW.x, WINDOW.y + side * (gap + frame / 2), wallAt + 0.08);
-    fitted(frame, 2 * gap, 0.16, WINDOW.x + side * (gap + frame / 2), WINDOW.y, wallAt + 0.08);
+  // (Both windows are made so: the one with the lamp outside it, and the one that looks over the city.)
+  for (const at of [WINDOW.x, CITY_WINDOW.x]) {
+    const inWall = at === CITY_WINDOW.x ? inTheDark : joinery;
+    // the lining of the opening, through the wall's thickness
+    for (const side of [-1, 1]) {
+      fitted(2 * gap + 0.2, 0.1, deep, at, WINDOW.y + side * (gap + 0.05), wallAt - deep / 2, inWall);
+      fitted(0.1, 2 * gap, deep, at + side * (gap + 0.05), WINDOW.y, wallAt - deep / 2, inWall);
+      // the frame round it, standing a little proud of the wall
+      fitted(2 * gap + 2 * frame, frame, 0.16, at, WINDOW.y + side * (gap + frame / 2), wallAt + 0.08);
+      fitted(frame, 2 * gap, 0.16, at + side * (gap + frame / 2), WINDOW.y, wallAt + 0.08);
+    }
+    // the sill, out into the room under the blind
+    fitted(2 * gap + 2 * frame + 0.5, 0.16, sill, at, WINDOW.y - gap - 0.08, wallAt + sill / 2 - 0.02);
+    // glazing bars, set back in the opening: one upright, one across, above the middle
+    fitted(bar, 2 * gap, 0.1, at + WINDOW_FIT.upright * gap, WINDOW.y, wallAt - deep * 0.55, inWall);
+    fitted(2 * gap, bar, 0.1, at, WINDOW.y + WINDOW_FIT.across * gap, wallAt - deep * 0.55, inWall);
+    // the rail the blind hangs from
+    fitted(2 * WINDOW.half + 0.25, 0.24, 0.3, at, WINDOW.y + WINDOW.half + 0.04, WINDOW.z);
   }
-  // the sill, out into the room under the blind
-  fitted(2 * gap + 2 * frame + 0.5, 0.16, sill, WINDOW.x, WINDOW.y - gap - 0.08, wallAt + sill / 2 - 0.02);
-  // glazing bars, set back in the opening: one upright, one across, above the middle
-  fitted(bar, 2 * gap, 0.1, WINDOW.x + WINDOW_FIT.upright * gap, WINDOW.y, wallAt - deep * 0.55);
-  fitted(2 * gap, bar, 0.1, WINDOW.x, WINDOW.y + WINDOW_FIT.across * gap, wallAt - deep * 0.55);
-  // the rail the blind hangs from
-  fitted(2 * WINDOW.half + 0.25, 0.24, 0.3, WINDOW.x, WINDOW.y + WINDOW.half + 0.04, WINDOW.z);
+  // And the lamp outside the first window does not shine in at the second: something that is not
+  // seen stands in the lamp's way to that opening and keeps its light out. It stands well out from
+  // the wall, on the lamp's own line to the window (see applyLight, which keeps it there): so that
+  // whatever flies between it and the glass, and has lamps of its own, shines in unhindered.
+  const shut = new THREE.Mesh(
+    new THREE.BoxGeometry(2 * CITY_WINDOW.halfWide + 1.5, 2 * CITY_WINDOW.halfTall + 1.5, 0.03),
+    unseen,
+  );
+  shut.position.set(CITY_WINDOW.x, CITY_WINDOW.y, WINDOW.z - 0.2);
+  shut.castShadow = true;
+  shut.frustumCulled = false;
+  scene.add(shut);
 
   for (const at of CORDS.at) {
     const cord = new THREE.Mesh(new THREE.BoxGeometry(2 * CORDS.width * WINDOW.half, 2 * WINDOW.half, 0.03), unseen);
@@ -313,11 +380,67 @@ export function buildRoom(scene: THREE.Scene, renderer: THREE.WebGLRenderer): Ro
     scene.add(cord);
   }
 
-  // Outside: the glow of the city, a long way behind anything that flies past.
-  const sky = new THREE.Mesh(new THREE.PlaneGeometry(900, 600), new THREE.MeshBasicMaterial({ color: SKY }));
-  sky.position.set(60, 20, -260);
-  sky.layers.enable(OUTSIDE_LAYER);
-  scene.add(sky);
+  // Outside the first window: a lamp, and the wet air it shines through. The city is out there, as
+  // it is outside the second window; but a great lamp is turned on this window from above and a
+  // little to one side, and the air between is thick with rain and smoke, and it is the lit air that
+  // is seen: sheets of it, one behind another, brightest toward the lamp and streaming from it, and
+  // moving. Together they hide nine parts in ten of what is behind them. (It was a bright disc.)
+  const lampSheets: THREE.ShaderMaterial[] = [];
+  const through = 1 - Math.pow(1 - LAMP_OUTSIDE.hides, 1 / LAMP_OUTSIDE.beyond.length); // what each sheet hides
+  LAMP_OUTSIDE.beyond.forEach((beyond, k) => {
+    const lampOut = (EYE.z - (WINDOW.z - beyond)) / (EYE.z - WINDOW.z);
+    const material = new THREE.ShaderMaterial({
+      vertexShader: basicVertex,
+      fragmentShader: /* glsl */ `
+        precision highp float;
+        varying vec2 vUv;
+        uniform vec3 uLamp;
+        uniform float uTime, uSeed, uHides, uSpan;
+        float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float soft(vec2 p) {
+          vec2 i = floor(p), f = fract(p);
+          f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + 1.0), f.x), f.y);
+        }
+        float cloud(vec2 p) { return 0.55 * soft(p) + 0.3 * soft(p * 2.1 + 7.0) + 0.15 * soft(p * 4.3 + 19.0); }
+        void main() {
+          // (in the window's own half-widths from its middle, as the examiner sees it)
+          vec2 c = (vUv * 2.0 - 1.0) * uSpan;
+          // the lamp itself: above the window and a little to one side, out of sight
+          vec2 from = c - vec2(0.5, 1.7);
+          float far = length(from);
+          // its light in the air: strongest toward it, and in shafts that stream from it and slowly shift
+          float shafts = cloud(vec2(atan(from.x, -from.y) * 7.0 + uSeed, uTime * 0.05 + uSeed));
+          float drift = cloud(c * 1.3 + vec2(uTime * 0.03, -uTime * 0.02) + uSeed * 3.0);
+          float lit = (0.5 + 1.1 * exp(-far * far * 0.22)) * (0.72 + 0.56 * shafts) * (0.8 + 0.4 * drift);
+          // (it is the first window's, and thins away to nothing before the second)
+          float edge = smoothstep(uSpan, 0.5 * uSpan, length(c));
+          gl_FragColor = vec4(uLamp * lit, edge * uHides * (0.9 + 0.2 * drift));
+        }`,
+      uniforms: {
+        uLamp: { value: new THREE.Vector3(SKY.r, SKY.g, SKY.b).multiplyScalar(LAMP_OUTSIDE.bright) },
+        uTime: { value: 0 },
+        uSeed: { value: 3.7 * k + 1.3 },
+        uHides: { value: through },
+        uSpan: { value: LAMP_OUTSIDE.span },
+      },
+      transparent: true,
+      depthWrite: false,
+    });
+    const sheet = new THREE.Mesh(
+      new THREE.PlaneGeometry(
+        2 * WINDOW.half * lampOut * LAMP_OUTSIDE.span,
+        2 * WINDOW.half * lampOut * LAMP_OUTSIDE.span,
+      ),
+      material,
+    );
+    sheet.position.set(EYE.x + (WINDOW.x - EYE.x) * lampOut, EYE.y + (WINDOW.y - EYE.y) * lampOut, WINDOW.z - beyond);
+    // (before the pane, which has the blind on it; after the city, which is behind it; the furthest first)
+    sheet.renderOrder = -5 - (LAMP_OUTSIDE.beyond.length - k) * 0.1;
+    sheet.layers.enable(OUTSIDE_LAYER);
+    scene.add(sheet);
+    lampSheets.push(material);
+  });
 
   // (placed and sized so that, seen from the examiner's seat, it lies behind the window with room to spare)
   const out = (EYE.z - (WINDOW.z - FLOOD.beyond)) / (EYE.z - WINDOW.z);
@@ -354,6 +477,10 @@ export function buildRoom(scene: THREE.Scene, renderer: THREE.WebGLRenderer): Ro
   );
   win.position.set(WINDOW.x, WINDOW.y, WINDOW.z);
   scene.add(win);
+  // (and the same pane, with the same blind down over it, in the second window: the city is seen between its slats)
+  const cityWin = new THREE.Mesh(win.geometry, win.material);
+  cityWin.position.set(CITY_WINDOW.x, CITY_WINDOW.y, WINDOW.z);
+  scene.add(cityWin);
 
   const flare = new THREE.Mesh(
     new THREE.PlaneGeometry(26, 2.4),
@@ -396,18 +523,60 @@ export function buildRoom(scene: THREE.Scene, renderer: THREE.WebGLRenderer): Ro
   fill.position.set(-5, 5, 9);
   scene.add(fill);
 
+  // The police's lamp: see applyLight. (Always there, and dark until one of them is passing: a light
+  // that came and went would have every material in the room made over each time.)
+  const policeLamp = new THREE.SpotLight(0xffffff, 0, 0, POLICE_LAMP.spread, 0.5, 0);
+  policeLamp.position.set(0, WINDOW.y, WINDOW.z - 10);
+  policeLamp.target.position.set(...POLICE_LAMP.aim);
+  policeLamp.castShadow = true;
+  policeLamp.shadow.mapSize.set(1024, 1024);
+  policeLamp.shadow.camera.near = 1;
+  policeLamp.shadow.camera.far = 90;
+  policeLamp.shadow.bias = -0.002;
+  policeLamp.shadow.normalBias = 0.05;
+  policeLamp.shadow.radius = 3;
+  policeLamp.shadow.autoUpdate = false;
+  scene.add(policeLamp, policeLamp.target);
+
   const applyLight = (light: LightState, time = 0) => {
     // A passing flyer rides on the window light rather than adding a light of its
     // own: brighter, cooler, and coming from wherever the flyer is.
     const near = Math.min(1, light.sweep * 1.5);
     key.intensity = 4.2 * (light.key + 1.3 * light.sweep);
     key.color.copy(WARM).lerp(COOL, near);
+    // The police's beams are a lamp of their own, where the flyer's roof lamps are, turned into the
+    // office: so their light comes from where the flyer is and goes along with it, in at whichever
+    // window it is passing, between the slats in stripes, and across the room as it crosses. (They
+    // rode on the window's own light, which comes always from the one place.)
+    const police = light.police;
+    const flash = Math.max(police[0], police[1], police[2]);
+    policeLamp.intensity = flash > 1e-3 ? 4.2 * POLICE_IN_ROOM * flash : 0;
+    // (its shadows are only worked out while it is lit)
+    policeLamp.shadow.autoUpdate = flash > 1e-3;
+    if (flash > 1e-3) {
+      policeLamp.color.setRGB(police[0] / flash, police[1] / flash, police[2] / flash);
+      policeLamp.position.set(light.policeFrom[0], light.policeFrom[1], light.policeFrom[2]);
+      // Turned into the office, whichever way the flyer is going: at the middle of the room, by way of
+      // whichever part of the windows it is nearest. What it lights is in here, not across the street.
+      policeLamp.target.position.set(
+        THREE.MathUtils.clamp(light.policeFrom[0], CITY_WINDOW.x, WINDOW.x) * 0.5,
+        POLICE_LAMP.aim[1],
+        POLICE_LAMP.aim[2],
+      );
+    }
     // a searchlight is somewhere off to one side out there, and its light comes in from that side
     toLight.set(KEY.across + KEY.swing * light.sweepX * near, KEY.down, -1).normalize();
     key.position.copy(KEY.aim).addScaledVector(toLight, KEY.from);
+    shut.position.set(CITY_WINDOW.x, CITY_WINDOW.y, WINDOW.z).addScaledVector(toLight, SHUT_OUT);
+    for (const sheet of lampSheets) sheet.uniforms.uTime.value = time;
     // the sky's light is broad and its stripes are soft; a searchlight's are hard
     key.shadow.radius = 6 - 4 * near;
-    hemi.color.setRGB(light.ambient[0] * 1.6, light.ambient[1] * 1.6, light.ambient[2] * 1.6);
+    // (and what they light, lights the rest of the room a little)
+    hemi.color.setRGB(
+      light.ambient[0] * 1.6 + 0.5 * police[0],
+      light.ambient[1] * 1.6 + 0.5 * police[1],
+      light.ambient[2] * 1.6 + 0.5 * police[2],
+    );
     const wu = (win.material as THREE.ShaderMaterial).uniforms;
     wu.uTime.value = time;
     wu.uSweep.value = light.sweep;

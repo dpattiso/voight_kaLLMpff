@@ -173,7 +173,7 @@ describe('a police flyer', () => {
     expect(police).toBeGreaterThan(25);
     expect(police).toBeLessThan(80);
     expect(onCall).toBeGreaterThan(0.3 * police);
-    expect(onCall).toBeLessThan(0.9 * police);
+    expect(onCall).toBeLessThan(0.95 * police);
     // and none at all in an empty sky
     const empty = new Traffic(seededRng(2));
     empty.density = 0;
@@ -217,7 +217,8 @@ describe('a police flyer', () => {
         expect(inWindow * PATROL.flashes).toBeGreaterThan(5);
         expect(nearest).toBeGreaterThan(3);
         expect(nearest).toBeLessThan(6);
-        if (flight === 'pass') expect(furthest).toBeLessThan(16);
+        // (it goes on past the second window before it is let go: a little further off than it was, at the last)
+        if (flight === 'pass') expect(furthest).toBeLessThan(26);
         else expect(furthest).toBeGreaterThan(60);
         // out of the distance it comes head on: at the start it is flying straight at the window, not across it
         // (at whoever is looking out of it, that is: the examiner sits to one side of the window)

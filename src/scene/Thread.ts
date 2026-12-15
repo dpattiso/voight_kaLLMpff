@@ -220,7 +220,10 @@ void main() {
     sin(high * 0.13 - uTime * 0.7 + 2.1) + 0.6 * sin(high * 0.29 + uTime * 1.3 + 0.4));
   going.xz += uDt * uCurrents * smoothstep(0.1 * uWavers.x, 1.2 * uWavers.x, high) * current * vec2(1.0, 1.0 / deep);
   // the room's air blows through it: sideways, this air goes as the room's does here
-  vec3 wind = breathAt(tRoomAir, ((uBoxMin + c * uCell - uRoomMin) / uRoomSize) * GRID).xyz * uRoomCell / uCell * uTakes;
+  // (the room's worked air is the air about the subject: where this block is outside it, there is none of it to take)
+  vec3 inRoom = (uBoxMin + c * uCell - uRoomMin) / uRoomSize;
+  float roomHas = step(0.0, min(min(inRoom.x, inRoom.y), inRoom.z)) * step(max(max(inRoom.x, inRoom.y), inRoom.z), 1.0);
+  vec3 wind = roomHas * breathAt(tRoomAir, inRoom * GRID).xyz * uRoomCell / uCell * uTakes;
   // (not just over the lit end, where it is hottest and goes straightest)
   going.xz += (wind.xz - going.xz) * (1.0 - exp(-uDt / uFollows)) * smoothstep(0.3 * uWavers.x, uWavers.x, c.y - uTipAt.y);
   // (and there, what would carry it sideways dies away: a thread just off a cigarette is a plumb line)

@@ -19,6 +19,11 @@ export interface Lamp {
    * out of it, and is not seen from the other side, nor much from ahead.)
    */
   round?: boolean;
+  /**
+   * Its glare has a ring round it: the halo a very bright lamp is given by the lens that looks at it
+   * through wet air. (One lamp on a craft at most: the police's roof light.)
+   */
+  halo?: boolean;
 }
 
 export interface Design {
@@ -426,10 +431,10 @@ export function patrol(onCall: boolean): Design {
             },
             {
               at: [PATROL_LAMPS.bar, 0.69 + PATROL_LAMPS.raised, 0],
+              halo: true,
+              // (a steady light: it does not flash and it does not turn)
               size: 0.13,
               color: PATROL_LAMPS.warm,
-              flash: 2.3 * PATROL.flashes,
-              phase: 1,
             },
             // underneath: a strip of them across it at the front, and another at the back (which begins the
             // other way about, so that the whole of it is never one colour): red, blue, blue, red

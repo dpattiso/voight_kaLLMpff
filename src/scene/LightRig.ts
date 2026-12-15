@@ -18,6 +18,15 @@ export interface LightState {
   flood: number;
   /** Where the flyer's light comes from, -1 (one side) to 1 (the other). */
   sweepX: number;
+  /**
+   * The beams of a police flyer's roof lamps, as they come into the room: their light at this moment
+   * (red, or blue, or nothing between the two), linear RGB, about 1 at its brightest; and where in
+   * the room's measure they are coming from.
+   */
+  police: [number, number, number];
+  policeFrom: [number, number, number];
+  /** How much of that is from a flyer that is before a window (1), and not behind the wall beside one (0). */
+  policeOpen: number;
   /** How far the blind-slat shadows have slid. */
   blinds: number;
   /** A speeder crossing in front of the window: 0 clear .. 1 fully in the way. */
@@ -61,6 +70,9 @@ export class LightRig {
     sweep: 0,
     flood: 0,
     sweepX: 0,
+    police: [0, 0, 0],
+    policeFrom: [0, 0, -30],
+    policeOpen: 1,
     blinds: 0,
     occlude: 0,
     occludeX: 0,
@@ -80,6 +92,15 @@ export class LightRig {
   private flyby: Flyby | undefined;
   private nextFlyby: number;
   /** What the traffic outside is doing to the window's light this frame (see setTraffic). */
+  /** The police's beams in the room this frame, and where from (see Traffic.police). */
+  setPolice(light: { r: number; g: number; b: number }, from: { x: number; y: number; z: number }, open = 1): void {
+    this.state.policeOpen = open;
+    // (a craft standing in the window keeps them out as it keeps out everything else)
+    const lets = 1 - Math.min(0.9, this.state.cover);
+    this.state.police = [light.r * lets, light.g * lets, light.b * lets];
+    this.state.policeFrom = [from.x, from.y, from.z];
+  }
+
   private outside = { amount: 0, x: 0, y: 0, dir: 1, size: 1, boxy: 0, cover: 0, beam: 0, beamX: 0, glow: [0, 0, 0] };
   private flicker = 1;
   private nextFlicker = 6;

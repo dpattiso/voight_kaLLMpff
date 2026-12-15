@@ -10,6 +10,7 @@ import {
   scopeFraming,
   scopeWide,
   MONITOR_FOLLOWS,
+  MONITOR_ASPECT,
   MONITOR_TAKES_IN,
   SCOPE_STARTS,
   SCOPE_STOPS,
@@ -35,7 +36,10 @@ import {
   MACHINE,
   LENS,
   LENS_LOOKS_UP,
+  SEAT,
+  SUBJECT_BACK,
   SUBJECT,
+  TABLE,
   WINDOW_CENTRE,
   asTheLensHasIt,
   bearingFromTheSeat,
@@ -47,6 +51,7 @@ import {
   roomToMachine,
 } from './layout';
 import { ARM, BODY, SCREENS } from '../machine/body';
+import { SITTER } from './Furniture';
 import { WALL, WINDOW } from './windowPattern';
 
 const degrees = (radians: number) => (radians * 180) / Math.PI;
@@ -55,6 +60,8 @@ describe('the room as it is set out', () => {
   it('has the subject looking into a lens held a hand away, straight in front of them', () => {
     const lens = fromTheSeat(LENS);
     expect(lens.x).toBeCloseTo(0, 6);
+    // (they sit at the lens, not along the table from it: that was tried, and they were put back)
+    expect(SUBJECT_BACK).toBe(0);
     expect(lens.z).toBeGreaterThan(3);
     expect(lens.z).toBeLessThan(5); // 30 to 50 cm
     // ten centimetres lower than it was, which was level with the eye: so it looks up at the eye, a little
@@ -62,6 +69,40 @@ describe('the room as it is set out', () => {
     expect(degrees(LENS_LOOKS_UP)).toBeGreaterThan(9);
     expect(degrees(LENS_LOOKS_UP)).toBeLessThan(16);
     expect(Math.tan(LENS_LOOKS_UP)).toBeCloseTo(0.9 / lens.z, 6);
+  });
+
+  it('seats the subject at the end of a table of the usual height', () => {
+    // the table: seventy-five centimetres, give or take; against the wall, and out past the examiner
+    expect(-TABLE.floor).toBeGreaterThan(7.2);
+    expect(-TABLE.floor).toBeLessThan(7.8);
+    expect(TABLE.near).toBeGreaterThan(EXAMINER.z);
+    // the examiner sees none of its ends from their seat on an ordinary screen: only its top, to the wall
+    expect(TABLE.left).toBeLessThan(-15);
+    // the subject's eye is a seated person's: a hundred and ten to a hundred and twenty-five centimetres off the floor,
+    // and seventy to eighty above their seat (they lean in to the lens a little); no stander's is under a hundred and forty
+    const offFloor = SUBJECT.y - TABLE.floor;
+    expect(offFloor).toBeGreaterThan(11);
+    expect(offFloor).toBeLessThan(12.5);
+    expect(SEAT.high).toBeGreaterThan(4);
+    expect(SEAT.high).toBeLessThan(4.8);
+    expect(offFloor - SEAT.high).toBeGreaterThan(6.8);
+    expect(offFloor - SEAT.high).toBeLessThan(8.2);
+    // they are at its right-hand end: just beyond it, with the table in front of them and the lens over it
+    expect(SUBJECT.x).toBeGreaterThan(TABLE.right + 0.4);
+    expect(SUBJECT.x).toBeLessThan(TABLE.right + 1.6);
+    expect(LENS.x).toBeLessThan(TABLE.right);
+    expect(SUBJECT.z).toBeLessThan(TABLE.near);
+    // and the ashtray is on it, in their reach
+    expect(ASHTRAY.x).toBeLessThan(TABLE.right - 1);
+    // the lens is held between the table and their eye: it looks up at someone sitting, not across at someone standing
+    expect(LENS.y).toBeGreaterThan(2);
+    expect(LENS.y).toBeLessThan(SUBJECT.y);
+    // the figure in the chair is built about that eye: its head is a head's size, and its shoulders are under it
+    expect(SITTER.head[1] * 2).toBeGreaterThan(2);
+    expect(SITTER.head[1] * 2).toBeLessThan(2.5);
+    expect(SUBJECT.y - SITTER.shoulders).toBeGreaterThan(0.8); // (clear of the table top)
+    expect(SITTER.eyesApart * 2).toBeGreaterThan(0.55);
+    expect(SITTER.eyesApart * 2).toBeLessThan(0.7);
   });
 
   it('gives the eye its lights as the lens has them, from below, and points the lens at the pupil', () => {
@@ -85,10 +126,50 @@ describe('the room as it is set out', () => {
     expect(eyeFragment).toContain('const float EYE_X = 0.16;');
     expect(MONITOR_AIM_Y).toBe(0);
     // and seen from below, the lower lid's edge stands a little higher against the eye
-    const below = /const vec2 FROM_BELOW = vec2\(([\d.]+), ([\d.]+)\);/.exec(eyeFragment)!;
-    expect(Number(below[1])).toBeLessThan(0.95);
-    expect(Number(below[1])).toBeGreaterThan(0.75);
+    // (that is given by the eye's camera, for its angle: where the lens is, it is as it was)
+    expect(eyeFragment).toContain('uniform vec2  FROM_BELOW;');
+    const below = eye.uniforms.FROM_BELOW.value as THREE.Vector2;
+    expect(below.x).toBeCloseTo(0.9, 9);
+    expect(below.y).toBeCloseTo(1.16, 9);
     expect(eyeFragment).toContain('cutLo *= FROM_BELOW.x;');
+    // The eye's camera can be put at another angle, to try it. As it stands (0 and 0) nothing is turned.
+    const turn = eye.uniforms.uCam.value as THREE.Matrix3;
+    expect(eye.eyeCamera.up).toBe(0);
+    expect(eye.eyeCamera.round).toBe(0);
+    eye.setEyeCamera();
+    expect(turn.equals(new THREE.Matrix3())).toBe(true);
+    // The rays themselves are turned: from below the camera looks up, and from round to one side back across.
+    expect(eyeFragment).toContain('vec3 rd = (uCam * vec3(0.0, 0.0, -1.0)) * toHead;');
+    // The face is a solid thing for those rays to meet: the ball under the lids, the socket beyond it, and the
+    // lids laid on that with a thickness of their own and a sloped margin at the edge. Square on, a ray
+    // meets it where it always did; from an angle, the lid is met sooner and hides what is behind its edge.
+    expect(eyeFragment).toContain('float faceStands(vec2 s) {');
+    expect(eyeFragment).toContain('s = through.xy + (standsHere - through.z) / toTheLens.z * toTheLens.xy;');
+    expect(eyeFragment).toContain('stands = mix(stands, LID_DEEP * smoothstep(0.0, LID_SLOPE, outside), 0.7);');
+    expect(eyeFragment).toContain('vec2 inLens = (vec3(s, standsHere) * uCam).xy;');
+    const deep = Number(/const float LID_DEEP = ([\d.]+);/.exec(eyeFragment)![1]);
+    const slope = Number(/const float LID_SLOPE = ([\d.]+);/.exec(eyeFragment)![1]);
+    // (two millimetres or so, in a picture whose unit is seven and a half; and its margin is narrower than it is deep)
+    expect(deep * 7.5).toBeGreaterThan(1.4);
+    expect(deep * 7.5).toBeLessThan(2.6);
+    expect(slope).toBeLessThan(deep);
+    expect(/const float FACE_BALL = ([\d.]+);/.exec(eyeFragment)![1]).toBe(
+      /const float GLOBE_R = ([\d.]+);/.exec(eyeFragment)![1],
+    );
+    const looks = () => new THREE.Vector3(0, 0, -1).applyMatrix3(turn);
+    eye.setEyeCamera({ up: 30 });
+    expect(looks().y).toBeCloseTo(0.5, 6);
+    // (and the upper lashes, which stand out toward the lens, are seen longer from below)
+    expect((eye.uniforms.FROM_BELOW.value as THREE.Vector2).y).toBeGreaterThan(1.16 * 1.2);
+    expect(looks().x).toBeCloseTo(0, 6);
+    // (and what it sees in the middle of its picture is a place below the middle of the eye)
+    expect(new THREE.Vector3(0, 0, 1).applyMatrix3(turn).y).toBeLessThan(0);
+    eye.setEyeCamera({ up: 0, round: 25 });
+    expect(looks().x).toBeLessThan(-0.4);
+    expect(looks().y).toBeCloseTo(0, 6);
+    eye.setEyeCamera({ round: 0 });
+    expect(turn.equals(new THREE.Matrix3())).toBe(true);
+    expect((eye.uniforms.FROM_BELOW.value as THREE.Vector2).y).toBeCloseTo(1.16, 9);
   });
 
   it('puts the window in front of the subject and to their right, where they can see all of it', () => {
@@ -321,8 +402,12 @@ describe('the scope with its limits off', () => {
 
   it('starts well closer in than its widest: on the iris, with no bare brow over it', () => {
     expect(SCOPE_STARTS).toBeCloseTo(1.7, 9);
-    // and the machine's own screen is closer than it was by the same, going half way after the iris so as not to lose it
-    expect(1 / MONITOR_TAKES_IN).toBeCloseTo(1.3, 1);
+    // and the machine's own screen has the whole iris in it with a margin of white round it, on a screen that is all
+    // but square; and it goes most of the way after the iris so as not to lose it
+    expect(MONITOR_TAKES_IN).toBeGreaterThan(0.62);
+    expect(MONITOR_TAKES_IN).toBeLessThan(0.8);
+    expect(MONITOR_ASPECT).toBeGreaterThan(1);
+    expect(MONITOR_ASPECT).toBeLessThan(1.15);
     expect(MONITOR_FOLLOWS).toBeGreaterThan(0.3);
     expect(MONITOR_FOLLOWS).toBeLessThan(0.8);
   });

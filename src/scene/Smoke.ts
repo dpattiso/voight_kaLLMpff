@@ -80,6 +80,14 @@ uniform float uDensity;
 uniform float uShafts;
 uniform float uAspect;
 uniform vec2 uLightPos;
+uniform vec3 uLightPos2;  // a second, fainter light on the sheet: where (xy), and how strong (z: 0 none)
+uniform vec3 uColLit2;
+// The fan of light from a slatted window: x how far behind the window its sheets would meet if they
+// were carried back (in the sheet's own measure: the less, the wider they open); y how many sheets
+// to a unit of their spread; z how far up and down they spread at most.
+const vec3 SLAT_FAN = vec3(0.19, 47.0, 1.0);
+// (and how much they open to either side: 0 not at all, level bars; 1 as the spokes of a wheel)
+const float SLAT_OPENS = 0.22;
 uniform vec4 uOcclude;    // a craft at the window: x how much it blocks, y where across the window (-1..1), z how high, w how large
 uniform vec3 uColLit;
 uniform vec3 uColShade;
@@ -89,10 +97,36 @@ void main() {
   vec2 lp = (vUv - uLightPos) * vec2(uAspect, 1.0);
   float ld = length(lp);
   float lit = exp(-ld * 1.5);
-  float ang = atan(lp.y, lp.x);
-  float rays = 0.5 + 0.5 * sin(ang * 44.0 + 2.0 * sin(ang * 7.0));
-  rays = rays * rays * (0.6 + 0.4 * noise(vec2(ang * 9.0, uNow * 0.4)));
-  float shafts = rays * exp(-ld * 0.9) * uShafts;
+  // The light comes in between the slats of a blind, and the slats lie level: so it comes in as
+  // sheets, one to each gap, every one of them level from side to side and each leaving the window a
+  // little steeper or shallower than the next. In the smoke that is not a star of rays about the
+  // window. It is bars: level and close together at the window, and opening out like the leaves of
+  // a fan the further to either side they are seen. (leaf: which sheet a place in the smoke is in.
+  // Straight above the window and straight below it there are none: no gap sends its light there.)
+  // (They open only a little: on a sheet of smoke hung square to the window they would not open at
+  // all, and would be level bars from side to side. It is the depth of the smoke that fans them.)
+  float leaf = lp.y / (SLAT_FAN.x + SLAT_OPENS * sqrt(lp.x * lp.x + 0.01));
+  float bars = 0.5 + 0.5 * cos(leaf * SLAT_FAN.y + 1.3 * sin(leaf * 5.0));
+  bars = bars * bars * (0.6 + 0.4 * noise(vec2(leaf * 14.0, uNow * 0.4)));
+  // (they are the window's height where they leave it, and no sheet leaves steeper than its top and bottom gaps do)
+  bars *= smoothstep(SLAT_FAN.z + 0.25, SLAT_FAN.z - 0.1, abs(leaf));
+  float shafts = bars * exp(-ld * 0.9) * uShafts;
+  // (They are the first window's, and are in the smoke before it and beside it: they do not go on across
+  // the second window, where they were bars of light hung in the air with nothing to throw them.)
+  float second = (uLightPos2.x - uLightPos.x) * uAspect;
+  if (uLightPos2.z > 0.0) shafts *= smoothstep(second + 0.2, second + 0.5, lp.x);
+  // And where the sheet of smoke is told of another light (the second window, which has the city
+  // outside it and no lamp), the smoke before that is lit too: faintly, with no shafts in it, and
+  // in that light's own colour.
+  vec2 lp2 = (vUv - uLightPos2.xy) * vec2(uAspect, 1.0);
+  float ld2 = length(lp2);
+  // (and the smoke itself is there to be seen before that window as it is before the first: as wide a patch of it)
+  float lit2 = uLightPos2.z * exp(-ld2 * ld2 * 3.2);
+  // (That window has no blind, and what comes in at it is the city's glow, not a lamp's beam: so its
+  // light in the smoke is a few broad soft rays about it, a small part of the first window's, and no bars.)
+  float ang2 = atan(lp2.y, lp2.x);
+  float rays2 = 0.5 + 0.5 * sin(ang2 * 7.0 + 1.6 * sin(ang2 * 3.0) + 0.6 * noise(vec2(ang2 * 2.0, uNow * 0.15)));
+  lit2 += uLightPos2.z * 0.2 * rays2 * rays2 * exp(-ld2 * 3.2);
   // Each shaft leaves the window in its own direction. A speeder in front of
   // the window stands in the way of those that leave through the part it
   // covers: a wedge of shadow that swings across the smoke as it passes, and
@@ -106,7 +140,8 @@ void main() {
 
   vec3 col = mix(uColShade, uColLit, clamp(lit * 1.3 + shafts, 0.0, 1.0));
   col *= 0.4 + 2.2 * lit + 1.4 * shafts;
-  float alpha = d * uDensity * (0.22 + 0.9 * lit + 0.6 * shafts);
+  col += uColLit2 * lit2;
+  float alpha = d * uDensity * (0.22 + 0.9 * lit + 0.6 * shafts + 0.5 * lit2);
   alpha += shafts * uDensity * 0.10;
   alpha *= smoothstep(0.0, 0.14, vUv.x) * smoothstep(1.0, 0.86, vUv.x)
          * smoothstep(0.0, 0.12, vUv.y) * smoothstep(1.0, 0.88, vUv.y);
@@ -119,6 +154,8 @@ export interface SmokeOptions {
   height: number;
   position: [number, number, number];
   lightPos: [number, number];
+  /** A second, fainter light on the sheet (another window): where on it (0..1 across and up), how strong, and its colour. */
+  light2?: { at: [number, number]; strength: number; color: [number, number, number] };
   density: number;
   scale: number;
   shafts: number;
@@ -161,6 +198,8 @@ export class SmokeLayer {
       uShafts: { value: o.shafts },
       uOcclude: { value: new THREE.Vector4(0, 0, 0, 1) },
       uLightPos: { value: new THREE.Vector2(...o.lightPos) },
+      uLightPos2: { value: new THREE.Vector3(o.light2?.at[0] ?? 0, o.light2?.at[1] ?? 0, o.light2?.strength ?? 0) },
+      uColLit2: { value: new THREE.Color(...(o.light2?.color ?? [0, 0, 0])) },
       uColLit: { value: new THREE.Color(1.0, 0.9, 0.74) },
       uColShade: { value: new THREE.Color(0.07, 0.12, 0.14) },
       tMap: { value: this.density },
@@ -194,6 +233,8 @@ export class SmokeLayer {
           uOcclude: u.uOcclude,
           uAspect: u.uAspect,
           uLightPos: u.uLightPos,
+          uLightPos2: u.uLightPos2,
+          uColLit2: u.uColLit2,
           uColLit: u.uColLit,
           uColShade: u.uColShade,
         },

@@ -15,6 +15,8 @@ import {
   glareSeenFrom,
   glareVertex,
   lampGlareVertex,
+  BARGE_SWAYS,
+  SWAYS,
 } from './Traffic';
 import { OUTSIDE_LAYER, WALL, WINDOW } from './windowPattern';
 
@@ -89,7 +91,7 @@ describe('traffic outside the window', () => {
     let leastAim = 1; // how squarely the searchlights face the building, at their worst
     let beam = 0,
       boxy = 0;
-    for (let t = 0; t < 40; t += 1 / 60) {
+    for (let t = 0; t < 80; t += 1 / 60) {
       traffic.update(1 / 60);
       const body = haulerOf(traffic);
       if (!body) break;
@@ -128,7 +130,8 @@ describe('traffic outside the window', () => {
     const { traffic, track, beam, boxy, announced } = call(8);
     expect(announced).toBeGreaterThan(15);
     expect(track.length / 60).toBeGreaterThan(17); // the whole call takes a good while
-    expect(track.length / 60).toBeLessThan(33);
+    // (longer than it was: where it comes or goes by the side, it does so from beyond the second window)
+    expect(track.length / 60).toBeLessThan(50);
     expect(boxy).toBe(1);
     expect(beam).toBeGreaterThan(0.5);
     // it stops: for some seconds it goes nowhere to speak of...
@@ -146,6 +149,39 @@ describe('traffic outside the window', () => {
     // and afterwards it is gone
     expect(haulerOf(traffic)).toBeUndefined();
     expect(traffic.shadow.amount).toBe(0);
+  });
+
+  it('comes from out of sight of both windows and goes out of sight of both: it is never there or gone in the middle of one', () => {
+    // as the examiner sees it, in the first window's half-widths from its middle; the second window is from about -5.4 to -3.4
+    const seenAt = (p: THREE.Vector3) => {
+      const k = (EYE.z - WINDOW.z) / (EYE.z - p.z);
+      return {
+        u: (EYE.x + (p.x - EYE.x) * k - WINDOW.x) / WINDOW.half,
+        v: (EYE.y + (p.y - EYE.y) * k - WINDOW.y) / WINDOW.half,
+        beyond: WINDOW.z - p.z,
+      };
+    };
+    const outOfSight = (p: THREE.Vector3) => {
+      const { u, v, beyond } = seenAt(p);
+      return u > 2.5 || u < -6.6 || Math.abs(v) > 1.6 || beyond > 30;
+    };
+    let bySide = 0;
+    for (const seed of [8, 3, 15, 21, 4, 12, 30, 44]) {
+      const { track } = call(seed);
+      expect(track.length).toBeGreaterThan(100);
+      expect(outOfSight(track[0])).toBe(true);
+      expect(outOfSight(track[track.length - 1])).toBe(true);
+      if (seenAt(track[0]).u < -6.6 || seenAt(track[track.length - 1]).u < -6.6) bySide++;
+    }
+    // (and some of those came or went by the left, past the second window)
+    expect(bySide).toBeGreaterThan(0);
+  }, 60000);
+
+  it('lets the barge wallow as it goes: a degree or two each way, slowly, and less than a speeder', () => {
+    for (const k of ['roll', 'pitch', 'yaw'] as const) {
+      expect(BARGE_SWAYS[k]).toBeGreaterThan(THREE.MathUtils.degToRad(0.8));
+      expect(BARGE_SWAYS[k]).toBeLessThan(SWAYS[k]);
+    }
   });
 
   it('comes slowly into view and gathers way slowly as it goes', () => {

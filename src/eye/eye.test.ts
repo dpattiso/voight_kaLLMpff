@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
+import { EYE_AIR } from './EyeSmoke';
 import { CHARACTERS } from '../../server/characters';
 import {
   DEFAULT_LOOK,
@@ -104,7 +105,7 @@ describe('eye shaders', () => {
     // it paints none of its own: it is shown a sheet of air worked out as a fluid, and draws the smoke that is in it
     expect(eyeFragment).not.toMatch(/density \*= smoothstep\(front \+ 0\.2, front - 0\.6, screen\.y\);/);
     expect(eyeFragment).toContain('vec4 air = texture2D(tEyeSmoke, at);');
-    expect(eyeFragment).toContain('vec2 at = (screen - uEyeAir.xy) / uEyeAir.zw;');
+    expect(eyeFragment).toContain('vec2 at = (q - uEyeAir.xy) / uEyeAir.zw;');
     expect(eyeFragment).not.toContain('float front = mix(-1.9, 2.1, uSmokeRise)');
   });
 });
@@ -316,7 +317,7 @@ describe('the face round the eye', () => {
     expect(MACHINE_LAMP.length()).toBeCloseTo(1, 6);
     // it lights the white, the iris and the skin, and is mirrored in the cornea
     expect(cinematic).toContain('lightOnIris(flatAt, at, nIris, uLampDir * toHead, uLampCol * lampIn, lod, thick)');
-    expect(cinematic).toContain('skinDiffuse(nSoft, n, uLampDir, lampHere)');
+    expect(cinematic).toContain('skinDiffuse(nSoft, n, uLampDir, lampHere, scatter)');
     expect(cinematic).toContain('float toLamp = dot(d, uLampDir);');
     // and its light travels under the skin and in the white: a glow past the edge of what it reaches directly
     expect(cinematic).toMatch(/vec3 under = vec3\([\d., ]+\) \* max\(exp\(-toLamp \* toLamp/);
@@ -1159,6 +1160,57 @@ describe('the eye as a wet, thick-lidded thing', () => {
     expect(eyeFragment).toContain('occ *= 1.0 - 0.5 * clamp(-creased / 0.014, 0.0, 1.0);');
   });
 
+  it('draws that smoke in depth: sheets from the face to the lens, sharp by the face and a fog at the lens', () => {
+    const list = (name: string) =>
+      new RegExp(`const float ${name}\\[5\\] = float\\[5\\]\\(([^)]*)\\);`)
+        .exec(eyeFragment)![1]
+        .split(',')
+        .map(Number);
+    const at = list('SMOKE_AT'),
+      share = list('SMOKE_SHARE');
+    // five sheets, each nearer the lens than the last, none of them more than half way to it
+    expect(at).toHaveLength(5);
+    for (let i = 1; i < 5; i++) expect(at[i]).toBeGreaterThan(at[i - 1] * 1.4);
+    expect(at[0]).toBeLessThan(0.05);
+    expect(at[4]).toBeLessThan(0.5);
+    // and most of the smoke that is seen as smoke is by the face, where the lens is focused
+    for (let i = 1; i < 5; i++) expect(share[i]).toBeLessThan(share[i - 1]);
+    expect(share.reduce((a, b) => a + b)).toBeGreaterThan(1.2);
+    // each is a different part of the fluid's sheet, and all of them are inside it at the picture's widest
+    const from = [...eyeFragment.matchAll(/vec2\((-?[\d.]+), (-?[\d.]+)\)/g)];
+    const places = /const vec2 SMOKE_FROM\[5\] = vec2\[5\]\(([^;]*)\);/.exec(eyeFragment)![1];
+    const offs = [...places.matchAll(/vec2\((-?[\d.]+), (-?[\d.]+)\)/g)].map((m) => [Number(m[1]), Number(m[2])]);
+    expect(from.length).toBeGreaterThan(5);
+    expect(offs).toHaveLength(5);
+    expect(new Set(offs.map((o) => o.join())).size).toBe(5);
+    offs.forEach(([x, y], i) => {
+      // (the scope at its widest takes in 1.72 to either side of its middle and 0.95 up and down; the middle is at most 0.2 off)
+      const reach = 1 - at[i];
+      expect(Math.abs(x) + (1.72 + 0.2) * reach).toBeLessThan(EYE_AIR.size.x / 2);
+      expect(Math.abs(y) + 0.95 * reach).toBeLessThan(EYE_AIR.size.y / 2);
+    });
+    // the lens takes in less of the air the nearer it is to it: a nearer sheet is seen larger, and what is in it crosses faster
+    expect(eyeFragment).toContain('vec2 q = uFrame.xy + (screen - uFrame.xy) * (1.0 - SMOKE_AT[i]) + SMOKE_FROM[i];');
+    // and it is further out of focus the nearer the lens: a disc of nine places, the wider the nearer
+    const blurs = Number(/const float SMOKE_BLURS = ([\d.]+);/.exec(eyeFragment)![1]);
+    expect(eyeFragment).toContain('vec2 spread = SMOKE_BLURS * toLens / uEyeAir.zw;');
+    expect(blurs * at[0] * 7.5).toBeLessThan(0.3); // by the face: under a third of a millimetre, sharp
+    expect(blurs * at[4] * 7.5).toBeGreaterThan(2); // half way to the lens: millimetres, no shape left
+    // the smoke throws its shade on the face behind it, and each sheet is shaded by those nearer the lamp
+    expect(eyeFragment).toContain('col *= mix(1.0, exp(-1.1 * inAll), 0.55);');
+    expect(eyeFragment).toContain('float between = sheets[i].y * (1.0 + 1.2 * SMOKE_SHARE[i]) + 1.4 * nearer;');
+    // The fog on the lens: a greying of the whole picture, by the smoke about the middle of it and by a
+    // breath just let out, and never the whole of the picture.
+    const fogs = /const vec3 LENS_FOGS = vec3\(([\d.]+), ([\d.]+), ([\d.]+)\);/.exec(eyeFragment)!.slice(1).map(Number);
+    expect(fogs[2]).toBeLessThan(0.8);
+    expect(fogs[2]).toBeGreaterThan(0.5);
+    expect(1 - Math.exp(-fogs[1] * 1.0)).toBeLessThan(0.2); // (a breath sent aside is a faint veil at most)
+    expect(1 - Math.exp(-fogs[0] * 1.0)).toBeGreaterThan(0.5); // (one sent at the lens greys the picture out)
+    expect(eyeFragment).toContain('col = mix(col, roomOnSmoke * 0.7 + lampOnSmoke * 0.75, fog);');
+    // with no smoke there is none of any of it
+    expect(eyeFragment).toMatch(/if \(uEyeSmokeOn > 0\.5\) \{\s*vec2 lampWay/);
+  });
+
   it('hides the eye behind a breath of smoke, where the smoke is', () => {
     const hides = Number(/const float SMOKE_HIDES = ([\d.]+);/.exec(eyeFragment)![1]);
     expect(hides).toBeGreaterThan(1.3);
@@ -1444,6 +1496,129 @@ describe('hair, seen close', () => {
     // the ground is pulled out of true, and the lie of the hair wanders across the face
     expect(eyeFragment).toContain('vec2 bent = at + 0.05 * vec2(tn(at * 2.3 + 5.0), tn(at * 2.3 + 31.0))');
     expect(eyeFragment).toContain('1.5 * (tn(at * 0.47 + 7.0) - 0.5)');
+  });
+});
+
+describe('light under the skin, and through it', () => {
+  const vec3 = (name: string) =>
+    new RegExp(`const vec3 ${name} = vec3\\(([\\d.]+), ([\\d.]+), ([\\d.]+)\\);`)
+      .exec(eyeFragment)!
+      .slice(1)
+      .map(Number);
+  const float = (name: string) => Number(new RegExp(`const float ${name} = ([\\d.]+);`).exec(eyeFragment)![1]);
+  /** The skin's answer to a light, as the shader has it: facing -1..1, and how far round the bend the colour is carried. */
+  const comes = (facing: number, scatter: number) =>
+    Math.pow(Math.min(Math.max((facing + scatter) / (1 + scatter), 0), 1), 1 + scatter);
+
+  it('carries light round a bend in the skin: red furthest, and the further the tighter the bend', () => {
+    const far = vec3('SKIN_SCATTERS'),
+      least = vec3('SKIN_SCATTERS_LEAST'),
+      most = float('SKIN_BENDS_MOST');
+    // red travels furthest under skin, blue hardly at all: a few millimetres at most (a unit is 7.5 mm)
+    expect(far[0]).toBeGreaterThan(2 * far[1]);
+    expect(far[1]).toBeGreaterThan(1.5 * far[2]);
+    expect(far[0] * 7.5).toBeGreaterThan(1.5);
+    expect(far[0] * 7.5).toBeLessThan(4);
+    // it is reckoned from how the skin is bent at the place, whichever way it bends
+    expect(eyeFragment).toContain(
+      'vec2 lieAcross = (faceSlope(s + vec2(SKIN_BEND_OVER, 0.0)) - faceLies) / SKIN_BEND_OVER + dFdx(fold) / pxSkin;',
+    );
+    // (the face's own bend over a millimetre, not at a point, where it jumps at the joins of its parts and showed as rings)
+    expect(float('SKIN_BEND_OVER') * 7.5).toBeGreaterThan(0.5);
+    expect(float('SKIN_BEND_OVER') * 7.5).toBeLessThan(2);
+    expect(eyeFragment).toContain('float bends = min(length(vec4(lieAcross, lieUp)), SKIN_BENDS_MOST);');
+    expect(eyeFragment).toContain('SKIN_SCATTERS * min(bends, SKIN_BENDS_FULL) + SKIN_SCATTERS_LEAST');
+    const full = float('SKIN_BENDS_FULL');
+    expect(full).toBeLessThan(most);
+    const scatter = (bends: number, c: number) => far[c] * Math.min(bends, full) + least[c];
+    // On nearly flat skin (a cheek: a bend of a fifth to the unit) the edge of the light is a line: a little
+    // way past it the skin is all but dark, in every colour. (It was a broad band everywhere, and nothing had form.)
+    expect(comes(-0.25, scatter(0.2, 0))).toBeLessThan(0.01);
+    expect(comes(-0.25, scatter(0.2, 2))).toBe(0);
+    // On a lid's edge (a millimetre across: seven or so to the unit) red is carried well round into the dark,
+    // green less, blue barely: the edge of the light there is a band, and the band is red.
+    const red = comes(-0.25, scatter(7.5, 0)),
+      green = comes(-0.25, scatter(7.5, 1)),
+      blue = comes(-0.25, scatter(7.5, 2));
+    expect(red).toBeGreaterThan(0.1);
+    expect(red).toBeGreaterThan(2 * green);
+    expect(green).toBeGreaterThan(2 * blue);
+    // and the lid over the ball (a bend of two thirds) is between the two
+    expect(comes(-0.1, scatter(0.65, 0))).toBeGreaterThan(comes(-0.1, scatter(0.2, 0)));
+    expect(comes(-0.1, scatter(0.65, 0))).toBeLessThan(comes(-0.1, scatter(7.5, 0)));
+    // The light is spread, not added to: square on, skin is as bright as it ever was, and what is carried
+    // into the dark is taken from the lit side of the edge.
+    for (const bends of [0.2, 0.65, 7.5]) {
+      expect(comes(1, scatter(bends, 0))).toBeCloseTo(1, 9);
+      expect(comes(0.5, scatter(bends, 0))).toBeLessThan((0.5 + scatter(bends, 0)) / (1 + scatter(bends, 0)));
+    }
+    // every light on the skin is taken so
+    for (const light of [
+      'uKeyDir, uKeyCol * shade.x',
+      'uSweepDir, uSweepCol * shade.y',
+      'EMBER_DIR, uEmberCol',
+      'uTopDir, uTopCol * topLit',
+    ])
+      expect(eyeFragment).toContain(`skinDiffuse(nSoft, n, ${light}, scatter);`);
+  });
+
+  it('gives the hollows about the eye less of the light from all round, and the swells more', () => {
+    const form = float('SKIN_FORM');
+    expect(eyeFragment).toContain('float hollow = clamp(lieAcross.x + lieUp.y, -SKIN_BENDS_MOST, SKIN_BENDS_MOST);');
+    expect(eyeFragment).toContain('float form = clamp(1.0 - SKIN_FORM * hollow, 0.45, 1.4);');
+    // (and from the lights themselves, by its own sides: less)
+    expect(eyeFragment).toContain('light *= mix(1.0, form, 0.45);');
+    // a crease loses a third of it and more; the swell of a lid gains; flat skin is as it was
+    expect(1 - form * float('SKIN_BENDS_MOST')).toBeLessThan(0.67);
+    expect(1 + form * 2).toBeGreaterThan(1.05);
+    // it is the light with no one direction that is shaped so: the room's, and the glow of the skin itself
+    expect(eyeFragment).toContain('vec3 light = uAmbient * (0.7 + 0.3 * nSoft.y) * (0.8 + 0.4 * g.r) * form;');
+    expect(eyeFragment).toContain('vec3 deep = base * mix(vec3(1.0), vec3(1.08, 0.62, 0.48), 0.55) * form;');
+  });
+
+  it('shines the lamp through a lid, red, and through its edge most of all', () => {
+    const thick = /const vec2 SKIN_THICK = vec2\(([\d.]+), ([\d.]+)\);/.exec(eyeFragment)!.slice(1).map(Number);
+    const stops = vec3('SKIN_STOPS');
+    const through = (thin: number) => stops.map((k) => thin * Math.exp(-(thick[0] + (thick[1] - thick[0]) * thin) * k));
+    // a lid at its thinnest is half a millimetre; ordinary skin has millimetres of flesh behind it
+    expect(thick[1]).toBeLessThan(1);
+    expect(thick[0]).toBeGreaterThan(2);
+    // blood stops blue most and red least
+    expect(stops[2]).toBeGreaterThan(stops[1]);
+    expect(stops[1]).toBeGreaterThan(2 * stops[0]);
+    // ordinary skin lets nothing through; a lid's edge lets a good deal, and it is orange; half way, less and redder
+    expect(through(0)).toEqual([0, 0, 0]);
+    const edge = through(1),
+      lid = through(0.5);
+    expect(edge[0]).toBeGreaterThan(0.6);
+    expect(edge[0]).toBeGreaterThan(edge[1]);
+    expect(edge[1]).toBeGreaterThan(edge[2]);
+    expect(lid[0]).toBeLessThan(0.5 * edge[0]);
+    expect(lid[1] / lid[0]).toBeLessThan(0.5 * (edge[1] / edge[0]));
+    // it is the lamp's light where it falls, and not only what this side of the skin is left of it: a lash's shadow does not put it out
+    expect(eyeFragment).toContain('uLampCol * lampFalls * through * SKIN_THROUGH');
+    expect(eyeFragment).toContain('mix(1.0, kept, 0.4)');
+    // and the lid's wet edge, the thinnest skin there is, is drawn as such
+    expect(eyeFragment).toMatch(/skinRim = 1\.0;[^\n]*\n\s*vec3 edge = skinLit\([^\n]*\n\s*skinRim = 0\.0;/);
+    expect(eyeFragment).toContain('float shoneThrough = max(thin, skinRim);');
+  });
+
+  it('lets light through the strands of the iris, in their colour, and carries it across to the dark side', () => {
+    // a strand's shadow on its neighbour is the iris's own colour, not grey
+    expect(eyeFragment).toContain(
+      'irisThrough = IRIS_THROUGH * within / max(max(within.r, max(within.g, within.b)), 1e-3);',
+    );
+    expect(eyeFragment).toContain('mix(irisThrough, vec3(1.0), lit)');
+    expect(float('IRIS_THROUGH')).toBeGreaterThan(0.38); // (what it let through before, of any colour)
+    expect(float('IRIS_THROUGH')).toBeLessThan(0.7);
+    // and the side the lamp does not reach glows by what the rest of the iris took: a part of it, not all
+    expect(eyeFragment).toContain('IRIS_SOAKS * (irisArrived + IRIS_SPREADS * irisTook)');
+    expect(float('IRIS_SPREADS')).toBeGreaterThan(0.1);
+    expect(float('IRIS_SPREADS')).toBeLessThan(0.8);
+    // and a strand turned from the light glows with what comes through it from behind, in its own colour
+    expect(eyeFragment).toContain('vec3 backlit = IRIS_BACKLIT * irisThrough * turned * mix(0.5, 1.0, lit);');
+    expect(float('IRIS_BACKLIT')).toBeGreaterThan(0.3);
+    expect(float('IRIS_BACKLIT')).toBeLessThan(1);
   });
 });
 

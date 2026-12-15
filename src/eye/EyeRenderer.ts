@@ -1,5 +1,6 @@
 import { SERIAL_SPANS, serialLine, serialTexture, type SerialMark } from './serial';
 import * as THREE from 'three';
+import { MAIN_SCREEN } from '../machine/body';
 import { individualLook } from './look';
 import type { LightState } from '../scene/LightRig';
 import { DOOR, PANE_GLOW, SHADE_LETS } from '../scene/Corridor';
@@ -75,6 +76,16 @@ export const WINDOW_SEEN = (() => {
   return level.setY(WINDOW_SPAN).normalize();
 })();
 
+/** How bright the police's beams are on the face, beside a passing flyer's light at its height (which is 1). */
+/** How much wider everyone's lids part than their own look has it: a tenth. (They were all a little heavy-lidded.) */
+export const LIDS_OPEN = 1.1;
+/** How far the upper lashes stand out toward the lens for each unit they climb. */
+export const LASHES_STAND_OUT = 0.85;
+
+export const POLICE_ON_FACE = 1.4;
+/** How much of that is left while the flyer is behind the wall, beside a window or between the two: three parts in ten. */
+export const POLICE_BEHIND_WALL = 0.3;
+
 /** How far the iris travels in the eye's picture to look at the middle of the window: the eye makes about half the turn, and the head the rest. */
 const WINDOW_GAZE = 0.69;
 
@@ -127,14 +138,18 @@ const SCOPE_ACROSS = 1.72;
 export const SCOPE_STOPS = -1.81;
 /**
  * The machine's own screen: how much of the eye its picture takes in (1 was the whole opening, lids and all,
- * with a good deal of bare brow over it), how high it is aimed (at the pupil: no higher and no lower), and how
+ * with a good deal of bare brow over it; 0.77 was the iris with white to either side and the lids over and
+ * under it, on a wide screen; now the screen is all but square, and it is the whole iris with a margin of
+ * white round it and the lids just in at the top and the bottom), how high it is aimed (at the pupil: no higher and no lower), and how
  * much of the way it goes after the iris.
  */
-export const MONITOR_TAKES_IN = 0.77;
+export const MONITOR_TAKES_IN = 0.72;
+/** The shape of the machine's screen, and so of its picture: its width over its height. All but square. */
+export const MONITOR_ASPECT = MAIN_SCREEN.wide / MAIN_SCREEN.tall;
 export const MONITOR_AIM_Y = 0;
 /** Where the pupil is across the picture, with the head at rest and the eye on the lens: what the lens is pointed at. */
 export const PUPIL_AT = 0.16;
-export const MONITOR_FOLLOWS = 0.5;
+export const MONITOR_FOLLOWS = 0.6;
 /** How far in the scope is when it is first put to the eye: closer than its widest, which is there to be backed out to. */
 export const SCOPE_STARTS = 1.7;
 /** The middle of the eye from corner to corner, across the picture: where the scope looks with its limits off. */
@@ -604,6 +619,8 @@ export class EyeRenderer {
       uColRim: { value: new THREE.Vector3() },
       // (the room's lights are given as the head has them; the lens looks up at the eye from a little below)
       uKeyDir: { value: asTheLensHasIt(WINDOW_LIGHT.clone()) },
+      FROM_BELOW: { value: new THREE.Vector2(0.9, 1.16) },
+      uCam: { value: new THREE.Matrix3() },
       uWindowDir: { value: asTheLensHasIt(WINDOW_SEEN.clone()) },
       uKeyCol: { value: new THREE.Vector3(1.3, 1.22, 1.1) },
       uSweepDir: { value: new THREE.Vector3(0.6, 0.3, 0.74) },
@@ -707,11 +724,49 @@ export class EyeRenderer {
     this.setLook(DEFAULT_LOOK);
   }
 
+  /**
+   * The camera that films the eye, as it is set now: how far up it looks at the eye and how far round
+   * to the side it stands (degrees, from where it has always been: 0 and 0 is the picture as it was),
+   * and its framing on the machine's screen (how much it takes in, where across and how high it is
+   * aimed, and how much of the way it goes after the iris). For trying angles out: see setEyeCamera.
+   *
+   * The ball of the eye is a real one, and the camera's rays are turned to meet it from where the
+   * camera is. The eye is taken to be on the lens still, so the ball itself looks much the same from
+   * anywhere: what an angle changes is where the lids and the skin stand round it. Those are drawn
+   * flat, on the ball; they are moved to where they would be seen, and squeezed as they would be, but
+   * nothing of them stands out toward the camera, so a large angle shows them up.
+   */
+  readonly eyeCamera = {
+    up: 0,
+    round: 0,
+    takesIn: MONITOR_TAKES_IN,
+    across: PUPIL_AT,
+    high: MONITOR_AIM_Y,
+    follows: MONITOR_FOLLOWS,
+  };
+
+  /** Put the eye's camera at an angle (and framing): any of eyeCamera's figures. */
+  setEyeCamera(to: Partial<EyeRenderer['eyeCamera']> = {}): void {
+    Object.assign(this.eyeCamera, to);
+    const u = this.uniforms;
+    // (from below: it looks up. From round to one side: it looks back across.)
+    const turn = new THREE.Matrix4()
+      .makeRotationY(THREE.MathUtils.degToRad(this.eyeCamera.round))
+      .multiply(new THREE.Matrix4().makeRotationX(THREE.MathUtils.degToRad(this.eyeCamera.up)));
+    (u.uCam.value as THREE.Matrix3).setFromMatrix4(turn);
+    // (The upper lashes stand out toward the lens as they climb: about as far out as up. So from below
+    // more of their length is seen, and from above less. 1.16 is what it has always been, square on.)
+    const up = THREE.MathUtils.degToRad(this.eyeCamera.up);
+    (u.FROM_BELOW.value as THREE.Vector2).y = 1.16 * Math.max(0.4, Math.cos(up) + LASHES_STAND_OUT * Math.sin(up));
+    // (the machine's lamp is beside the lens, and goes where the lens goes)
+    (u.uLampDir.value as THREE.Vector3).copy(MACHINE_LAMP).applyMatrix3(u.uCam.value as THREE.Matrix3);
+  }
+
   /** Match the texture to how large the screen appears, so no pixels are wasted. */
   setHeight(height: number): void {
     const h = Math.max(256, Math.round(height / 64) * 64);
     if (h === this.target.height) return;
-    this.target.setSize(Math.round((h * 4) / 3), h);
+    this.target.setSize(Math.round(h * MONITOR_ASPECT), h);
   }
 
   /** Bring the eye up to date with the subject and the room. */
@@ -923,7 +978,7 @@ export class EyeRenderer {
     u.uLiner.value = look.liner;
     u.uBloodshot.value = look.bloodshot;
     u.uTilt.value = look.tilt;
-    u.uOpen.value = look.openness;
+    u.uOpen.value = look.openness * LIDS_OPEN;
     u.uRound.value = look.roundness;
     u.uHood.value = look.hooded;
     (u.uLidCut.value as THREE.Vector4).set(look.fold, look.crease, look.creaseHeight, look.lowerCurve);
@@ -961,8 +1016,27 @@ export class EyeRenderer {
     // as ever where the eye mirrors it; it is what it sheds on the face that is little.)
     const fill = this.fill;
     (u.uKeyCol.value as THREE.Vector3).set(1.3, 1.22, 1.1).multiplyScalar(light.key * fill);
-    (u.uSweepDir.value as THREE.Vector3).set(light.sweepX * 0.85, 0.28, 0.6).normalize();
-    (u.uSweepCol.value as THREE.Vector3).set(0.95, 1.02, 1.12).multiplyScalar(light.sweep);
+    const sweepDir = (u.uSweepDir.value as THREE.Vector3).set(light.sweepX * 0.85, 0.28, 0.6).normalize();
+    const sweepCol = (u.uSweepCol.value as THREE.Vector3).set(0.95, 1.02, 1.12).multiplyScalar(light.sweep);
+    // The police's beams, when one is in the room: red or blue on the face, from where the flyer is
+    // (the way to it from the eye, as the lens has that). They share the passing flyer's light, which
+    // is seldom there at the same moment: the two are added, and come from between the two.
+    const police = light.police;
+    const flash = Math.max(police[0], police[1], police[2]);
+    if (flash > 1e-3) {
+      const from = asTheLensHasIt(inTheEyesPicture(this.policeFrom.fromArray(light.policeFrom)));
+      // (never from behind the face: a flyer far round to one side still lights the side of it)
+      from.z = Math.max(from.z, 0.15);
+      from.normalize();
+      const was = 0.3 * sweepCol.x + 0.5 * sweepCol.y + 0.2 * sweepCol.z;
+      // (less of it while the flyer is behind the wall: what is mirrored in an eye is what can be seen)
+      const onFace = POLICE_ON_FACE * (POLICE_BEHIND_WALL + (1 - POLICE_BEHIND_WALL) * light.policeOpen);
+      const is = onFace * (0.3 * police[0] + 0.5 * police[1] + 0.2 * police[2]);
+      sweepDir.multiplyScalar(was).addScaledVector(from, Math.max(is, 1e-4)).normalize();
+      sweepCol.x += onFace * police[0];
+      sweepCol.y += onFace * police[1];
+      sweepCol.z += onFace * police[2];
+    }
     (u.uAmbient.value as THREE.Vector3).fromArray(light.ambient).multiplyScalar(fill);
     (u.uEmberCol.value as THREE.Vector3).set(1.6, 0.62, 0.2).multiplyScalar(ember);
     (u.uLampCol.value as THREE.Vector3).set(1.0, 0.86, 0.56).multiplyScalar(this.lamp);
@@ -979,6 +1053,8 @@ export class EyeRenderer {
     u.uPx.value = (2 * scale) / (height * IRIS_RADIUS);
     (u.uFrame.value as THREE.Vector3).set(x, y, scale);
   }
+
+  private readonly policeFrom = new THREE.Vector3();
 
   private pose(): Pose {
     const u = this.uniforms;
@@ -1173,9 +1249,9 @@ export class EyeRenderer {
     this.aim(
       this.target.width,
       this.target.height,
-      PUPIL_AT * now.headScale + MONITOR_FOLLOWS * (now.headX + now.gazeX * now.headScale),
-      MONITOR_FOLLOWS * (now.headY + now.gazeY * now.headScale) + MONITOR_AIM_Y,
-      MONITOR_TAKES_IN,
+      this.eyeCamera.across * now.headScale + this.eyeCamera.follows * (now.headX + now.gazeX * now.headScale),
+      this.eyeCamera.follows * (now.headY + now.gazeY * now.headScale) + this.eyeCamera.high,
+      this.eyeCamera.takesIn,
     );
     const prev = renderer.getRenderTarget();
     renderer.setRenderTarget(this.target);

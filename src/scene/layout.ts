@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { WINDOW } from './windowPattern';
+import { WALL, WINDOW } from './windowPattern';
 
 // The room, set out.
 //
@@ -41,8 +41,15 @@ import { WINDOW } from './windowPattern';
 
 /** Where the examiner's eyes are, near enough: the room is seen from here. */
 export const EXAMINER = new THREE.Vector3(0.3, 1.75, 11.2);
+/**
+ * How far along the table from the machine the subject sits, beyond where they sit at the lens:
+ * nothing. (They were tried two metres along it. The lens was then a long way off, their smoke was
+ * no longer in the examiner's picture, and they were put back. The table, the wall behind them and
+ * the air that is worked out about them all go with this, if it is tried again.)
+ */
+export const SUBJECT_BACK = 0;
 /** The subject's left eye. */
-export const SUBJECT = new THREE.Vector3(7.0, 4.0, 2.5);
+export const SUBJECT = new THREE.Vector3(7.0 + SUBJECT_BACK, 4.0, 2.5);
 /**
  * The lens at the end of the machine's arm, which looks at that eye: at the middle of its pupil.
  * It is held a hand's breadth lower than the eye (it was level with it), and so looks up at it a little.
@@ -84,6 +91,51 @@ export function machineToRoom(local: THREE.Vector3, into = new THREE.Vector3()):
 export function roomToMachine(point: THREE.Vector3, into = new THREE.Vector3()): THREE.Vector3 {
   return into.copy(point).sub(MACHINE.at).applyAxisAngle(UP, -MACHINE.turn).add(MACHINE.pivot);
 }
+
+/**
+ * The table, and where the subject sits at it. The table is a long one, set against the wall under
+ * the window, of the usual height (seventy-five centimetres: the floor is that far below its top,
+ * which is where y is 0). The examiner sits at its long side; the subject at its right-hand end, on
+ * a chair of the usual height, drawn up to it and turned to the lens. So the subject's eye is some
+ * forty centimetres above the table, and a hundred and fifteen above the floor: a seated person's.
+ *
+ *   TABLE   its ends (left and right, along x), its near edge (toward the examiner: the wall is the
+ *           far one), how thick its top is, and how far down the floor is
+ *   SEAT    how high the subject's chair is, above the floor
+ */
+export const TABLE = { left: -22, right: 6.2 + SUBJECT_BACK, near: 12.5, thick: 0.4, floor: -7.5 };
+export const SEAT = { high: 4.4 };
+/**
+ * The room itself. The wall with the window in it is the far one (windowPattern.ts); the door is in
+ * the wall on the examiner's left (Corridor.ts), which is where that wall is. This is the rest:
+ * the wall on the right, behind the subject; the wall behind the examiner; and how high the
+ * ceiling is above the floor (two metres seventy).
+ */
+/**
+ * The second window, which looks out over the city (City.ts). It is in the far wall with the first,
+ * to the left of the machine as the examiner has it, and made exactly as the first is: the same size,
+ * the same frame and bars, the same blind let down over it. No lamp stands outside this one, and it
+ * is not all light: the city is seen through it, between the slats.
+ */
+export const CITY_WINDOW = { x: -7.4, y: WINDOW.y, halfWide: WINDOW.half, halfTall: WINDOW.half };
+/**
+ * The two windows look out the same way, on two different things: outside the first is a lamp and
+ * the lit haze, and outside the second the city by night. What is outside is divided between them
+ * by the line from the examiner's seat through a point of the wall between the two (BETWEEN): from
+ * that seat, everything seen through the first window is on one side of it and everything seen
+ * through the second on the other. cityShare: how much a place outside is the city's (1) and not
+ * the lamp's (0).
+ */
+export const BETWEEN = 0.9;
+export function cityEdge(z: number): number {
+  return EXAMINER.x + ((BETWEEN - EXAMINER.x) * (EXAMINER.z - z)) / (EXAMINER.z - WALL.at);
+}
+export function cityShare(x: number, z: number): number {
+  // (the line is fine where it leaves the wall, and broader the further out: a craft crossing it far off changes colour over its own length)
+  const broad = Math.min(6, 2 + 0.03 * Math.max(WALL.at - z, 0));
+  return THREE.MathUtils.smoothstep(cityEdge(z) - x, -broad, broad);
+}
+export const WALLS = { right: 24 + SUBJECT_BACK, behind: 36, ceiling: 27 };
 
 /** Where the ashtray stands on the table: between the two of them, in reach of both. */
 export const ASHTRAY = { x: 3.0, z: 2.9 };

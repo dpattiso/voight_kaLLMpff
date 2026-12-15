@@ -62,7 +62,41 @@ uniform vec3  uStray[5];  // and three for each loose strand
 uniform float uBlush;
 uniform float uPx;      // size of one pixel in iris space
 uniform vec2  uGaze;
+// The camera on the eye, when it is not square on to the head: the turn that takes a way as the camera
+// has it to the same way as the head has it (EyeRenderer.setEyeCamera). Everything here is drawn as
+// the head has it; so what the camera sees is turned into that first, and the eye, which is given as
+// looking so far off the lens, is turned with it.
+uniform mat3  uCam;
+vec2 gazeOffTheLens() { return uGaze; }
+vec2 gazeAsTheHeadHasIt;
+#define uGaze gazeAsTheHeadHasIt
+// The face as a solid thing, for the camera's rays to meet. The ball of the eye is traced as a ball
+// (below). Round it is the face: how far each place on it (across and up, as the head has it) stands
+// toward the lens. Under the lids it is the ball; out beyond the ball it is the socket and the brow
+// and the cheek, which do not fall away as a ball does. The lids are laid on that, with a thickness
+// of their own: see LID_DEEP.
+const float FACE_BALL = 1.75;   // (the ball's radius under the lids: GLOBE_R, which is given further down)
+float faceStands(vec2 s) {
+  float ball = sqrt(max(FACE_BALL * FACE_BALL - dot(s, s), 0.0));
+  float socket = FACE_BALL * (0.74 - 0.035 * dot(s, s)) + 0.1 * smoothstep(0.7, 1.7, s.y);
+  float near = max(0.3 - abs(ball - socket), 0.0) / 0.3;
+  return max(ball, socket) + 0.075 * near * near;
+}
+// A lid is a thing with thickness: its skin stands this far off the ball it lies on (two millimetres),
+// and at its edge it is cut off on a slope this wide, which is the lid's margin (the wet rim the
+// lashes grow from the outer side of). Seen square on, the margin is a band along the lid's edge; from
+// below, the upper lid's margin is turned toward the lens and is seen wider, and the lower lid's is
+// turned away and is seen narrower, or not at all. What is behind the lid's edge is hidden by it.
+const float LID_DEEP = 0.26;
+const float LID_SLOPE = 0.11;
+// which way the lens is from the eye, as the head has it; and how far the face stands where this ray meets it
+vec3 toTheLens;
+float standsHere;
 uniform float uLidFollow;  // where the lids have got to in following the eye up or down (see EyeRenderer.update)
+// (and an eye that is turned down in the head to a camera below it has its lids down with it, as for any look down)
+float lidsFollowGiven() { return uLidFollow; }
+float lidsFollowInTheHead;
+#define uLidFollow lidsFollowInTheHead
 uniform vec2  uHead;    // head position relative to the camera
 uniform float uHeadScale;
 uniform float uHeadRoll;
@@ -116,6 +150,7 @@ uniform vec4  uLowerLine; // liner on the lower lid: its colour (rgb) and how he
 uniform float uSmokeRise; // how far up the picture it has climbed: 0 still below it .. 1 over all of it
 uniform float uTilt;      // how much higher the outer corner sits than the inner
 uniform float uOpen;      // how wide the lids part, around 1
+uniform vec2  FROM_BELOW; // the eye as its camera has it from below (see where it is used)
 uniform float uRound;     // -1 narrow and pointed .. 1 round
 uniform float uHood;      // 0 open crease .. 1 heavily hooded lid
 // The cut of the lids, which runs in families (look.ts): x how far a fold of skin from the upper lid
@@ -279,6 +314,26 @@ void main() {
   vec2 screen = (vUv * 2.0 - 1.0) * vec2(uAspect, 1.0) * uFrame.z + uFrame.xy;
   float cr = cos(uHeadRoll), sr = sin(uHeadRoll);
   vec2 s = mat2(cr, -sr, sr, cr) * (screen - uHead) / uHeadScale - vec2(EYE_X, 0.0);
+  {
+    // From where the camera is. The lids and the skin round them lie on the ball of the eye, or near
+    // it: so the place in the camera's picture is taken as a place on that ball, and turned to where
+    // the head has it. From below, the opening between the lids is seen higher up the picture and
+    // shallower, as it is; from one side, further over and narrower.
+    // (Its ray: through this place in the camera's picture, and along the way the camera looks. Where
+    // that meets the face is found by trying: the face is nearly flat to a ray so nearly square on.)
+    toTheLens = uCam * vec3(0.0, 0.0, 1.0);
+    vec3 through = uCam * vec3(s, 0.0);
+    standsHere = 0.9 * GLOBE_R;
+    for (int k = 0; k < 5; k++) {
+      s = through.xy + (standsHere - through.z) / toTheLens.z * toTheLens.xy;
+      standsHere = faceStands(s);
+    }
+    // (and an eye that is on the lens is turned, in the head, toward wherever the lens is)
+    vec2 off = gazeOffTheLens() / (ZL * IRIS_R);
+    off *= min(1.0, 0.999 / max(length(off), 1e-4));
+    gazeAsTheHeadHasIt = (uCam * vec3(off, sqrt(1.0 - dot(off, off)))).xy * (ZL * IRIS_R);
+    lidsFollowInTheHead = lidsFollowGiven() + gazeAsTheHeadHasIt.y - gazeOffTheLens().y;
+  }
   // Spectacles, if the subject wears them. The glass is clear: what it does is bend the light a
   // little, so that everything behind a lens is seen a few parts in a hundred smaller (or larger)
   // than beside it. Very little: these are not bottle ends.
@@ -398,6 +453,25 @@ void main() {
   yLo -= 0.6 * CORNEA_LIFTS * swell * lidsOpen * smoothstep(0.02, 0.2, u) * smoothstep(1.0, 0.85, u);
   float dUp = yUp - s.y;       // >0 below the upper lid
   float dLo = s.y - yLo;       // >0 above the lower lid
+  {
+    // The lids' own thickness. Where the ray meets a lid it meets it sooner than it would the ball
+    // under it: nearer the lens by as much as the lid stands there, which from an angle is a
+    // different place on the lid. (Found by trying, as before. Square on, it is the same place.)
+    vec2 onTheBall = s;
+    float stands = 0.0;
+    for (int k = 0; k < 5; k++) {
+      float outside = max(yLo - (onTheBall.y + stands * toTheLens.y / toTheLens.z), (onTheBall.y + stands * toTheLens.y / toTheLens.z) - yUp);
+      stands = mix(stands, LID_DEEP * smoothstep(0.0, LID_SLOPE, outside), 0.7);
+    }
+    s = onTheBall + stands * toTheLens.xy / toTheLens.z;
+    standsHere += stands;
+    dUp = yUp - s.y;
+    dLo = s.y - yLo;
+    p = (s - uGaze) / IRIS_R;
+    rr = length(p);
+    a = atan(p.y, p.x);
+    dir = rr > 1e-4 ? p / rr : vec2(1.0, 0.0);
+  }
   bool onEye = dUp > -0.03 && dLo > -0.03;
   // The crease above the lid belongs to the socket, not to the lid's edge: it
   // keeps its arch and very nearly its place while the lid slides down from
@@ -670,6 +744,57 @@ const float LID_VEINS_TALL = ${LID_VEINS_TALL.toFixed(2)};
 uniform sampler2D tEyeSmoke;   // smoke before the eye, as a fluid: r how much, g and b its marks (so much mark to so much smoke)
 uniform vec4 uEyeAir;          // the part of the picture that sheet of air covers: its least corner, and its size
 uniform float uEyeSmokeOn;
+// Smoke before the eye is not a picture hung in front of it. It is in forty centimetres of air
+// between the face and the lens, and the lens sees all of that air at once: so it is drawn as it
+// lies in depth, in sheets one behind another from the face to the lens.
+//   - Each sheet is a different part of the same smoke (the fluid's sheet is a good deal bigger
+//     than the picture), so they are not copies of one another.
+//   - The lens takes in less and less of the air the nearer the air is to it: so a nearer sheet is
+//     seen larger, and what drifts in it crosses the picture faster. The sheets slide over one
+//     another as the smoke moves, which is what says there is depth in it.
+//   - The lens is focused on the eye. Smoke by the face is sharp, wisp by wisp; a little way off
+//     the face it is soft; and near the lens it is not smoke to look at at all, only a greying.
+//   - The lamp is beside the lens: it lights the near smoke hard and the far smoke through the
+//     near, and what smoke there is throws its shade on the face behind it.
+// SMOKE_AT: how far each sheet is from the face toward the lens (0 the face .. 1 the lens).
+// SMOKE_SHARE: how much of the smoke each holds. SMOKE_FROM: which part of the fluid's sheet each is.
+// SMOKE_BLURS: how far out of focus smoke is for each part of the way to the lens, in the picture's units.
+const int SMOKE_SHEETS = 5;
+const float SMOKE_AT[5] = float[5](0.03, 0.09, 0.17, 0.28, 0.45);
+const float SMOKE_SHARE[5] = float[5](0.44, 0.36, 0.30, 0.26, 0.22);
+const vec2 SMOKE_FROM[5] = vec2[5](vec2(0.0, 0.0), vec2(0.7, -0.45), vec2(-0.8, 0.5), vec2(1.0, 0.6), vec2(-0.6, -0.7));
+const float SMOKE_BLURS = 0.9;
+// And over all of it, the lens fogs. Smoke right up against the lens, and smoke anywhere in the
+// lens's sight thick enough, is seen as nothing but a loss of the picture: its blacks go grey, its
+// lights go flat, and the whole of it is the colour of lit smoke. LENS_FOGS: how much for the smoke
+// that is before the eye, how much for a breath that has just been let out at all, and the most.
+const vec3 LENS_FOGS = vec3(1.1, 0.16, 0.72);
+// How much smoke one sheet has at a place in the picture (and, in y, how much lies beside it toward the lamp).
+vec2 smokeSheet(vec2 q, float toLens, vec2 lampWay) {
+  vec2 at = (q - uEyeAir.xy) / uEyeAir.zw;
+  float within = min(min(at.x, 1.0 - at.x), min(at.y, 1.0 - at.y));
+  if (within <= 0.0) return vec2(0.0);
+  vec4 air = texture2D(tEyeSmoke, at);
+  // (out of focus: what is there is spread over a disc, the wider the nearer the lens)
+  vec2 spread = SMOKE_BLURS * toLens / uEyeAir.zw;
+  if (spread.x > 0.006) {
+    const vec2 RING[8] = vec2[8](vec2(1.0, 0.0), vec2(0.71, 0.71), vec2(0.0, 1.0), vec2(-0.71, 0.71), vec2(-1.0, 0.0), vec2(-0.71, -0.71), vec2(0.0, -1.0), vec2(0.71, -0.71));
+    for (int i = 0; i < 8; i++) air += texture2D(tEyeSmoke, at + RING[i] * spread * (i % 2 == 0 ? 1.0 : 0.55));
+    air /= 9.0;
+  }
+  // Its grain is its own: layers across the breath, each uneven along its length, drawn out
+  // and folded as the air has drawn and folded the smoke (the marks say where each bit began).
+  vec2 mark = air.gb / max(air.r, 1e-4);
+  float uneven = tf(vec2(0.8 * mark.x, 1.5 * mark.y) + 3.0);
+  float layer = 1.0 - abs(2.0 * fract(1.2 * mark.y + 0.8 * uneven) - 1.0);
+  // (the grain is fine, and is seen only where the smoke is in focus: further off it is one soft body)
+  float fine = mix(layer * layer * (0.45 + 1.1 * tf2(1.7 * mark + 9.0)), 0.5, smoothstep(0.05, 0.3, toLens));
+  float density = air.r * (0.4 + 1.5 * fine);
+  density *= smoothstep(0.0, 0.05, within);
+  // (the last thin of it is not a veil over everything: it is let go)
+  density *= smoothstep(0.02, 0.2, density);
+  return vec2(density, texture2D(tEyeSmoke, at + lampWay * 0.22 / uEyeAir.zw).r);
+}
 uniform sampler2D tLidVeins;   // the upper lid's veins, grown and drawn as the white's are: r how much vein, b how much of a fine thread
 uniform sampler2D tVeins;   // the white's blood vessels: r how much vessel, g how far in toward the iris, b how much of a fine twig
 uniform float uVeinReach;   // how far in toward the iris they are let run
@@ -711,6 +836,14 @@ float irisHeight(vec2 xy, float lod) {
 // (It also keeps count, in irisArrived, of the light that reaches this part of the iris at all, whichever
 // way the strand there faces and whatever stands beside it: that is the light that soaks into the iris.)
 vec3 irisArrived = vec3(0.0);
+// What a strand lets through of the light it stands in the way of: how much, and (set where the iris
+// is drawn) in what colour. And how much of the light the whole iris takes comes out again far from
+// where it went in.
+const float IRIS_THROUGH = 0.6;
+const float IRIS_SPREADS = 0.42;
+// How much a strand that is turned from the light glows with what has come through it from behind.
+const float IRIS_BACKLIT = 0.7;
+vec3 irisThrough = vec3(0.38);
 vec3 lightOnIris(vec3 flatAt, vec3 at, vec3 n, vec3 lightDir, vec3 lightCol, float lod, float depth) {
   if (lightCol.r + lightCol.g + lightCol.b < 1e-4) return vec3(0.0);
   vec3 centre = vec3(0.0, 0.0, CD);
@@ -741,6 +874,11 @@ vec3 lightOnIris(vec3 flatAt, vec3 at, vec3 n, vec3 lightDir, vec3 lightCol, flo
   float lit = 1.0 - smoothstep(0.002, 0.02, over);
   // strands are translucent: shadows on the iris are soft and never black
   float facing = clamp((dot(n, -inside) + 0.3) / 1.3, 0.0, 1.0);
+  // And a strand lit from one side is lit through: the flank of it that is turned from the light
+  // is not dark, it glows in the strand's colour, as the rim of an ear does against a window. It is
+  // that glow on the far flank of every strand that makes them threads of tissue and not of paint.
+  float turned = clamp(0.35 - dot(n, -inside), 0.0, 1.0);
+  vec3 backlit = IRIS_BACKLIT * irisThrough * turned * mix(0.5, 1.0, lit);
   // The white of the eye is not a wall. Where the light had to come through the rim of it to get
   // here, a little still does, reddened and spread by the passage: the side of the iris in the
   // rim's shadow is dim and warm, never black.
@@ -755,7 +893,7 @@ vec3 lightOnIris(vec3 flatAt, vec3 at, vec3 n, vec3 lightDir, vec3 lightCol, flo
   float thrown = rakes * rakes * rakes * smoothstep(-0.45, 0.9, dot(flatAt.xy, farSide));
   vec3 across = lightCol * IRIS_THROWN * thrown;
   irisArrived += lightCol * passed * gathered * (open + throughRim) + across;
-  return lightCol * passed * gathered * (open * facing * mix(0.38, 1.0, lit) + throughRim * 0.6) + across * 0.3 * mix(0.6, 1.0, lit);
+  return lightCol * passed * gathered * (open * (facing * mix(irisThrough, vec3(1.0), lit) + backlit) + throughRim * 0.6) + across * (0.3 * mix(0.6, 1.0, lit) + 0.25 * backlit);
 }
 `;
 
@@ -774,9 +912,11 @@ const EYEBALL = /* glsl */ `
     vec3 right = normalize(cross(vec3(0.0, 1.0, 0.0), axis));
     mat3 toHead = mat3(right, cross(axis, right), axis);   // the eye's frame, written in head space
 
-    // A ray from the camera, straight in, expressed in the eye's own frame.
-    vec3 ro = vec3(s / IRIS_R, 8.0) * toHead;
-    vec3 rd = vec3(0.0, 0.0, -1.0) * toHead;
+    // A ray from the camera, straight in along the way the camera looks, expressed in the eye's own
+    // frame. (Where in the camera's picture this is: the place on the ball, turned back.)
+    vec2 inLens = (vec3(s, standsHere) * uCam).xy;
+    vec3 ro = (uCam * vec3(inLens / IRIS_R, 8.0)) * toHead;
+    vec3 rd = (uCam * vec3(0.0, 0.0, -1.0)) * toHead;
     vec3 centre = vec3(0.0, 0.0, CD);
 
     float tCornea = hitSphere(ro, rd, centre, RC, false);
@@ -860,12 +1000,12 @@ const EYEBALL = /* glsl */ `
       vec3 light = lightDiffuse(nW, 0.75, shade);
       lampLit = lampReaches;
       float lum = dot(light, vec3(0.3, 0.5, 0.2));
-      white = albedo * light * mix(vec3(1.0, 0.80, 0.72), vec3(1.0), smoothstep(0.05, 0.6, lum));
+      white = albedo * light * mix(vec3(1.0, 0.70, 0.56), vec3(1.0), smoothstep(0.04, 0.75, lum));
       // The lamp's light does not stop at the surface of the white. It goes in, is passed about
       // inside, and comes out again all round where it went in, warmer for the journey: the
       // white glows on the lamp's side, and the glow runs on well past where the lamp itself can reach.
       float into = clamp(0.5 + 0.5 * dot(nW, uLampDir), 0.0, 1.0);
-      white += albedo * uLampCol * lampLit * vec3(1.0, 0.72, 0.55) * 0.30 * into * into;
+      white += albedo * uLampCol * lampLit * vec3(1.0, 0.66, 0.46) * 0.42 * into * into;
       // near the iris the white is thin, and the dark inside shows through as blue-grey
       white *= mix(vec3(0.62, 0.66, 0.72), vec3(1.0), smoothstep(1.0, 1.17, rho));
       // the wet film over it mirrors the room, a little unevenly
@@ -987,6 +1127,14 @@ const EYEBALL = /* glsl */ `
       float pit = textureLod(tFibre, uv, lod + 3.5).a - h;
       vec3 light = uAmbient * 0.75 * clamp(1.0 - 1.5 * pit, 0.5, 1.15);
       irisArrived = vec3(0.0);
+      // The iris's own colour hereabouts (not this strand's), and deeper: the colour of light that has been through it.
+      vec3 hereabouts = textureLod(tFibre, uv, lod + 3.0).rgb;
+      float tone = max(dot(hereabouts, vec3(0.3, 0.5, 0.2)), 1e-3);
+      vec3 within = mix(hereabouts, hereabouts * hereabouts / tone, 0.3);       // (light that has been through more of it is deeper in colour)
+      // A strand is not a wire. It is a thread of clouded jelly, and the light that a taller one
+      // keeps off its neighbour is not stopped: it comes on through the strand, less of it and the
+      // strand's own colour. So a shadow inside the iris is never grey: it is the iris's colour, deeper.
+      irisThrough = IRIS_THROUGH * within / max(max(within.r, max(within.g, within.b)), 1e-3);
       light += lightOnIris(flatAt, at, nIris, uKeyDir * toHead, uKeyCol * shade.x, lod, thick);
       light += lightOnIris(flatAt, at, nIris, uSweepDir * toHead, uSweepCol * shade.y, lod, thick);
       light += lightOnIris(flatAt, at, nIris, EMBER_DIR * toHead, uEmberCol, lod, thick);
@@ -1005,10 +1153,15 @@ const EYEBALL = /* glsl */ `
       // strand's), lit by all the light that reaches this part of the iris, with no strand's shadow
       // in it. It is fullest in the hollows, where there is most tissue between the surface and
       // the dark backing of the iris, and it is what fills them.
-      vec3 hereabouts = textureLod(tFibre, uv, lod + 3.0).rgb;
-      float tone = max(dot(hereabouts, vec3(0.3, 0.5, 0.2)), 1e-3);
-      vec3 within = mix(hereabouts, hereabouts * hereabouts / tone, 0.3);       // (light that has been through more of it is deeper in colour)
-      vec3 soaked = uAmbient * 0.6 + IRIS_SOAKS * irisArrived;
+      // And the light that soaks in does not stay where it went in. The iris is one body of tissue
+      // in one chamber of clear water: what goes into it on the lit side is carried through it, and
+      // thrown about the chamber, and some comes out on the dark side, a long way from where it
+      // went in. So the side of the iris the lamp does not reach is not dead: it glows, dimly and
+      // in its own colour, by the light the rest of the iris took. (irisTook: all the light that
+      // got in at the cornea, wherever on the iris it fell.)
+      vec3 irisTook = uKeyCol * shade.x * (0.25 + 0.75 * max(uKeyDir.z, 0.0)) + uSweepCol * shade.y * 0.5 + uEmberCol * 0.4
+                    + uLampCol * lampIn * IRIS_THROWN * 0.5 + uTopCol * topLit * (0.25 + 0.75 * max(uTopDir.z, 0.0));
+      vec3 soaked = uAmbient * 0.6 + IRIS_SOAKS * (irisArrived + IRIS_SPREADS * irisTook);
       vec3 iris = albedo * light * (1.0 - 0.3 * IRIS_BODY) + within * soaked * IRIS_BODY * mix(1.0, 0.45, h);
       iris = mix(iris, uColRim * (0.25 + 0.5 * dot(light + soaked, vec3(0.2))), smoothstep(0.82, 1.0, t) * 0.62);   // limbal ring
       iris = mix(iris, vec3(0.05, 0.025, 0.012) * light, (1.0 - smoothstep(0.0, 0.05, t)) * 0.8);        // pupillary ruff
@@ -1067,7 +1220,8 @@ float lidLower(float m, float mine) {
 const float LOWER_DEEPER = 1.0;
 // The eye as the lens has it from a little below: x how much of its depth below the corners the lower lid keeps,
 // y how much longer the upper lashes are seen to be (they stand out toward the lens, and from under them more of their length shows).
-const vec2 FROM_BELOW = vec2(0.9, 1.16);
+// (Given by EyeRenderer, with the other things that are given. x is as it always was. y goes with the camera:
+// a lash that stands out toward the lens as it climbs is seen longer from below, and shorter from above.)
 // how far above the lashes the crease of a plain double lid stands, with the eye open
 const float CREASE_STANDS = 0.42;
 // Where the plica's free edge meets the lids, and where the caruncle sits, across the picture.
@@ -1568,11 +1722,40 @@ float underCreases(float q, float x) {
   return -uUnder.z * cut;
 }
 
-vec3 skinDiffuse(vec3 nSoft, vec3 n, vec3 toLight, vec3 lightCol) {
+// Light on skin goes into it, and travels under it before it comes out: red furthest, then green,
+// blue hardly at all. How much that shows depends on how the skin is bent. Where it is nearly flat
+// (a cheek) the light that comes out is the light that went in beside it, and the skin is lit as
+// any surface is: it goes dark where it turns from the light, at a line. Where it is bent tightly
+// (the edge of a lid, a crease, the fold at the corner) light that went in on the lit side comes
+// out on the dark one: the line is spread into a band, and the band is red, then orange, before
+// it is lit skin. So the same lamp draws every curve about the eye differently, by how tight it is.
+//   SKIN_SCATTERS   how far each colour travels under the skin, in the picture's units (a third of
+//                   one is two and a half millimetres)
+//   SKIN_BENDS_MOST the tightest bend that is reckoned with, as so many to the unit; SKIN_BENDS_FULL the
+//                   tightness past which no more light is carried round
+//   scatter         how far round the bend each colour is carried here (set by skinLit, from the bend)
+const vec3 SKIN_SCATTERS = vec3(0.42, 0.15, 0.065);
+const float SKIN_BENDS_MOST = 8.0;
+const float SKIN_BENDS_FULL = 2.4;
+const float SKIN_BEND_OVER = 0.14;
+const vec3 SKIN_SCATTERS_LEAST = vec3(0.08, 0.035, 0.02);
+vec3 skinDiffuse(vec3 nSoft, vec3 n, vec3 toLight, vec3 lightCol, vec3 scatter) {
   vec3 facing = mix(vec3(dot(n, toLight)), vec3(dot(nSoft, toLight)), vec3(0.62, 0.42, 0.30));
-  vec3 wrap = vec3(0.36, 0.26, 0.20);
-  return lightCol * clamp((facing + wrap) / (1.0 + wrap), 0.0, 1.0);
+  vec3 comes = clamp((facing + scatter) / (1.0 + scatter), 0.0, 1.0);
+  // (what is carried round into the dark is taken from the lit side: the light is spread, not added to)
+  return lightCol * pow(comes, 1.0 + scatter);
 }
+// Light through skin, where it is thin enough to be shone through: a lid, and most of all a lid's
+// edge. SKIN_THICK: how thick ordinary skin is taken to be over what is behind it, and a lid at its
+// thinnest, in millimetres. SKIN_STOPS: how much of each colour a millimetre of it stops.
+// SKIN_THROUGH: how much of the lamp gets round behind it to come through.
+const vec2 SKIN_THICK = vec2(3.0, 0.5);
+const vec3 SKIN_STOPS = vec3(0.45, 1.5, 2.4);
+const float SKIN_THROUGH = 0.30;
+// How much the hollows about the eye lose of the light that comes from all round, and the swells gain.
+const float SKIN_FORM = 0.09;
+// (set by whoever draws a lid's wet edge, which is the thinnest skin there is: 1 there)
+float skinRim = 0.0;
 
 // The sheen on skin: a broad one from the surface as a whole, a tighter one from its oil.
 float skinSheen(vec3 n, vec3 toLight) {
@@ -1672,7 +1855,8 @@ vec3 skinLit(vec2 s, vec2 fold, vec4 grain, float redness, float occlusion, floa
   float coarse = uSkinForm.x * (1.0 + 0.7 * smoothstep(X_IN - 0.5, X_IN - 1.7, s.x));
   vec2 micro = g.gb * grain.zw * (MICRO_DEPTH / SKIN_TILE) * (0.75 + 0.9 * uAge) * coarse;   // skin coarsens with age, and some is coarser anyway
 
-  vec2 lie = faceSlope(s) + fold;
+  vec2 faceLies = faceSlope(s);
+  vec2 lie = faceLies + fold;
   vec3 nSoft = normalize(vec3(-lie, 1.0));
   vec3 n = normalize(vec3(-(lie + micro), 1.0));
 
@@ -1702,11 +1886,26 @@ vec3 skinLit(vec2 s, vec2 fold, vec4 grain, float redness, float occlusion, floa
   base *= 1.0 - clamp(0.165 - 0.30 * g.r, -0.06, 0.22) * coarse;  // furrows and pores hold less light, the more so the coarser the skin
   base *= 1.0 - 0.07 * uSweat;                                   // damp skin is a shade darker
 
-  vec3 light = uAmbient * (0.7 + 0.3 * nSoft.y) * (0.8 + 0.4 * g.r);
-  light += skinDiffuse(nSoft, n, uKeyDir, uKeyCol * shade.x);
-  light += skinDiffuse(nSoft, n, uSweepDir, uSweepCol * shade.y);
-  light += skinDiffuse(nSoft, n, EMBER_DIR, uEmberCol);
-  light += skinDiffuse(nSoft, n, uTopDir, uTopCol * topLit);
+  // How the skin is bent here: how tightly (whichever way), and whether into a hollow or over a swell.
+  float pxSkin = uPx * IRIS_R;
+  // (The face's own lie is taken over a little distance, not at the point: it is made of parts
+  // joined smoothly but not perfectly, and reckoned at a point its bend jumps at each join, which
+  // showed as rings round the eye. The folds on it are fine things, and are taken at the point.)
+  vec2 lieAcross = (faceSlope(s + vec2(SKIN_BEND_OVER, 0.0)) - faceLies) / SKIN_BEND_OVER + dFdx(fold) / pxSkin;
+  vec2 lieUp = (faceSlope(s + vec2(0.0, SKIN_BEND_OVER)) - faceLies) / SKIN_BEND_OVER + dFdy(fold) / pxSkin;
+  float bends = min(length(vec4(lieAcross, lieUp)), SKIN_BENDS_MOST);
+  float hollow = clamp(lieAcross.x + lieUp.y, -SKIN_BENDS_MOST, SKIN_BENDS_MOST);
+  // (thin skin has less in it to stop the light, and carries it further)
+  // (past a certain tightness a bend carries no more: but each colour still its own distance, so that the band stays red)
+  vec3 scatter = SKIN_SCATTERS * min(bends, SKIN_BENDS_FULL) + SKIN_SCATTERS_LEAST + thin * vec3(0.12, 0.04, 0.02);
+  // (a hollow sees less of the room than a swell does, and less of the lit skin round it)
+  float form = clamp(1.0 - SKIN_FORM * hollow, 0.45, 1.4);
+
+  vec3 light = uAmbient * (0.7 + 0.3 * nSoft.y) * (0.8 + 0.4 * g.r) * form;
+  light += skinDiffuse(nSoft, n, uKeyDir, uKeyCol * shade.x, scatter);
+  light += skinDiffuse(nSoft, n, uSweepDir, uSweepCol * shade.y, scatter);
+  light += skinDiffuse(nSoft, n, EMBER_DIR, uEmberCol, scatter);
+  light += skinDiffuse(nSoft, n, uTopDir, uTopCol * topLit, scatter);
   // The lamp's light on skin does not stop at the edge of a shadow. It goes on under the skin
   // and comes out a little way inside the shadow, red most of all, for red travels furthest
   // through flesh: so a shadow on skin has no hard grey edge. Its edge is soft, and it is warm,
@@ -1716,7 +1915,9 @@ vec3 skinLit(vec2 s, vec2 fold, vec4 grain, float redness, float occlusion, floa
   float kept = clamp(lampLit / max(lampFalls, 1e-4), 0.0, 1.0);
   vec3 keptEach = pow(vec3(kept), vec3(0.40, 0.72, 0.95));
   vec3 lampHere = uLampCol * lampFalls * keptEach;
-  light += skinDiffuse(nSoft, n, uLampDir, lampHere);
+  light += skinDiffuse(nSoft, n, uLampDir, lampHere, scatter);
+  // (and a hollow is a little shaded from the lights themselves, by its own sides: less than from the room, but it is)
+  light *= mix(1.0, form, 0.45);
   // blood under the skin warms the light where it thins toward shadow
   float lum = dot(light, vec3(0.3, 0.5, 0.2));
   vec3 lit = base * light * mix(vec3(1.0, 0.82 - 0.05 * thin, 0.76 - 0.05 * thin), vec3(1.0), smoothstep(0.1, 0.7, lum));
@@ -1737,15 +1938,23 @@ vec3 skinLit(vec2 s, vec2 fold, vec4 grain, float redness, float occlusion, floa
   // the whole face would glow.)
   float flatTo = exp(-uLampDir.z * uLampDir.z / 0.10);
   vec3 under = vec3(0.30, 0.085, 0.04) * max(exp(-toLamp * toLamp / 0.10) - 0.8 * flatTo, 0.0) / max(1.0 - 0.8 * flatTo, 0.2);
-  under += thin * vec3(0.30, 0.08, 0.04) * clamp(0.8 - toLamp, 0.0, 1.0);
   // (it is the lamp's own light that comes out again: where the lamp is kept off, so is this)
   lit += mix(base, vec3(0.9, 0.55, 0.45), 0.35) * lampHere * under * (0.35 + 0.5 * g.a);
+  // And through it. A lid is a millimetre of skin with the lamp's light on the far side of it as
+  // well as this one: on the ball beneath, on the wet edge, in the air under the lashes. What gets
+  // through comes out the colour of the blood it passed, and the thinner the skin the more of it and
+  // the less red: a lid glows deep red, its edge orange. It is not this side's light, so what
+  // shadows this side (the lashes, the lid's own fold) does not put it out, or not by much.
+  float shoneThrough = max(thin, skinRim);
+  vec3 through = shoneThrough * exp(-mix(SKIN_THICK.x, SKIN_THICK.y, shoneThrough) * SKIN_STOPS);
+  lit += mix(base, vec3(0.95, 0.30, 0.20), 0.6) * uLampCol * lampFalls * through * SKIN_THROUGH
+       * clamp(0.75 - toLamp, 0.0, 1.0) * mix(1.0, kept, 0.4) * (0.7 + 0.6 * g.a);
   // And skin is lit from inside itself. Some of the light that goes into it wanders a long way
   // before it comes out, and comes out everywhere round where it went in, deep in colour and with
   // no shadow in it at all: the dim, even, ruddy glow a lit face has beyond the edge of the light
   // and inside its own shadows, which is why flesh under a lamp never looks like painted plaster.
   // (And lit skin lights the skin beside it, which comes to the same.)
-  vec3 deep = base * mix(vec3(1.0), vec3(1.08, 0.62, 0.48), 0.55);
+  vec3 deep = base * mix(vec3(1.0), vec3(1.08, 0.62, 0.48), 0.55) * form;
   float round = pow(clamp(lampFalls / 1.5, 0.0, 1.0), 0.42);             // the lamp's pool, spread much wider
   lit += deep * uLampCol * SKIN_GLOWS * round * (0.45 + 0.55 * pow(kept, 0.3)) * (0.8 + 0.4 * g.a);
   // sweat lies as a film over the skin, and beads where the pores are
@@ -2269,7 +2478,9 @@ const TAIL = /* glsl */ `
       lid *= mix(vec3(1.0), vec3(0.88, 0.60, 0.74), 0.75 * threads * bare);
     }
     // the lid's own edge: turned down toward the eye and away from the window, and moist
+    skinRim = 1.0;                                              // (the lid's edge: lit through, from the skin below it)
     vec3 edge = skinLit(s, vec2(0.0, 1.5), vec4(s.x, e0, 1.0, 1.0), 0.35, 0.5 - 0.3 * uLiner, 1.8, 0.0, shade, vec4(0.0));
+    skinRim = 0.0;
     lid = mix(mix(lid, edge, lidRun), lid, smoothstep(0.55 * edgeW, 1.05 * edgeW, e0));
     col = mix(col, lid, smoothstep(0.004, -0.008, dUp));
     depth = mix(depth, skinDepth, smoothstep(0.004, -0.008, dUp));
@@ -2569,31 +2780,46 @@ const TAIL = /* glsl */ `
   // have travelled with it. It is in front of everything, lids and lashes and spectacles alike, and
   // it does not move with the head: it is in the air, and the lens is looking through it.
   if (uEyeSmokeOn > 0.5) {
-    vec2 at = (screen - uEyeAir.xy) / uEyeAir.zw;
-    float within = min(min(at.x, 1.0 - at.x), min(at.y, 1.0 - at.y));
-    if (within > 0.0) {
-      vec4 air = texture2D(tEyeSmoke, at);
-      // Its grain is its own: layers across the breath, each uneven along its length, drawn out
-      // and folded as the air has drawn and folded the smoke (the marks say where each bit began).
-      vec2 mark = air.gb / max(air.r, 1e-4);
-      float uneven = tf(vec2(0.8 * mark.x, 1.5 * mark.y) + 3.0);
-      float layer = 1.0 - abs(2.0 * fract(1.2 * mark.y + 0.8 * uneven) - 1.0);
-      float density = air.r * (0.4 + 1.5 * layer * layer * (0.45 + 1.1 * tf2(1.7 * mark + 9.0)));
-      density *= smoothstep(0.0, 0.05, within);
-      // (the last thin of it is not a veil over everything: it is let go)
-      density *= smoothstep(0.02, 0.2, density);
-      // It is breath with smoke in it, thick as milk, and it is between the lamp and the lens: every
-      // particle of it is lit. So it does not veil the eye, it hides it: where the smoke is, there is
-      // smoke to look at and nothing behind it.
+    vec2 lampWay = normalize(uLampDir.xy + vec2(1e-3, 2e-3));
+    // every sheet, at this place in the picture: how much smoke, and how much beside it toward the lamp
+    vec2 sheets[5];
+    float inAll = 0.0;
+    for (int i = 0; i < SMOKE_SHEETS; i++) {
+      // (the lens takes in less of the air the nearer it is: the sheet is seen larger about the picture's middle)
+      vec2 q = uFrame.xy + (screen - uFrame.xy) * (1.0 - SMOKE_AT[i]) + SMOKE_FROM[i];
+      sheets[i] = smokeSheet(q, SMOKE_AT[i], lampWay) * vec2(SMOKE_SHARE[i], 1.0);
+      inAll += sheets[i].x;
+    }
+    vec3 roomOnSmoke = (uAmbient * 2.4 + uKeyCol * 0.8 + uSweepCol * 0.6 * shade.y + uEmberCol * 0.5 + uTopCol * 0.4) * vec3(0.92, 0.92, 0.94);
+    // (smoke is grey: it gives back a warm lamp's light a good deal less warm than it came)
+    vec3 lampOnSmoke = mix(uLampCol, vec3(dot(uLampCol, vec3(0.3, 0.5, 0.2))), 0.6) * 0.62 * vec3(0.95, 0.94, 0.92);
+    // The smoke stands between the lamp and the face: where it is thick, the face behind it is in its shade.
+    col *= mix(1.0, exp(-1.1 * inAll), 0.55);
+    // From the face outward, each sheet over the last. It is breath with smoke in it, thick as milk:
+    // where a sheet has smoke, there is smoke to look at and little behind it.
+    float nearer = inAll;
+    for (int i = 0; i < SMOKE_SHEETS; i++) {
+      float density = sheets[i].x;
+      nearer -= density;                                     // (what lies between this sheet and the lamp)
       float thick = clamp(1.0 - exp(-SMOKE_HIDES * density), 0.0, 0.97);
-      // (and it shades itself: what has more smoke between it and the lamp is the darker)
-      vec2 toLamp = normalize(uLampDir.xy + vec2(1e-3, 2e-3)) * 0.22 / uEyeAir.zw;
-      float between = texture2D(tEyeSmoke, at + toLamp).r + texture2D(tEyeSmoke, at + 2.2 * toLamp).r;
+      // (it shades itself, and is shaded by the sheets nearer the lamp; and the lamp is brighter on it the nearer it is)
+      float between = sheets[i].y * (1.0 + 1.2 * SMOKE_SHARE[i]) + 1.4 * nearer;
       float lit = exp(-0.9 * between);
-      vec3 smoke = (uAmbient * 2.4 + uKeyCol * 0.8 + uSweepCol * 0.6 * shade.y + uEmberCol * 0.5 + uTopCol * 0.4) * vec3(0.92, 0.92, 0.94);
-      smoke += uLampCol * 0.75 * (0.25 + 0.95 * lit) * vec3(0.95, 0.94, 0.92);
+      float lampNear = min(pow(1.0 / (1.0 - SMOKE_AT[i]), 1.4), 1.8);
+      vec3 smoke = roomOnSmoke + lampOnSmoke * lampNear * (0.25 + 0.95 * lit);
       col = mix(col, smoke, thick);
     }
+    // And the fog on the lens: the smoke that is too near to be seen as smoke, and all of it together
+    // when there is enough. Taken over a wide patch about the middle of the picture, so that it is one
+    // even greying and not a shape.
+    vec2 mid = (uFrame.xy - uEyeAir.xy) / uEyeAir.zw;
+    float haze = 0.0;
+    for (int i = 0; i < 6; i++) {
+      float turn = 1.047 * float(i);
+      haze += texture2D(tEyeSmoke, mid + vec2(cos(turn), sin(turn)) * (i % 2 == 0 ? 1.1 : 0.5) / uEyeAir.zw).r;
+    }
+    float fog = min(1.0 - exp(-LENS_FOGS.x * haze / 6.0 - LENS_FOGS.y * uSmoke * uSmokeRise), LENS_FOGS.z);
+    col = mix(col, roomOnSmoke * 0.7 + lampOnSmoke * 0.75, fog);
   }
 
   // alpha carries how far each point stands toward the lens, for the scope's focus

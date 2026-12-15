@@ -44,6 +44,9 @@ export const ARM = {
 /** How high the shoulder's slope begins, against the housing; it comes down to the top of the low block. */
 export const SHOULDER = { from: 2.85 };
 
+/** The main screen's glass: how wide and how tall. All but square. (It was 2.3 wide: a television's shape.) */
+export const MAIN_SCREEN = { wide: 1.9, tall: 1.725 };
+
 /** Where the two small monitors' screens are (their middles), and the main one's: all face +z. */
 export const SCREENS = {
   main: [0.45, 1.38, 1.815],

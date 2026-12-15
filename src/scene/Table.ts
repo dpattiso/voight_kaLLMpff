@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { WOOD_TILE, makeMahogany } from './wood';
 import { WORN, makeWear } from './wear';
+import { TABLE } from './layout';
 import { WALL } from './windowPattern';
 
 // The table top: dark polished mahogany, lit the way a polished top is.
@@ -191,7 +192,18 @@ export class Table {
         .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${WEAR}`)
         .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>\n${LIGHTING}`);
     };
-    this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(60, 40), material);
+    // The top is as big as the table is (layout.ts): from the wall to its near edge, and from one
+    // end to the other. (Its wood and its marks are laid out as they were when it had no ends, on a
+    // sheet sixty by forty about the middle of the room: so nothing on it has moved.)
+    const wide = TABLE.right - TABLE.left,
+      deep = TABLE.near - WALL.at;
+    const top = new THREE.PlaneGeometry(wide, deep);
+    // (it is turned to lie flat below: its own up is the room's away from the examiner)
+    top.translate((TABLE.left + TABLE.right) / 2, -(TABLE.near + WALL.at) / 2, 0);
+    const at = top.getAttribute('position'),
+      uv = top.getAttribute('uv');
+    for (let i = 0; i < at.count; i++) uv.setXY(i, (at.getX(i) + 30) / 60, (at.getY(i) + 20) / 40);
+    this.mesh = new THREE.Mesh(top, material);
     this.mesh.rotation.x = -Math.PI / 2;
     this.mesh.position.y = TABLE_TOP;
     this.mesh.receiveShadow = true;

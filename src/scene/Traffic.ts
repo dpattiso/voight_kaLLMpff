@@ -1,7 +1,8 @@
-import { EXAMINER } from './layout';
+import { EXAMINER, cityShare, CITY_WINDOW } from './layout';
+import { CITY } from './City';
 import * as THREE from 'three';
 import { type Rng, seededRng } from '../sim/rng';
-import { AMBER, HEAD, TAIL, bargeBody, designs, haulerBody, patrol, type Design } from './craft';
+import { AMBER, HEAD, PATROL_LAMPS, TAIL, bargeBody, designs, haulerBody, patrol, type Design } from './craft';
 import { OUTSIDE_LAYER, WALL, WINDOW } from './windowPattern';
 
 // The traffic outside the window. Every craft is a real object flying a path
@@ -51,6 +52,46 @@ function outside(u: number, v: number, beyond: number): THREE.Vector3 {
     EYE.y + (WINDOW.y + v * WINDOW.half - EYE.y) * k,
     WINDOW.z - beyond,
   );
+}
+
+/** Where a point outside appears in the window, and how far beyond the glass it is: outside() the other way about. */
+function seenOutside(p: THREE.Vector3): { u: number; v: number; beyond: number } {
+  const beyond = WINDOW.z - p.z;
+  const k = (EYE.z - (WINDOW.z - beyond)) / (EYE.z - WINDOW.z);
+  return {
+    u: (EYE.x + (p.x - EYE.x) / k - WINDOW.x) / WINDOW.half,
+    v: (EYE.y + (p.y - EYE.y) / k - WINDOW.y) / WINDOW.half,
+    beyond,
+  };
+}
+
+/**
+ * There is a second window in the wall, to the left of the first (layout.ts), and a craft that goes
+ * off to the left of the first goes across the second. Its way was laid to begin and end just out
+ * of sight of the first window: which is in the middle of the second, where it was seen to come
+ * from nowhere and go nowhere. So a way that begins or ends there is carried on, as it was going,
+ * until it is out of sight of the second window as well. PAST_BOTH: how far across (in the first
+ * window's own half-widths from its middle) that is.
+ */
+export const PAST_BOTH = (CITY_WINDOW.x - CITY_WINDOW.halfWide - WINDOW.x) / WINDOW.half - 2.6;
+export function pastBothWindows(points: THREE.Vector3[]): THREE.Vector3[] {
+  if (points.length < 2) return points;
+  const carriedOn = (end: THREE.Vector3, before: THREE.Vector3): THREE.Vector3 | undefined => {
+    const at = seenOutside(end),
+      was = seenOutside(before);
+    // (only an end that is off to the left of the first window, and not yet past the second)
+    if (at.u > -1.5 || at.u <= PAST_BOTH) return undefined;
+    // as it was going, where it was going outward; and where it was not, straight on out
+    const going = at.u < was.u - 1e-3 ? Math.min((PAST_BOTH - at.u) / (at.u - was.u), 2.5) : 0;
+    return outside(
+      PAST_BOTH,
+      THREE.MathUtils.clamp(at.v + (at.v - was.v) * going, at.v - 1.2, at.v + 1.2),
+      at.beyond + THREE.MathUtils.clamp((at.beyond - was.beyond) * going, 0, 14) + (going === 0 ? 4 : 0),
+    );
+  };
+  const first = carriedOn(points[0], points[1]),
+    last = carriedOn(points[points.length - 1], points[points.length - 2]);
+  return [...(first ? [first] : []), ...points, ...(last ? [last] : [])];
 }
 
 /** What the largest craft now in front of the window is doing to its light. */
@@ -309,24 +350,64 @@ void main() {
  * How far a lamp's glare reaches, as so many times the lamp's own size; how bright it is
  * beside the lamp itself; and the most that are drawn at once.
  */
+/** How far a craft rolls, pitches and yaws about the way it is going, in radians: a few degrees, gently. */
+export const SWAYS = {
+  roll: THREE.MathUtils.degToRad(4),
+  pitch: THREE.MathUtils.degToRad(2.2),
+  yaw: THREE.MathUtils.degToRad(2.6),
+};
+/** And the advertising barge: it is big and slow, and wallows rather than twitches. */
+export const BARGE_SWAYS = {
+  roll: THREE.MathUtils.degToRad(1.8),
+  pitch: THREE.MathUtils.degToRad(1.0),
+  yaw: THREE.MathUtils.degToRad(1.5),
+};
+
 export const LAMP_GLARE = { reach: 7, strength: 0.34, most: 640 };
+/**
+ * A lamp with a halo: how many times wider its glare is drawn to hold the ring, where in that the
+ * ring lies (0 the lamp .. 1 the edge), how fine it is, and how bright beside the lamp's own glare.
+ */
+export const LAMP_HALO = { wider: 4.5, at: 0.74, fine: 0.04, strength: 0.085 };
+/**
+ * The beams of a police flyer's roof lamps: a red one and a blue, opposite each other, going
+ * round. They are too faint in the air outside to be drawn there: but each time one comes round to
+ * the window it comes into the room, and the room is red for a moment, and then blue.
+ *   turns     how many times a second they go round
+ *   narrow    how narrow a beam is (the higher, the shorter its flash in the room)
+ *   reach     how far from the window (in the room's units) a flyer's beams are half what they are close to:
+ *             a metre and a half. Light falls off as the square of the distance, and a flyer two hundred
+ *             metres off lights nobody's face.
+ *   strength  how bright they are in the room, close to
+ *   within, past  how far up or down the windows (1 their edge) a flyer is still wholly in them, and where it is wholly out
+ *   lead      how far short of the windows, across (in window half-widths), its beams begin to be seen in the room,
+ *             and how far past them they are still seen: its light comes before it does, and goes after
+ */
+export const POLICE_BEAMS = { turns: 1.15, narrow: 5, reach: 14, strength: 1.5, within: 0.9, past: 1.2, lead: 2.2 };
+const CITY_SKY = new THREE.Color(...CITY.glow);
+const POLICE_RED = new THREE.Color(1, 0.05, 0.03),
+  POLICE_BLUE = new THREE.Color(0.05, 0.2, 1);
 
 export const lampGlareVertex = /* glsl */ `
 attribute vec3 aLamp;      // where the lamp is
 attribute vec4 aGlow;      // its light, and how far across its glare is out at the lamp
 attribute vec3 aOut;       // which way it faces off its hull (nothing at all, for a lamp that is seen from all round)
+attribute float aHalo;     // 1 for a lamp with a ring round its glare
 uniform float uSheet;      // where the sheet of air is that the glare is drawn on (z, in the room's own measure)
 varying vec2 vUv;
 varying vec3 vGlow;
+varying float vHalo;
 void main() {
   vUv = uv;
+  vHalo = aHalo;
   // a lamp on the far flank of its hull is hidden by the hull from this eye, and its glare goes with it
   float faces = dot(aOut, aOut) < 0.25 ? 1.0 : smoothstep(-0.04, 0.2, dot(aOut, normalize(cameraPosition - aLamp)));
   vGlow = aGlow.rgb * faces;
   // where the line from this eye to the lamp goes through the sheet, and how much nearer that is (as glareVertex)
   float shrink = clamp((cameraPosition.z - uSheet) / max(cameraPosition.z - aLamp.z, 1e-3), 0.0, 1.0);
   vec4 seen = viewMatrix * vec4(mix(cameraPosition, aLamp, shrink), 1.0);
-  seen.xy += position.xy * aGlow.a * shrink * step(0.001, faces);
+  // (a lamp with a halo is drawn that much wider, to hold the ring)
+  seen.xy += position.xy * aGlow.a * shrink * step(0.001, faces) * mix(1.0, HALO_WIDER, aHalo);
   gl_Position = projectionMatrix * seen;
 }
 `;
@@ -334,21 +415,208 @@ export const lampGlareFragment = /* glsl */ `
 precision highp float;
 varying vec2 vUv;
 varying vec3 vGlow;
+varying float vHalo;
 void main() {
   vec2 c = vUv * 2.0 - 1.0;
   float r2 = dot(c, c);
   // a bright middle over the lamp itself, and a faint wide skirt
-  float light = exp(-r2 * 30.0) + 0.16 * exp(-r2 * 4.0);
-  gl_FragColor = vec4(vGlow * light * smoothstep(1.0, 0.5, r2), 1.0);
+  // (drawn wider, for a ring: the glare itself is where it was, and as wide as it was)
+  float wider = mix(1.0, HALO_WIDER, vHalo);
+  float g2 = r2 * wider * wider;
+  float light = exp(-g2 * 30.0) + 0.16 * exp(-g2 * 4.0);
+  vec3 col = vGlow * light * smoothstep(1.0, 0.5, g2);
+  // The halo: a fine ring round the lamp, a long way out from it, red at its outer edge and paler
+  // within, as a lens makes round a light too bright for it. It is the lamp's own light, and comes and
+  // goes as the lamp flashes.
+  if (vHalo > 0.5) {
+    float r = sqrt(r2);
+    float ring = exp(-pow((r - HALO_AT) / HALO_FINE, 2.0));
+    float within = exp(-pow((r - HALO_AT + 2.2 * HALO_FINE) / (2.5 * HALO_FINE), 2.0));
+    float lum = dot(vGlow, vec3(0.3, 0.5, 0.2));
+    col += HALO_STRENGTH * lum * (ring * vec3(1.0, 0.16, 0.10) + 0.35 * within * vec3(0.9, 0.75, 0.6));
+    // (and the air inside the ring is a little lit)
+    col += 0.012 * vGlow * smoothstep(HALO_AT, 0.0, r);
+  }
+  gl_FragColor = vec4(col, 1.0);
 }
 `;
 
+const HALO_DEFINES = `
+#define HALO_WIDER ${LAMP_HALO.wider.toFixed(3)}
+#define HALO_AT ${LAMP_HALO.at.toFixed(3)}
+#define HALO_FINE ${LAMP_HALO.fine.toFixed(4)}
+#define HALO_STRENGTH ${LAMP_HALO.strength.toFixed(4)}
+`;
+/**
+ * The halo itself, as the camera has it. A halo is not out in the air round the lamp: it is made in
+ * the lens that is looking at the lamp, and lies over the picture, round wherever the lamp is in it.
+ * So it is drawn there, over the wall and the blind and everything else, for as long as the lamp is
+ * lit and is to be seen through the window's opening.
+ *   radius    how big the ring is, as a share of the picture's height
+ *   fine      how fine its line is, as a share of its radius
+ *   strength  how bright it is, for a lamp as bright as the police's roof light
+ */
+export const LENS_HALO = { radius: 0.2, fine: 0.045, strength: 0.05, from: 0.2, whole: 0.75 };
+class LensHalo {
+  /** Where the lamp is, and its light (nothing, when it is dark). */
+  readonly at = new THREE.Vector3();
+  readonly light = new THREE.Color(0, 0, 0);
+  readonly mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
+  /**
+   * What in the room can stand between the eye and the lamp: the machine, and whoever is at the
+   * table. A lens makes a halo round a light it can see. With the lamp behind the machine there is no
+   * light in the lens to make one of, and none is drawn.
+   */
+  readonly occluders: THREE.Object3D[] = [];
+  private readonly ray = new THREE.Raycaster();
+  private readonly toLamp = new THREE.Vector3();
+  private readonly inPicture = new THREE.Vector3();
+  constructor() {
+    this.mesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(2, 2),
+      new THREE.ShaderMaterial({
+        uniforms: {
+          uAt: { value: this.at },
+          uLight: { value: new THREE.Vector3() },
+          uRadius: { value: LENS_HALO.radius },
+        },
+        vertexShader: /* glsl */ `
+          uniform vec3 uAt;
+          uniform float uRadius;
+          varying vec2 vC;
+          void main() {
+            vC = position.xy;
+            vec4 lamp = projectionMatrix * viewMatrix * vec4(uAt, 1.0);
+            // (a square about the lamp, a fixed size in the picture whatever the lamp's distance)
+            vec2 half_ = 1.25 * uRadius * 2.0 * vec2(projectionMatrix[0][0] / projectionMatrix[1][1], 1.0);
+            gl_Position = vec4(lamp.xy / lamp.w + position.xy * half_, 0.0, 1.0);
+            if (lamp.w <= 0.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+          }`,
+        fragmentShader: /* glsl */ `
+          precision highp float;
+          uniform vec3 uLight;
+          varying vec2 vC;
+          void main() {
+            float r = length(vC) * 1.25;                       // 1 at the ring
+            float ring = exp(-pow((r - 1.0) / ${LENS_HALO.fine.toFixed(4)}, 2.0));
+            float within = exp(-pow((r - 0.9) / ${(LENS_HALO.fine * 2.6).toFixed(4)}, 2.0));
+            float lum = dot(uLight, vec3(0.3, 0.5, 0.2));
+            // red at its outer edge and paler within, and the air inside it a little lit
+            vec3 col = lum * (ring * vec3(1.0, 0.14, 0.08) + 0.3 * within * vec3(0.95, 0.7, 0.5));
+            col += 0.035 * uLight * smoothstep(1.0, 0.0, r);
+            gl_FragColor = vec4(col, 1.0);
+          }`,
+        transparent: true,
+        blending: THREE.AdditiveBlending,
+        depthTest: false,
+        depthWrite: false,
+      }),
+    );
+    this.mesh.frustumCulled = false;
+    this.mesh.renderOrder = 50;
+    // How much of the lamp this eye can see: it has to be looking at it through the window's opening.
+    this.mesh.onBeforeRender = (_renderer, _scene, camera) => {
+      const eye = camera.position;
+      const light = this.mesh.material.uniforms.uLight.value as THREE.Vector3;
+      const beyond = eye.z - this.at.z;
+      const k = beyond > 1e-3 ? (eye.z - WINDOW.z) / beyond : -1;
+      let seen = 0;
+      if (k > 0 && k < 1 && this.light.r + this.light.g + this.light.b > 0) {
+        const x = eye.x + (this.at.x - eye.x) * k,
+          y = eye.y + (this.at.y - eye.y) * k;
+        // (through either window)
+        const inside = Math.max(
+          Math.min(WINDOW.half - Math.abs(x - WINDOW.x), WINDOW.half - Math.abs(y - WINDOW.y)),
+          Math.min(
+            CITY_WINDOW.halfWide - Math.abs(x - CITY_WINDOW.x),
+            CITY_WINDOW.halfTall - Math.abs(y - CITY_WINDOW.y),
+          ),
+        );
+        // (It comes up as the lamp itself comes into the opening, and is whole only once the lamp is well
+        // inside it: the opening in the wall is a little smaller than the window, and the frame stands in
+        // it. It was whole while the lamp was still behind the frame, and the ring was seen with no lamp.)
+        seen = THREE.MathUtils.smoothstep(inside, LENS_HALO.from, LENS_HALO.whole);
+        // (and the lamp has to be in the picture: a lens has no halo for a light it is not looking at)
+        this.inPicture.copy(this.at).project(camera);
+        seen *=
+          this.inPicture.z < 1
+            ? 1 -
+              THREE.MathUtils.smoothstep(Math.max(Math.abs(this.inPicture.x), Math.abs(this.inPicture.y)), 0.9, 1.02)
+            : 0;
+        // (and with nothing in the room in the way of it)
+        if (seen > 0 && this.occluders.length) {
+          this.toLamp.copy(this.at).sub(eye);
+          const far = this.toLamp.length() * k;
+          this.ray.set(eye, this.toLamp.normalize());
+          this.ray.far = far;
+          if (this.ray.intersectObjects(this.occluders, true).length) seen = 0;
+        }
+      }
+      light.set(this.light.r, this.light.g, this.light.b).multiplyScalar(seen * LENS_HALO.strength);
+    };
+  }
+}
+
+/**
+ * How much of a police flyer's red beam, and of its blue, is in the room: for a flyer here, at this
+ * time. The two are opposite each other and go round together, so the room has one, then nothing,
+ * then the other; and the nearer the window the flyer is, the more of each.
+ */
+/**
+ * How much of a police flyer's beams gets into the room, for where it is as the examiner sees it
+ * (u across and v up, in the first window's own half-widths from its middle). All of them while it
+ * is anywhere before either window or the wall between them: the same from one end of its way to
+ * the other. And they come in before the flyer is seen and go on after it has gone: a beam is long,
+ * and swings into the window ahead of the craft that carries it.
+ */
+/** Where on a police flyer its roof lamps are (the middle of the row), in its own frame. */
+export const POLICE_ROOF: [number, number, number] = [PATROL_LAMPS.bar, 0.68, 0];
+
+export function policeInWindows(u: number, v: number): number {
+  const left = (CITY_WINDOW.x - CITY_WINDOW.halfWide - WINDOW.x) / WINDOW.half; // the second window's far edge
+  const across =
+    THREE.MathUtils.smoothstep(u, left - POLICE_BEAMS.lead, left) *
+    (1 - THREE.MathUtils.smoothstep(u, 1, 1 + POLICE_BEAMS.lead));
+  return across * (1 - THREE.MathUtils.smoothstep(Math.abs(v), POLICE_BEAMS.within, POLICE_BEAMS.past + 0.6));
+}
+
+/**
+ * Whether a police flyer is before one of the two openings (1) or behind the wall: beside them, or
+ * between them (0). u across and v up as for policeInWindows. A lamp behind the wall is not seen from
+ * the room, and what is mirrored in an eye is what is seen: so the eye has most of its light only
+ * while it is before a window (EyeRenderer.setLights).
+ */
+export function policeAtOpening(u: number, v: number): number {
+  const second = (CITY_WINDOW.x - WINDOW.x) / WINDOW.half;
+  const before = (middle: number) => 1 - THREE.MathUtils.smoothstep(Math.abs(u - middle), 1, 1.3);
+  return Math.max(before(0), before(second)) * (1 - THREE.MathUtils.smoothstep(Math.abs(v), 1, 1.3));
+}
+
+export function policeBeams(at: THREE.Vector3, time: number): { red: number; blue: number } {
+  // (The room has two windows, side by side: its nearest way in is whichever part of that stretch of
+  // wall the flyer is in front of. It was the first window's middle only, and a flyer before the
+  // second was reckoned a window's width further off than it was, and lit nothing.)
+  const nearestX = THREE.MathUtils.clamp(at.x, CITY_WINDOW.x, WINDOW.x);
+  const toRoomX = nearestX - at.x,
+    toRoomZ = WINDOW.z - at.z;
+  const far = Math.hypot(toRoomX, WINDOW.y - at.y, toRoomZ);
+  const level = Math.hypot(toRoomX, toRoomZ);
+  const turn = time * POLICE_BEAMS.turns * 2 * Math.PI;
+  // (how nearly the red beam points at the window: 1 straight at it, -1 straight away, when the blue does)
+  const points = level < 1e-6 ? 1 : (Math.cos(turn) * toRoomX + Math.sin(turn) * toRoomZ) / level;
+  const near = POLICE_BEAMS.strength / (1 + (far / POLICE_BEAMS.reach) ** 2);
+  return {
+    red: near * Math.max(points, 0) ** POLICE_BEAMS.narrow,
+    blue: near * Math.max(-points, 0) ** POLICE_BEAMS.narrow,
+  };
+}
 /** The glare of every lamp there is, drawn in one go. Filled afresh each frame. */
 class LampGlares {
   readonly mesh: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial>;
   private readonly lamp = new THREE.InstancedBufferAttribute(new Float32Array(LAMP_GLARE.most * 3), 3);
   private readonly glow = new THREE.InstancedBufferAttribute(new Float32Array(LAMP_GLARE.most * 4), 4);
   private readonly out = new THREE.InstancedBufferAttribute(new Float32Array(LAMP_GLARE.most * 3), 3);
+  private readonly halo = new THREE.InstancedBufferAttribute(new Float32Array(LAMP_GLARE.most), 1);
   /** How many are being drawn. */
   count = 0;
 
@@ -361,6 +629,7 @@ class LampGlares {
       ['aLamp', this.lamp],
       ['aGlow', this.glow],
       ['aOut', this.out],
+      ['aHalo', this.halo],
     ] as const) {
       attribute.setUsage(THREE.DynamicDrawUsage);
       geometry.setAttribute(name, attribute);
@@ -369,8 +638,8 @@ class LampGlares {
     this.mesh = new THREE.Mesh(
       geometry,
       new THREE.ShaderMaterial({
-        vertexShader: lampGlareVertex,
-        fragmentShader: lampGlareFragment,
+        vertexShader: HALO_DEFINES + lampGlareVertex,
+        fragmentShader: HALO_DEFINES + lampGlareFragment,
         uniforms: { uSheet: { value: GLARE_SHEET.z } },
         transparent: true,
         blending: THREE.AdditiveBlending,
@@ -389,18 +658,20 @@ class LampGlares {
   }
 
   /** at: where the lamp is; light: its colour; size: its own size; out: which way it faces off its hull, if it faces any one way. */
-  add(at: THREE.Vector3, light: THREE.Color, size: number, out?: THREE.Vector3): void {
+  add(at: THREE.Vector3, light: THREE.Color, size: number, out?: THREE.Vector3, halo = false): void {
     if (this.count >= LAMP_GLARE.most) return;
     const i = this.count++;
     this.lamp.setXYZ(i, at.x, at.y, at.z);
     const k = LAMP_GLARE.strength;
     this.glow.setXYZW(i, light.r * k, light.g * k, light.b * k, 2 * LAMP_GLARE.reach * size);
     this.out.setXYZ(i, out?.x ?? 0, out?.y ?? 0, out?.z ?? 0);
+    this.halo.setX(i, halo ? 1 : 0);
   }
 
   /** Where one of them is, how far across, and which way it faces. For tests. */
-  read(i: number): { at: THREE.Vector3; across: number; out: THREE.Vector3; light: THREE.Color } {
+  read(i: number): { at: THREE.Vector3; across: number; out: THREE.Vector3; light: THREE.Color; halo: boolean } {
     return {
+      halo: this.halo.getX(i) > 0.5,
       at: new THREE.Vector3().fromBufferAttribute(this.lamp, i),
       across: this.glow.getW(i),
       out: new THREE.Vector3().fromBufferAttribute(this.out, i),
@@ -410,7 +681,7 @@ class LampGlares {
 
   done(): void {
     this.mesh.geometry.instanceCount = this.count;
-    this.lamp.needsUpdate = this.glow.needsUpdate = this.out.needsUpdate = true;
+    this.lamp.needsUpdate = this.glow.needsUpdate = this.out.needsUpdate = this.halo.needsUpdate = true;
   }
 }
 export const screenFragment = /* glsl */ `
@@ -439,7 +710,7 @@ interface Craft {
   bodies: THREE.ShaderMaterial[];
   ghosts: THREE.Mesh[];
   /** faces: which flank a lamp is on (1 or -1 along the craft's width), or 0 for one on the centre line, seen from both sides. */
-  lamps: Array<{ mesh: THREE.Mesh; flash: number; phase: number; faces: number }>;
+  lamps: Array<{ mesh: THREE.Mesh; flash: number; phase: number; faces: number; halo: boolean }>;
   path: THREE.CatmullRomCurve3;
   t: number;
   duration: number;
@@ -452,6 +723,8 @@ interface Craft {
   /** 1 heading right, -1 left. Only kept for the great craft. */
   heading: number;
   heard: boolean;
+  /** A police flyer with its roof lamps going (found out the first time it is asked). */
+  onCall?: boolean;
   /** Seconds it takes to cross the window itself. */
   cross: number;
   /** For the hauler: its searchlights, and the angle each is turned to. */
@@ -670,6 +943,16 @@ export class Traffic {
   private readonly lampOut = new THREE.Vector3();
   /** The glare of every lamp on every craft: see LampGlares. */
   readonly glares = new LampGlares();
+  private readonly hazed = new THREE.Color();
+  /** The ring a lens makes round the police's roof light (see LensHalo). Not to be mirrored in anything: it is in the lens. */
+  readonly halo = new LensHalo();
+  /**
+   * The police's beams in the room at this moment: their light (red, or blue, or between flashes
+   * nothing), and where in the room's measure it is coming from (the flyer it belongs to).
+   */
+  readonly police = { light: new THREE.Color(0, 0, 0), from: new THREE.Vector3(), open: 1 };
+  private policeOpen = 0;
+  private policeWeight = 0;
 
   private serials = 1;
   private readonly sights: Sight[] = [];
@@ -776,6 +1059,7 @@ export class Traffic {
       flash = 0,
       phase?: number,
       round = false,
+      halo = false,
     ) => {
       const mesh = new THREE.Mesh(lampGeometry, new THREE.MeshBasicMaterial({ color: new THREE.Color(...color) }));
       mesh.position.set(...at);
@@ -787,6 +1071,7 @@ export class Traffic {
         flash,
         phase: phase ?? this.rng() * 6.283,
         faces: !round && Math.abs(at[2]) > 0.02 ? Math.sign(at[2]) : 0,
+        halo,
       });
     };
     /** The same lamp on both flanks: these are solid craft, and are seen from every side. */
@@ -797,9 +1082,10 @@ export class Traffic {
       flash = 0,
       phase?: number,
       round = false,
+      halo = false,
     ) => {
-      lamp(at, size, color, flash, phase, round);
-      if (at[2] !== 0) lamp([at[0], at[1], -at[2]], size, color, flash, phase, round);
+      lamp(at, size, color, flash, phase, round, halo);
+      if (at[2] !== 0) lamp([at[0], at[1], -at[2]], size, color, flash, phase, round, halo);
     };
     const beams: Craft['beams'] = [];
     let screen: THREE.ShaderMaterial | undefined;
@@ -825,6 +1111,9 @@ export class Traffic {
       );
       // (it is where its lamp is, as far as anything that asks is concerned; where it is drawn is another matter)
       cone.frustumCulled = false;
+      // (Not drawn: a cone of lit air hung on each lamp was too much, seen whole against the city in the
+      // second window. The lamp, its glare at the glass and its light in the room are as they were.)
+      cone.visible = false;
       // the cone's point at the lamp, opening out along the mounting's own forward (+z): the
       // mounting is turned, every frame, to point at the building whichever way the craft is facing
       cone.geometry.translate(0, -4, 0);
@@ -895,7 +1184,7 @@ export class Traffic {
       searchlight(-2.25, -2.25, 0);
       searchlight(0.05, -2.25, 0);
       searchlight(2.6, -2.0, 0);
-    } else for (const l of design.lamps) pair(l.at, l.size, l.color, l.flash ?? 0, l.phase, l.round);
+    } else for (const l of design.lamps) pair(l.at, l.size, l.color, l.flash ?? 0, l.phase, l.round, l.halo);
 
     this.group.add(root);
     // everything of it is outside, and belongs in the view out of the window that the eye reflects
@@ -1205,15 +1494,30 @@ export class Traffic {
                 outside(this.between(1.5, 3.0) * side, v2 + this.between(0.5, 1.5), beyond2 + this.between(65, 85)),
               ];
 
+    // (A way in or out that begins or ends off to the left of the first window does so in the middle of
+    // the second, where the hauler was seen to come from nowhere, or to vanish: it is carried on until
+    // it is out of sight of that one too, and given that much longer to do it in.)
+    const length = (points: THREE.Vector3[]) =>
+      points.reduce((sum, p, i) => (i === 0 ? 0 : sum + p.distanceTo(points[i - 1])), 0);
+    const arriveShort = length(arrive),
+      leaveShort = length(leave);
+    // (Only an end that is in sight there: one that is far out in the murk, or above the windows or
+    // below them, is out of sight already.)
+    const inSight = (end: THREE.Vector3) => {
+      const seen = seenOutside(end);
+      return Math.abs(seen.v) < 1.7 && seen.beyond < 30;
+    };
+    if (inSight(arrive[0])) arrive.splice(0, arrive.length, ...pastBothWindows(arrive));
+    if (inSight(leave[leave.length - 1])) leave.splice(0, leave.length, ...pastBothWindows(leave));
     const visit: Visit = {
       arrive: new THREE.CatmullRomCurve3(arrive, false, 'centripetal'),
       leave: new THREE.CatmullRomCurve3(leave, false, 'centripetal'),
       stop,
       rest,
       sweeps: this.rng() < 0.3 ? 2 : 1,
-      arriveFor: far ? this.between(10, 14) : this.between(6.5, 11),
+      arriveFor: (far ? this.between(10, 14) : this.between(6.5, 11)) * (length(arrive) / arriveShort),
       hoverFor: this.between(6.5, 11),
-      leaveFor: away ? this.between(9, 13) : this.between(6, 10),
+      leaveFor: (away ? this.between(9, 13) : this.between(6, 10)) * (length(leave) / leaveShort),
       clock: 0,
       phase: this.rng() * 6.283,
       yaw: 0,
@@ -1324,6 +1628,13 @@ export class Traffic {
     duration: number,
     opts: { near?: boolean; loops?: boolean; start?: number; cross?: number; heading?: number } = {},
   ): Craft | undefined {
+    // (a way that begins or ends in the second window's view is carried on past it; and since a craft
+    // takes as long over each stretch of its way as over any other, it is given that much longer for it)
+    if (!opts.loops && opts.start === undefined) {
+      const longer = pastBothWindows(points);
+      duration *= (longer.length - 1) / (points.length - 1);
+      points = longer;
+    }
     const path = new THREE.CatmullRomCurve3(points, false, 'centripetal');
     const room = roomFor(design);
     const start = opts.start ?? 0;
@@ -1412,6 +1723,11 @@ export class Traffic {
     shadow.cover = 0;
     this.beam.level = 0;
     this.glow.setRGB(0, 0, 0);
+    this.police.light.setRGB(0, 0, 0);
+    this.halo.light.setRGB(0, 0, 0);
+    this.police.from.set(0, 0, 0);
+    this.policeWeight = 0;
+    this.policeOpen = 0;
     this.glares.clear();
     for (let i = this.craft.length - 1; i >= 0; i--) {
       const c = this.craft[i];
@@ -1439,10 +1755,13 @@ export class Traffic {
       // distance takes the black out of it
       const beyond = WINDOW.z - c.root.position.z;
       const haze = 1 - Math.exp(-beyond / 75);
+      // (What it is lost in, and lit by, depends on which window it is outside of: before the first
+      // it is the lamp's lit haze, and before the second the glow of the city, which is far dimmer.)
+      const hazed = this.hazed.copy(SKY).lerp(CITY_SKY, cityShare(c.root.position.x, c.root.position.z));
       for (const body of c.bodies) {
-        (body.uniforms.uColor.value as THREE.Color).copy(SKY).multiplyScalar(0.9 * haze * haze);
+        (body.uniforms.uColor.value as THREE.Color).copy(hazed).multiplyScalar(0.9 * haze * haze);
         // (far off there is no telling the lit side from the dark: it is all haze)
-        (body.uniforms.uGlow.value as THREE.Color).copy(SKY).multiplyScalar(1 - haze * haze);
+        (body.uniforms.uGlow.value as THREE.Color).copy(hazed).multiplyScalar(1 - haze * haze);
       }
       for (const lamp of c.lamps) {
         lamp.mesh.visible = lamp.flash === 0 || Math.sin(this.time * lamp.flash * 6.283 + lamp.phase) > 0.2;
@@ -1454,15 +1773,45 @@ export class Traffic {
           (lamp.mesh.material as THREE.MeshBasicMaterial).color,
           lamp.mesh.scale.x,
           lamp.faces === 0 ? undefined : this.lampOut.set(0, 0, lamp.faces).applyQuaternion(c.root.quaternion),
+          lamp.halo,
         );
+        // (the brightest such lamp that is lit has the lens's halo)
+        if (lamp.halo) {
+          const light = (lamp.mesh.material as THREE.MeshBasicMaterial).color;
+          if (light.r + light.g + light.b > this.halo.light.r + this.halo.light.g + this.halo.light.b) {
+            this.halo.light.copy(light);
+            this.halo.at.copy(this.lampAt);
+          }
+        }
       }
-
       // where it stands in the window, as the examiner sees it
       const k = (EYE.z - WINDOW.z) / (EYE.z - c.root.position.z);
       this.seen.copy(c.root.position).sub(EYE).multiplyScalar(k).add(EYE);
       const u = (this.seen.x - WINDOW.x) / WINDOW.half;
       const v = (this.seen.y - WINDOW.y) / WINDOW.half;
       const looms = ((c.length / 3.25) * k) / (c.hauler ? 2.2 : 1);
+      // A police flyer on a call: its red beam and its blue, going round, and what of each is in the room
+      // just now: all the while it is crossing the two windows, and for a little before and after.
+      c.onCall ??= c.lamps.some((lamp) => lamp.halo);
+      if (c.onCall && c.root.position.z < WINDOW.z) {
+        const inWindow = policeInWindows(u, v);
+        const beams = policeBeams(c.root.position, this.time + 0.37 * c.serial);
+        const red = beams.red * inWindow,
+          blue = beams.blue * inWindow;
+        const light = this.police.light;
+        light.r += POLICE_RED.r * red + POLICE_BLUE.r * blue;
+        light.g += POLICE_RED.g * red + POLICE_BLUE.g * blue;
+        light.b += POLICE_RED.b * red + POLICE_BLUE.b * blue;
+        const much = red + blue;
+        // (from the lamps themselves, on its roof: where they are this frame, as it rolls and turns)
+        this.lampAt
+          .set(...POLICE_ROOF)
+          .applyQuaternion(c.root.quaternion)
+          .add(c.root.position);
+        this.police.from.addScaledVector(this.lampAt, much);
+        this.policeWeight += much;
+        this.policeOpen += much * policeAtOpening(u, v);
+      }
 
       if (c.near || c.hauler) {
         // How much of the window it actually stands in front of, from its own outline as the
@@ -1546,6 +1895,10 @@ export class Traffic {
         }
       }
     }
+    if (this.policeWeight > 1e-6) {
+      this.police.from.multiplyScalar(1 / this.policeWeight);
+      this.police.open = this.policeOpen / this.policeWeight;
+    } else this.police.from.set(WINDOW.x, WINDOW.y, WINDOW.z - 10);
     this.glares.done();
   }
 
@@ -1601,6 +1954,20 @@ export class Traffic {
     }
     this.basis.makeBasis(this.tangent, this.lift, this.side);
     object.quaternion.setFromRotationMatrix(this.basis);
+    // Nothing that flies is held dead level on a dead straight line: whoever has the stick is always
+    // correcting. It rolls a few degrees one way and back, noses up and down a little, and wanders
+    // off its heading and returns, each at its own slow pace and each craft out of step with the rest.
+    if (!c.hauler) {
+      const own = c.rock + 0.7 * c.serial;
+      object.rotateX(SWAYS.roll * Math.sin(this.time * 0.9 + own));
+      object.rotateZ(SWAYS.pitch * Math.sin(this.time * 0.63 + 1.7 * own));
+      object.rotateY(SWAYS.yaw * Math.sin(this.time * 0.47 + 2.3 * own));
+    } else if (c.screen) {
+      // (the barge too, as a big slow thing does it: less, and more slowly)
+      object.rotateX(BARGE_SWAYS.roll * Math.sin(this.time * 0.31 + c.rock));
+      object.rotateZ(BARGE_SWAYS.pitch * Math.sin(this.time * 0.23 + 1.7 * c.rock));
+      object.rotateY(BARGE_SWAYS.yaw * Math.sin(this.time * 0.17 + 2.3 * c.rock));
+    }
   }
 
   /**

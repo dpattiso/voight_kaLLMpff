@@ -1,0 +1,31 @@
+The photographs shown on the hoarding in the city (src/scene/City.ts). Each has been cropped to the
+hoarding's shape and reduced; on the hoarding it is shown through a grid of lamps, tinted, and moved
+about (the picture is panned and closed in on, and warped a little so that the head tips and the
+hair blows). Nothing else in this project is made from them.
+
+hoarding.jpg
+  Source:   https://commons.wikimedia.org/wiki/File:Amber_Tang_-_Cropped_version.jpg
+  Title:    "Amber Tang - Cropped version.jpg" (extracted from "Amber Tang.jpg")
+  Author:   無名業物 (Wikimedia Commons)
+  Licence:  Creative Commons Attribution-Share Alike 4.0 International (CC BY-SA 4.0)
+            https://creativecommons.org/licenses/by-sa/4.0/
+  Changes:  cropped and reduced. This cropped copy is offered under the same licence.
+
+hoarding-2.jpg
+  Source:   https://commons.wikimedia.org/wiki/File:%E5%8D%9E%E6%AD%8C.jpg
+  Title:    "卞歌.jpg"
+  Author:   卞歌 (Wikimedia Commons)
+  Licence:  Creative Commons Attribution-Share Alike 4.0 International (CC BY-SA 4.0)
+            https://creativecommons.org/licenses/by-sa/4.0/
+  Changes:  cropped and reduced. This cropped copy is offered under the same licence.
+
+hoarding-3.jpg
+  Source:   https://www.pexels.com/photo/elegant-portrait-in-traditional-chinese-attire-41388579/
+  Title:    "Elegant Portrait in Traditional Chinese Attire" (Pexels photo 41388579)
+  Author:   Paolo Motti (Pexels, https://www.pexels.com/@paolo-motti-410165760/)
+  Licence:  the Pexels licence, https://www.pexels.com/license/
+  Changes:  cropped and reduced.
+
+A Creative Commons licence (and the Pexels licence likewise) covers the photograph. It does not cover the use of the likeness of the
+person in it, which the licence leaves to other law (see section 2(b)(1) of the licence, on
+publicity and personality rights).

@@ -1,5 +1,5 @@
 import { LENS, MACHINE, SUBJECT } from '../scene/layout';
-import { ARM, BODY, SHOULDER } from './body';
+import { ARM, BODY, MAIN_SCREEN, SHOULDER } from './body';
 import { weather, weathered } from './finish';
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
@@ -210,6 +210,9 @@ class Strand extends THREE.Curve<THREE.Vector3> {
       .addScaledVector(up, 0.028 * Math.sin(angle));
   }
 }
+
+/** The sensor at the end of the arm: a ball lens, so big across (its radius, in the machine's units: a tenth of a metre). */
+export const SENSOR = { ball: 0.3 };
 
 export class Machine {
   readonly group = new THREE.Group();
@@ -550,9 +553,10 @@ export class Machine {
   private buildMainScreen(eye: THREE.Texture): void {
     const x = 0.45,
       y = 1.38,
-      w = 2.3,
-      h = 1.725;
-    this.box(w + 0.34, h + 0.34, 0.1, x, y, 1.76, this.matte, 0.05);
+      w = MAIN_SCREEN.wide,
+      h = MAIN_SCREEN.tall;
+    // (the panel it is set in is as wide as it was: the glass is narrower, with more of the panel to either side)
+    this.box(2.3 + 0.34, h + 0.34, 0.1, x, y, 1.76, this.matte, 0.05);
     this.frame(w + 0.06, h + 0.06, 0.15, 0.2, x, y, 1.79, this.casingDark);
     const mat = createCrtMaterial(eye, {
       lines: 330,
@@ -737,7 +741,8 @@ export class Machine {
     {
       const [w, hh, , bx, by, bz] = BODY.bellows;
       const into = new THREE.Vector3(bx + w / 2, by + hh * 0.2, bz - 0.2);
-      const from = h.clone().add(new THREE.Vector3(0.05, 0.2, -0.25));
+      // (out of the stem under the ball)
+      const from = h.clone().add(new THREE.Vector3(0.0, -SENSOR.ball - 0.18, -0.14));
       const hangs = from
         .clone()
         .lerp(into, 0.55)
@@ -758,40 +763,57 @@ export class Machine {
         this.group.add(new THREE.Mesh(new THREE.TubeGeometry(strand, 160, 0.024, 6), this.matte));
       }
     }
-    // sensor head: its lens faces the subject, so the examiner sees it from the side
+    // The sensor head: a ball lens. A sphere of dark glass that takes in everything round it, held in
+    // a collar on a short stem: it has no front and points nowhere, and wherever the subject is, it
+    // is looking at them. (It was a barrel on a block, aimed at the eye: and aimed up at the eye from
+    // below, as it has to be, it looked like a gun.)
     const head = new THREE.Group();
     head.position.copy(h);
     this.group.add(head);
-    head.lookAt(SUBJECT);
-    const body = new THREE.Mesh(new RoundedBoxGeometry(0.5, 0.42, 0.62, 4, 0.05), this.casingDark);
-    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.2, 0.34, 40), this.chrome);
-    barrel.rotation.x = Math.PI / 2;
-    barrel.position.z = 0.45;
-    const cap = new THREE.Mesh(new RoundedBoxGeometry(0.3, 0.12, 0.3, 3, 0.03), this.casing);
-    cap.position.y = 0.26;
+    const glass = new THREE.MeshStandardMaterial({
+      color: 0x05080a,
+      roughness: 0.03,
+      metalness: 1,
+      envMapIntensity: 1.6,
+    });
+    const ball = new THREE.Mesh(new THREE.SphereGeometry(SENSOR.ball, 48, 32), glass);
+    // the collar it sits in, round its middle, and the three claws that hold it there
+    const collar = new THREE.Mesh(new THREE.TorusGeometry(SENSOR.ball + 0.035, 0.04, 12, 48), this.casingDark);
+    collar.rotation.x = Math.PI / 2;
+    collar.position.y = -0.05;
+    const claws = [0, 1, 2].map((k) => {
+      const claw = new THREE.Mesh(new RoundedBoxGeometry(0.07, 0.2, 0.05, 2, 0.02), this.chrome);
+      const round = (k * 2 * Math.PI) / 3 + 0.5;
+      claw.position.set(Math.cos(round) * (SENSOR.ball + 0.02), 0.03, Math.sin(round) * (SENSOR.ball + 0.02));
+      claw.rotation.y = -round + Math.PI / 2;
+      return claw;
+    });
+    // the stem under it, which the arm's rod comes up into, with the works in it
+    const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.15, 0.3, 32), this.casingDark);
+    stem.position.y = -SENSOR.ball - 0.1;
+    const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.05, 32), this.matte);
+    foot.position.y = -SENSOR.ball + 0.04;
     const ledMat = this.glow(0xff2412, 3);
     const ledDot = new THREE.Mesh(new THREE.SphereGeometry(0.03, 16, 12), ledMat);
-    ledDot.position.set(-0.26, 0.12, -0.12); // on the side the examiner sees
-    // its lamp, beside the lens: low, and on the side that is the left of the picture it takes
-    const lamp = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.05, 24), this.glow(0xffdca0, 3.5));
-    lamp.rotation.x = Math.PI / 2;
-    lamp.position.set(0.17, -0.13, 0.32);
-    // the ring the lens looks through: most of a circle, open underneath, standing off the head on two posts
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.035, 12, 48, Math.PI * 1.55), this.casingDark);
-    ring.rotation.z = -Math.PI * 0.275;
-    ring.position.z = 0.6;
-    const posts = [-1, 1].map((side) => {
-      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.36, 12), this.casingDark);
-      post.rotation.x = Math.PI / 2;
-      post.position.set(side * 0.2, 0.275, 0.44);
-      return post;
-    });
-    // the works on the back of it: a block above and one behind, and the gland the lead comes out of
-    const works = new THREE.Mesh(new RoundedBoxGeometry(0.34, 0.2, 0.4, 3, 0.03), this.casingDark);
-    works.position.set(0, 0.22, -0.2);
-    const back = new THREE.Mesh(new RoundedBoxGeometry(0.4, 0.34, 0.2, 3, 0.03), this.matte);
-    back.position.set(0, -0.02, -0.4);
-    head.add(body, barrel, cap, ledDot, lamp, ring, ...posts, works, back);
+    // (on the side the examiner sees)
+    const toExaminer = this.group
+      .worldToLocal(new THREE.Vector3(h.x, h.y, h.z + 100))
+      .sub(h)
+      .setY(0)
+      .normalize();
+    ledDot.position
+      .copy(toExaminer)
+      .multiplyScalar(0.19)
+      .setY(-SENSOR.ball - 0.08);
+    // Its lamp: on the collar, on the subject's side and low, where it lights the eye from below and
+    // from the nose's side of the picture.
+    const toSubject = this.group.worldToLocal(SUBJECT.clone()).sub(h).setY(0).normalize();
+    const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.06, 16, 12), this.glow(0xffdca0, 3.5));
+    lamp.position
+      .copy(toSubject)
+      .multiplyScalar(SENSOR.ball + 0.09)
+      .setY(-0.1);
+    head.add(ball, collar, ...claws, stem, foot, ledDot, lamp);
     return ledMat;
   }
 

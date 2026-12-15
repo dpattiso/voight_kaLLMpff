@@ -1,7 +1,23 @@
-import { ASHTRAY, EXAMINER, LENS, MACHINE, SUBJECT, gazeAcross, throughTheWindow } from './scene/layout';
+import {
+  ASHTRAY,
+  CITY_WINDOW,
+  EXAMINER,
+  LENS,
+  MACHINE,
+  SUBJECT,
+  SUBJECT_BACK,
+  gazeAcross,
+  throughTheWindow,
+} from './scene/layout';
+import { WINDOW } from './scene/windowPattern';
+import { MAIN_SCREEN } from './machine/body';
 import type { Passing } from './sim/WindowWatcher';
 import * as THREE from 'three';
-import GUI from 'lil-gui';
+import type GUI from 'lil-gui';
+import { DebugMenu } from './game/debugMenu';
+import { EditorCamera } from './scene/editorCamera';
+import { City } from './scene/City';
+import { buildFurniture } from './scene/Furniture';
 import { HalationEffect, PrintEffect } from './scene/Film';
 import { ShaftsEffect } from './scene/Shafts';
 import { ThreadFluid } from './scene/Thread';
@@ -110,9 +126,19 @@ const CAM_DIST = 11.2;
 const lookAt = new THREE.Vector3(0.15, 1.05, 0);
 
 const room = buildRoom(scene, renderer);
+// (the table's legs, the floor, the subject's chair and the subject: seen once the camera is off the examiner's seat)
+const furniture = buildFurniture(scene);
+// (and out of the second window, to the left of the machine, the city: City.ts)
+const city = new City();
+scene.add(city.group, city.highway, city.strays);
+room.table.unreflected.push(city.group, city.highway, city.strays);
+room.table.unreflected.push(...furniture.unreflected);
 const lights = new LightRig();
 // everything that flies past outside the window
 const traffic = new Traffic();
+// (the halo a lens makes round the police's roof light is in the examiner's lens, not in the table)
+scene.add(traffic.halo.mesh);
+room.table.unreflected.push(traffic.halo.mesh);
 // the door in the wall behind the examiner, and whoever walks past it (Corridor.ts)
 const corridor = new Corridor(Math.random);
 scene.add(traffic.group);
@@ -145,6 +171,8 @@ let scopeZoom = 1;
 // back: it closes on the eye, runs a little past, and settles. How far out it is thrown for
 // each doubling of the zoom (in the lens's units of depth), and how far out it is now.
 const ZOOM_SOFTENS = 1.9;
+// How bright the scope's picture is, in a room lit as it usually is. (It was 0.8, and too dark to read.)
+const SCOPE_EXPOSURE = 1.25;
 let zoomSoft = 0;
 let zoomSoftRate = 0;
 // In the scope and at the monitor the examiner can close in with the wheel and move the picture
@@ -165,7 +193,13 @@ const FREE_ZOOM = { least: 0.12, most: 40 };
 const zoomThrough = new ZoomThrough();
 // The main screen: where it is, and where the camera goes to look at it close up (worked out in resize()).
 // (where the machine's main screen is in the room: the machine is set down about the middle of it)
-const SCREEN = { x: MACHINE.at.x, y: 1.38, z: MACHINE.at.z, width: 2.3 + 0.34, height: 1.725 + 0.34 };
+const SCREEN = {
+  x: MACHINE.at.x,
+  y: 1.38,
+  z: MACHINE.at.z,
+  width: MAIN_SCREEN.wide + 0.34,
+  height: MAIN_SCREEN.tall + 0.34,
+};
 const closeCamera = new THREE.Vector3(SCREEN.x, SCREEN.y, 8);
 const closeNow = new THREE.Vector3();
 let screenPixels = 0;
@@ -180,6 +214,8 @@ const machine = new Machine({
   led: readouts.ledTexture,
 });
 scene.add(machine.group);
+// (the halo a lens makes round a police lamp is not seen through the machine, or through whoever is in the chair)
+traffic.halo.occluders.push(machine.group, furniture.sitter);
 machine.setTubeStyle(loadTubeStyle());
 // (the table needs to know where the machine stands: it is darkest, and mirrors sharpest, at its foot)
 room.table.setFoot(
@@ -194,11 +230,29 @@ room.table.setFoot(
 );
 
 // Smoke: one bank behind the machine catching the window light, one thin veil in front.
+/** The bank behind the machine: how wide and tall the sheet of it is, and how high its middle. */
+const SMOKE_BANK = { wide: 46, tall: 17, y: 3.5 };
+// how far along the examiner's line to the window wall the sheet hangs (it is at z = -5)
+const SMOKE_BEFORE_WALL = (EXAMINER.z + 5) / (EXAMINER.z - WINDOW.z);
+// (It is wide enough to hang before both windows. The first lights it, and sends its shafts through
+// it; before the second, which has the city outside it and no lamp, it is faintly lit and no more.)
 const smokeBack = new SmokeLayer({
-  width: 36,
-  height: 17,
-  position: [0, 3.5, -5],
-  lightPos: [0.66, 0.5],
+  width: SMOKE_BANK.wide,
+  height: SMOKE_BANK.tall,
+  position: [0, SMOKE_BANK.y, -5],
+  // (where the first window's light is on it: where it was when the sheet was thirty-six wide)
+  lightPos: [(5.76 + SMOKE_BANK.wide / 2) / SMOKE_BANK.wide, 0.5],
+  light2: {
+    // (Where the second window is on the sheet as the examiner sees it: the sheet hangs well in front of
+    // the wall. It was put at the window's own place across, and its light was off to the left of it.)
+    at: [
+      (EXAMINER.x + (CITY_WINDOW.x - EXAMINER.x) * SMOKE_BEFORE_WALL + SMOKE_BANK.wide / 2) / SMOKE_BANK.wide,
+      (EXAMINER.y + (CITY_WINDOW.y - EXAMINER.y) * SMOKE_BEFORE_WALL - (SMOKE_BANK.y - SMOKE_BANK.tall / 2)) /
+        SMOKE_BANK.tall,
+    ],
+    strength: 1.0,
+    color: [0.34, 0.42, 0.52],
+  },
   density: 0.7,
   scale: 2.2,
   shafts: 0.62,
@@ -240,8 +294,8 @@ const cigarette = new Cigarette();
 const puff = new SmokePuff(
   smokeBack,
   new THREE.Vector3(SUBJECT.x - 0.3, SUBJECT.y - 0.9, SUBJECT.z - 0.1),
-  new THREE.Vector3(0.8, 2.9, -2.8),
-  new THREE.Vector3(2.4, 2.3, 2.5),
+  new THREE.Vector3(0.8 + SUBJECT_BACK, 2.9, -2.8),
+  new THREE.Vector3(2.4 + SUBJECT_BACK, 2.3, 2.5),
 );
 scene.add(puff.group);
 // (Where the light in the air is traced, the breath is a fluid, worked out and lit as one: Breath.ts. The
@@ -250,7 +304,7 @@ const breath = new BreathFluid(
   new THREE.Vector3(SUBJECT.x - 0.3, SUBJECT.y - 0.9, SUBJECT.z - 0.1),
   // (Aside: back into the room to the right of the machine, clear of the line from their eye to the lens,
   // and nowhere near the screens. The lens is looking straight down the way a breath would otherwise go.)
-  new THREE.Vector3(5.4, 3.4, -4.0),
+  new THREE.Vector3(5.4 + SUBJECT_BACK, 3.4, -4.0),
   // (and the lens itself, for those who mean to blow it there)
   LENS,
 );
@@ -405,7 +459,7 @@ function resize(): void {
     SCREEN.y + ((clear.top + clear.bottom) / 2 - h / 2) / pixelsPerUnit,
     SCREEN.z + h / pixelsPerUnit / (2 * vHalf),
   );
-  screenPixels = 1.725 * pixelsPerUnit;
+  screenPixels = MAIN_SCREEN.tall * pixelsPerUnit;
   // In the room the main screen covers about a third of the frame height. Either way, oversample it 1.5x.
   // (Not by the sharpness of the moment. That is adjusted every second or so on a machine that is struggling,
   // and the eye's picture was remade at a new size each time: on the monitor its outline was seen to flutter.
@@ -426,10 +480,18 @@ const CAMERA_PUT = ((): number[] | undefined => {
   const put = DEBUG ? new URLSearchParams(window.location.search).get('cam')?.split(',').map(Number) : undefined;
   return put?.length === 6 && put.every(Number.isFinite) ? put : undefined;
 })();
-const gui = new GUI({ title: 'VK debug' });
-gui.close();
+// (It is a bar of menus along the top of the window: see debugMenu.ts.)
+const menus = new DebugMenu('VK');
 let consoleShown = DEBUG;
-if (!DEBUG) gui.hide();
+menus.setShown(DEBUG);
+// And with the console up, the camera can be taken off the examiner's seat and moved about the room
+// (editorCamera.ts): the left button turns it, the right moves it, the wheel takes it nearer.
+const editorCam = new EditorCamera();
+if (CAMERA_PUT)
+  editorCam.take(
+    new THREE.Vector3(CAMERA_PUT[0], CAMERA_PUT[1], CAMERA_PUT[2]),
+    new THREE.Vector3(CAMERA_PUT[3], CAMERA_PUT[4], CAMERA_PUT[5]),
+  );
 // (with ?debug, the room is also put where the browser's own console can get at it)
 if (DEBUG)
   Object.assign(window, {
@@ -450,12 +512,16 @@ if (DEBUG)
       cigarette,
       forcePuff,
       threadSmoke,
+      editorCam,
+      furniture,
+      city,
     },
   });
 function toggleConsole(): void {
   consoleShown = !consoleShown;
-  if (consoleShown) gui.show().open();
-  else gui.hide();
+  menus.setShown(consoleShown);
+  // (the camera goes back to the examiner's seat when the console is put away: it is the console's to move)
+  if (!consoleShown) editorCam.release();
 }
 /** Someone is typing or working a control: keys are theirs, not shortcuts. */
 const typing = (e: KeyboardEvent) =>
@@ -487,7 +553,7 @@ const ui = {
   newSubject: () => newCase(),
   reveal: () => {
     ui.identity = describe(sim.model.profile);
-    gui.controllersRecursive().forEach((c) => c.updateDisplay());
+    menus.refresh();
   },
   stimulate: () => stimulate(ui.intensity),
   runScript: () => script.start(),
@@ -542,7 +608,7 @@ function seatSubject(profile: SubjectProfile, character?: PublicCharacter, smoke
   ui.blushGain = sim.model.blushGain;
   ui.flutter = sim.model.flutter;
   ui.dilationGain = sim.model.dilationGain;
-  gui.controllersRecursive().forEach((c) => c.updateDisplay());
+  menus.refresh();
 }
 
 // What was asked this interview, with what the machine measured for each.
@@ -585,53 +651,162 @@ function stimulate(intensity: number): void {
 
 const script = new ScriptRunner(STANDARD_SCRIPT, (step) => stimulate(step.intensity));
 
-const fSubject = gui.addFolder('Subject');
-fSubject.add(ui, 'difficulty', MIN_DIFFICULTY, MAX_DIFFICULTY, 1);
-fSubject.add(ui, 'nature', ['random', 'human', 'replicant']);
-fSubject.add(ui, 'temperament', ['auto', ...TEMPERAMENTS]);
-fSubject.add(ui, 'newSubject').name('new subject');
-fSubject
+// The console's menus, along the top of the window (the backquote key puts the bar up and away):
+//   File      a new subject, a scripted one, a scripted interview
+//   View      which view; the camera, free of the examiner's seat or back on it; the game's panels; the lens
+//   Subject   who is to be sent in next, what the one in the chair is, and a question to put to them
+//   Eye       its colour and cut, its lids, the eye and head turned by hand, a serial number
+//   Light     the lights on the eye, and the room's
+//   Scene     what goes past the window, the smoke, who goes past the door
+//   Monitor   the main screen's knobs
+//   Render    how finely the picture is drawn
+const mFile = menus.menu('File');
+mFile.add(ui, 'newSubject').name('new subject');
+mFile
   .add(ui, 'preset', ['none', ...Object.keys(SCRIPTED_SUBJECTS)])
   .name('scripted subject')
   .onChange((v: string) => {
     if (v !== 'none') newCase({ ...SCRIPTED_SUBJECTS[v] });
   });
-fSubject.add(ui, 'identity').disable();
-fSubject.add(ui, 'reveal');
+mFile.add(ui, 'runScript').name('run scripted interview');
 
-const fTest = gui.addFolder('Test');
-fTest.add(ui, 'intensity', 0, 1, 0.01).name('question intensity');
-fTest.add(ui, 'stimulate').name('ask (space)');
-fTest.add(ui, 'runScript').name('run scripted interview');
-
-const fModel = gui.addFolder('Model (hidden from player)');
-fModel.add(ui, 'latency').disable();
-fModel.add(ui, 'dilationGain').disable();
-fModel.add(ui, 'blushGain').disable();
-fModel.add(ui, 'flutter').disable();
-fModel.close();
-
-const fEye = gui.addFolder('Eye');
-fEye
-  .add(zoomLimits, 'off')
-  .name('scope: no zoom limits')
-  .onChange((off: boolean) => {
-    // (back within them, when they are put back)
-    if (!off) scopeZoom = THREE.MathUtils.clamp(scopeZoom, 1, CLOSEST.scope);
+const mView = menus.menu('View');
+const bare = document.createElement('style');
+bare.textContent = 'body #hud { visibility: hidden !important; }';
+const viewSet = {
+  view: 'room' as View,
+  panels: true,
+  room: () => void setView('room'),
+  monitor: () => void setView('monitor'),
+  scope: () => void setView('scope'),
+  back: () => editorCam.release(),
+};
+mView.add(viewSet, 'room').name('the room (1)');
+mView.add(viewSet, 'monitor').name("the machine's screen (2)");
+mView.add(viewSet, 'scope').name('the scope (3)');
+{
+  const fCamera = mView.addFolder('Camera');
+  const says = document.createElement('div');
+  says.style.cssText = 'padding:4px 8px 6px;opacity:0.75;line-height:1.5';
+  says.textContent =
+    'In the room, with this bar up: drag to turn the camera about what it looks at, drag with the right button to move it, wheel to go nearer. Double click to put it back.';
+  fCamera.$children.append(says);
+  fCamera.add(editorCam, 'on').name("off the examiner's seat").listen().disable();
+  fCamera.add(viewSet, 'back').name("back to the examiner's seat");
+}
+mView
+  .add(viewSet, 'panels')
+  .name("the game's panels")
+  .onChange((shown: boolean) => {
+    if (shown) bare.remove();
+    else document.head.appendChild(bare);
   });
-fEye.add(ui, 'iris', Object.keys(IRIS_PRESETS)).onChange((v: string) => eye.setPreset(v));
+{
+  const fLens = mView.addFolder('Lens');
+  fLens
+    .add(zoomLimits, 'off')
+    .name('scope: no zoom limits')
+    .onChange((off: boolean) => {
+      // (back within them, when they are put back)
+      if (!off) scopeZoom = THREE.MathUtils.clamp(scopeZoom, 1, CLOSEST.scope);
+    });
+  fLens.add(eye, 'reticle').name('scope: reticle (R)').listen();
+  fLens.add(lens, 'bokehScale', 0, 8, 0.1).name('room: blur out of focus');
+  fLens.add(lens.cocMaterial, 'focusRange', 1, 40, 0.5).name('room: depth in focus');
+}
+
+const mSubject = menus.menu('Subject');
+mSubject.add(ui, 'difficulty', MIN_DIFFICULTY, MAX_DIFFICULTY, 1);
+mSubject.add(ui, 'nature', ['random', 'human', 'replicant']);
+mSubject.add(ui, 'temperament', ['auto', ...TEMPERAMENTS]);
+mSubject.add(ui, 'newSubject').name('send in a new subject');
+mSubject.add(ui, 'identity').name('in the chair').disable();
+mSubject.add(ui, 'reveal').name('say what they are');
+{
+  const fTest = mSubject.addFolder('Question');
+  fTest.add(ui, 'intensity', 0, 1, 0.01).name('how hard it lands');
+  fTest.add(ui, 'stimulate').name('ask (space)');
+  const fModel = mSubject.addFolder('Model (hidden from player)');
+  fModel.add(ui, 'latency').disable();
+  fModel.add(ui, 'dilationGain').disable();
+  fModel.add(ui, 'blushGain').disable();
+  fModel.add(ui, 'flutter').disable();
+  fModel.close();
+}
+
+const mEye = menus.menu('Eye');
+mEye.add(ui, 'iris', Object.keys(IRIS_PRESETS)).onChange((v: string) => eye.setPreset(v));
+mEye.add(ui, 'seed', 0, 50, 0.1).onChange((v: number) => eye.setSeed(v));
 // (spectacles, to try each kind on whoever is in the chair: the next subject comes in their own, or in none)
-fEye
+mEye
   .add({ glasses: 'none' }, 'glasses', ['none', ...GLASSES_KINDS])
   .name('spectacles')
   .onChange((kind: string) => eye.setGlasses(kind === 'none' ? undefined : { kind: kind as GlassesKind }));
-fEye.add(ui, 'seed', 0, 50, 0.1).onChange((v: number) => eye.setSeed(v));
-fEye.add(sim, 'autoBlink');
-fEye.add(sim, 'manualBlink', 0, 1, 0.01);
-fEye.add(ui, 'blink');
-fEye.add(eye, 'lamp', 0, 2, 0.01);
-fEye.add(eye, 'overhead', 0, 2, 0.01).name('light from above');
-fEye.add(eye, 'fill', 0, 1, 0.01);
+{
+  const fLids = mEye.addFolder('Lids');
+  fLids.add(sim, 'autoBlink').name('blinks of itself');
+  fLids.add(sim, 'manualBlink', 0, 1, 0.01).name('held so far shut');
+  fLids.add(ui, 'blink').name('blink now');
+}
+{
+  // The camera that films the eye for the machine's screen: for finding the angle it should sit at.
+  const fEyeCamera = mEye.addFolder('Camera on the eye');
+  const cam = eye.eyeCamera;
+  const set = () => eye.setEyeCamera();
+  const was = { ...cam };
+  fEyeCamera.add(cam, 'up', -20, 45, 0.5).name('looks up at it (degrees)').onChange(set).listen();
+  fEyeCamera.add(cam, 'round', -45, 45, 0.5).name('round to the side (degrees)').onChange(set).listen();
+  fEyeCamera.add(cam, 'takesIn', 0.3, 1.3, 0.01).name('takes in (less: closer)').listen();
+  fEyeCamera.add(cam, 'across', -0.6, 0.8, 0.01).name('aimed across').listen();
+  fEyeCamera.add(cam, 'high', -0.5, 0.5, 0.01).name('aimed high').listen();
+  fEyeCamera.add(cam, 'follows', 0, 1, 0.01).name('goes after the iris').listen();
+  fEyeCamera.add({ back: () => eye.setEyeCamera(was) }, 'back').name('as it was');
+  fEyeCamera
+    .add({ say: () => console.info('eye camera', JSON.stringify(cam)) }, 'say')
+    .name('write these to the console');
+}
+// (?debug&eyecam=up,round puts the eye's camera at an angle from the start, in degrees: for stills)
+{
+  const put = DEBUG ? new URLSearchParams(window.location.search).get('eyecam')?.split(',').map(Number) : undefined;
+  if (put?.length === 2 && put.every(Number.isFinite)) eye.setEyeCamera({ up: put[0], round: put[1] });
+}
+const fHand = mEye.addFolder('Turned by hand');
+{
+  // (the serial number is made to be hard to find: these write one where it can be looked for, and light it up in pink)
+  const fSerial = mEye.addFolder('Serial number');
+  const serialShown = { pink: false };
+  const writeSerial = (where: 'lash' | 'iris') => {
+    serial = { text: rollSerial(), where, at: where === 'iris' ? 0.42 : 0.2 };
+    eye.setSerial(serial, serialShown.pink);
+  };
+  fSerial.add({ lash: () => writeSerial('lash') }, 'lash').name('write one on a lower lash');
+  fSerial.add({ iris: () => writeSerial('iris') }, 'iris').name('write one in the iris');
+  fSerial
+    .add(serialShown, 'pink')
+    .name('light it up in pink')
+    .onChange(() => eye.setSerial(serial, serialShown.pink));
+  fSerial.close();
+}
+
+const mLight = menus.menu('Light');
+const fOnEye = mLight.addFolder('On the eye');
+fOnEye.add(eye, 'lamp', 0, 4, 0.01).name("the machine's lamp");
+fOnEye.add(eye, 'overhead', 0, 2, 0.01).name('light from above');
+fOnEye.add(eye, 'fill', 0, 1, 0.01).name("the room's fill");
+{
+  const fRoom = mLight.addFolder('In the room');
+  fRoom.add(ui, 'exposure', 0.3, 2.5, 0.01).onChange((v: number) => {
+    renderer.toneMappingExposure = v;
+  });
+  fRoom.add(ui, 'bloom', 0, 3, 0.01).onChange((v: number) => {
+    bloom.intensity = v;
+  });
+  fRoom.add(shafts, 'strength', 0, 2, 0.01).name('shafts of light');
+  fRoom.add(ui, 'shafts', 0, 3, 0.01).name('shafts in the painted smoke');
+  fRoom.add(shafts, 'haze', 0, 0.08, 0.001).name('haze in the air');
+  fRoom.add(occlusion, 'strength', 0, 1, 0.01).name('shade in the corners');
+}
+
 // Two sticks, for the eye and for the head: drag in a pad and the eye looks that way (the lids going
 // with it, as they do), or the head moves that way in front of the lens. For seeing how the eye is
 // drawn when it is turned, and how the picture holds up when the subject will not sit still. Let go
@@ -640,6 +815,7 @@ fEye.add(eye, 'fill', 0, 1, 0.01);
   const stick = { keep: false, near: 1 };
   /** A pad with a knob in it. turned: where the knob is, -1..1 across and up; undefined when it is let go. */
   const pad = (
+    into: GUI,
     says: string,
     turned: (to: { across: number; up: number } | undefined) => void,
     // (stays: it is left where it is put, whatever is ticked; home: where it starts and where a double click puts it)
@@ -701,20 +877,20 @@ fEye.add(eye, 'fill', 0, 1, 0.01);
     const label = document.createElement('div');
     label.textContent = says;
     label.style.cssText = 'padding:4px 8px 0;opacity:0.75';
-    fEye.$children.append(label, box);
+    into.$children.append(label, box);
     return letGo;
   };
   /** How far each stick goes at its full travel, across and up, in the eye's picture. */
   // (the eye as far as an eye goes: fifty degrees to either side and down, and rather less up, which is all a lid allows)
   const REACH = { eye: { across: 1.06, up: 0.85, down: 1.06 }, head: { across: 0.55, up: 0.4 } };
-  const eyeBack = pad('turn the eye (drag)', (to) => {
+  const eyeBack = pad(fHand, 'turn the eye (drag)', (to) => {
     eyeHeld = to && {
       x: to.across * REACH.eye.across,
       y: to.up * (to.up > 0 ? REACH.eye.up : REACH.eye.down),
       byHand: true,
     };
   });
-  const headBack = pad('move the head (drag)', (to) => {
+  const headBack = pad(fHand, 'move the head (drag)', (to) => {
     headHeld = to && { x: to.across * REACH.head.across, y: to.up * REACH.head.up };
   });
   // The machine's lamp. The pad is the eye seen from the lens: the knob is where the lamp stands round
@@ -724,6 +900,7 @@ fEye.add(eye, 'fill', 0, 1, 0.01);
   const lampSays = document.createElement('div');
   lampSays.style.cssText = 'padding:0 8px 6px;opacity:0.75;font-variant-numeric:tabular-nums';
   pad(
+    fOnEye,
     'aim the lamp (drag; double click to reset)',
     (to) => {
       if (!to) return;
@@ -741,8 +918,8 @@ fEye.add(eye, 'fill', 0, 1, 0.01);
     },
     { home: { across: MACHINE_LAMP.x, up: MACHINE_LAMP.y }, round: true },
   )();
-  fEye.$children.append(lampSays);
-  fEye
+  fOnEye.$children.append(lampSays);
+  fHand
     .add(stick, 'keep')
     .name('keep them where they are put')
     .onChange((keep: boolean) => {
@@ -751,14 +928,57 @@ fEye.add(eye, 'fill', 0, 1, 0.01);
       headBack();
     });
   // (nearer the lens or further from it: 1 is where the subject sits, and gives that back to them)
-  fEye
+  fHand
     .add(stick, 'near', 0.8, 1.25, 0.01)
     .name('head nearer the lens')
     .onChange((near: number) => {
       headNear = Math.abs(near - 1) < 0.005 ? undefined : near;
     });
 }
-fEye.close();
+
+const mScene = menus.menu('Scene');
+{
+  const fWindow = mScene.addFolder('Past the window');
+  fWindow.add({ flyer: () => lights.trigger() }, 'flyer').name('a flyer');
+  fWindow.add({ speeder: () => traffic.sendSpeeder() }, 'speeder').name('a speeder');
+  fWindow.add({ hauler: () => traffic.sendHauler() }, 'hauler').name('the hauler');
+  fWindow.add({ barge: () => traffic.sendBarge() }, 'barge').name('the advert barge');
+  fWindow.add({ blimp: () => ambience.blimp() }, 'blimp').name('a blimp advert (sound)');
+  fWindow
+    .add(lights, 'traffic', 0, 4, 0.1)
+    .name('how much traffic')
+    .onChange((v: number) => {
+      traffic.density = v;
+    });
+  const fPolice = mScene.addFolder('Police');
+  fPolice.add({ patrol: () => traffic.sendPatrol(true, 'pass') }, 'patrol').name('past the window, lamps going');
+  fPolice.add({ patrol: () => traffic.sendPatrol(false, 'pass') }, 'patrol').name('past the window, quiet');
+  fPolice.add({ patrol: () => traffic.sendPatrol(true, 'arrive') }, 'patrol').name('out of the distance, head on');
+  fPolice.add({ patrol: () => traffic.sendPatrol(true, 'depart') }, 'patrol').name('away into the distance');
+  const fSmoke = mScene.addFolder('Smoke');
+  // (a puff from whoever is in the chair, now: in their own way, or in any of the others)
+  const puffAs = { as: 'as they smoke', at: 'as they would' };
+  fSmoke.add(puffAs, 'as', ['as they smoke', ...PUFF_KINDS]).name('puff: let out how');
+  fSmoke.add(puffAs, 'at', ['as they would', 'aside', 'lens']).name('puff: sent where');
+  fSmoke
+    .add(
+      {
+        puff: () =>
+          forcePuff(
+            puffAs.as === 'as they smoke' ? undefined : (puffAs.as as Puff),
+            puffAs.at === 'as they would' ? undefined : (puffAs.at as Aim),
+          ),
+      },
+      'puff',
+    )
+    .name('have the subject puff');
+  fSmoke.add(ui, 'smoke', 0, 3, 0.01).name('painted smoke: how much');
+  fSmoke.add(ui, 'smokeSpeed', 0, 4, 0.01).name('painted smoke: how fast');
+  const fDoor = mScene.addFolder('Past the door');
+  fDoor.add({ pass: () => corridor.send() }, 'pass').name('somebody');
+  fDoor.add({ meet: () => corridor.send('meet') }, 'meet').name('two, who meet');
+  fDoor.add({ pair: () => corridor.send('together') }, 'pair').name('two together, talking');
+}
 
 // The monitor's own knobs: for finding a look for the picture on the main screen by trying. (They hold for
 // this visit only: when the look is found, the button copies the settings, to be made the machine's own.)
@@ -769,7 +989,7 @@ fEye.close();
     const cast = new THREE.Color(set.cast);
     machine.setScreenLook({ ...set, cast: [cast.r, cast.g, cast.b] }, set.all);
   };
-  const fMonitor = gui.addFolder('Monitor');
+  const fMonitor = menus.menu('Monitor');
   fMonitor.add(set, 'brightness', 0.2, 3, 0.01).onChange(turned);
   fMonitor.add(set, 'contrast', 0.4, 2.5, 0.01).onChange(turned);
   fMonitor.add(set, 'colour', 0, 2.5, 0.01).name('colour (saturation)').onChange(turned);
@@ -809,76 +1029,16 @@ fEye.close();
       'copy',
     )
     .name('copy these settings');
-  fMonitor.close();
 }
-const fAtmo = gui.addFolder('Atmosphere');
-fAtmo.add(ui, 'smoke', 0, 3, 0.01);
-fAtmo.add(ui, 'smokeSpeed', 0, 4, 0.01);
-fAtmo.add(ui, 'shafts', 0, 3, 0.01);
-fAtmo.add(ui, 'bloom', 0, 3, 0.01).onChange((v: number) => {
-  bloom.intensity = v;
-});
-fAtmo.add(ui, 'exposure', 0.3, 2.5, 0.01).onChange((v: number) => {
-  renderer.toneMappingExposure = v;
-});
-fAtmo.add({ flyer: () => lights.trigger() }, 'flyer').name('send a flyer past');
-fAtmo.add({ speeder: () => traffic.sendSpeeder() }, 'speeder').name('send a speeder past');
-fAtmo.add({ patrol: () => traffic.sendPatrol(true, 'pass') }, 'patrol').name('police: past the window, lamps going');
-fAtmo.add({ patrol: () => traffic.sendPatrol(false, 'pass') }, 'patrol').name('police: past the window, quiet');
-fAtmo.add({ patrol: () => traffic.sendPatrol(true, 'arrive') }, 'patrol').name('police: out of the distance, head on');
-fAtmo.add({ patrol: () => traffic.sendPatrol(true, 'depart') }, 'patrol').name('police: away into the distance');
-fAtmo.add({ hauler: () => traffic.sendHauler() }, 'hauler').name('send the hauler past');
-fAtmo.add({ barge: () => traffic.sendBarge() }, 'barge').name('send the advert barge past');
-fAtmo.add({ blimp: () => ambience.blimp() }, 'blimp').name('play a blimp advert');
-// (a puff from whoever is in the chair, now: in their own way, or in any of the others)
-const puffAs = { as: 'as they smoke', at: 'as they would' };
-fAtmo.add(puffAs, 'as', ['as they smoke', ...PUFF_KINDS]).name('puff: let out how');
-fAtmo.add(puffAs, 'at', ['as they would', 'aside', 'lens']).name('puff: sent where');
-fAtmo
-  .add(
-    {
-      puff: () =>
-        forcePuff(
-          puffAs.as === 'as they smoke' ? undefined : (puffAs.as as Puff),
-          puffAs.at === 'as they would' ? undefined : (puffAs.at as Aim),
-        ),
-    },
-    'puff',
-  )
-  .name('have the subject puff');
-fAtmo.add({ pass: () => corridor.send() }, 'pass').name('send somebody past the door');
-fAtmo.add({ meet: () => corridor.send('meet') }, 'meet').name('have two meet at the door');
-fAtmo.add({ pair: () => corridor.send('together') }, 'pair').name('send two past, talking');
-// (the serial number is made to be hard to find: these write one where it can be looked for, and light it up in pink)
-const serialShown = { pink: false };
-const writeSerial = (where: 'lash' | 'iris') => {
-  serial = { text: rollSerial(), where, at: where === 'iris' ? 0.42 : 0.2 };
-  eye.setSerial(serial, serialShown.pink);
-};
-fAtmo.add({ lash: () => writeSerial('lash') }, 'lash').name('write a serial on a lower lash');
-fAtmo.add({ iris: () => writeSerial('iris') }, 'iris').name('write a serial in the iris');
-fAtmo
-  .add(serialShown, 'pink')
-  .name('light the serial up in pink')
-  .onChange(() => eye.setSerial(serial, serialShown.pink));
-fAtmo.add(lights, 'traffic', 0, 4, 0.1).onChange((v: number) => {
-  traffic.density = v;
-});
-const fFilm = gui.addFolder('Film');
-fFilm.add(shafts, 'haze', 0, 0.08, 0.001);
-fFilm.add(shafts, 'strength', 0, 2, 0.01).name('shafts');
-fFilm.add(lens, 'bokehScale', 0, 8, 0.1);
-fFilm.add(lens.cocMaterial, 'focusRange', 1, 40, 0.5);
-fFilm.add(print, 'grain', 0, 0.15, 0.001);
-fFilm.add(occlusion, 'strength', 0, 1, 0.01).name('corner shade');
-fFilm.close();
-fAtmo.add(resolution, 'enabled').name('autoResolution');
-fAtmo
+
+const mRender = menus.menu('Render');
+mRender.add(resolution, 'enabled').name('sharpness set by the machine');
+mRender
   .add(resolution, 'ratio', 0.6, MAX_RATIO, 0.01)
-  .name('pixelRatio')
+  .name('sharpness')
   .listen()
   .onChange((v: number) => resolution.set(v));
-fAtmo.close();
+mRender.add(print, 'grain', 0, 0.15, 0.001).name('film grain');
 
 window.addEventListener('keydown', (e) => {
   // (the console key works from anywhere except a box someone is writing in)
@@ -899,9 +1059,9 @@ seatSubject(rollProfile());
 if (DEBUG) {
   const asked = new URLSearchParams(window.location.search);
   if (asked.has('bare')) {
-    const bare = document.createElement('style');
-    bare.textContent = 'body *:not(canvas) { visibility: hidden !important; }';
-    document.head.appendChild(bare);
+    const all = document.createElement('style');
+    all.textContent = 'body *:not(canvas) { visibility: hidden !important; }';
+    document.head.appendChild(all);
   }
   if (asked.has('passer')) {
     corridor.send();
@@ -1069,6 +1229,8 @@ function setView(to: View, zoom = STARTS[to] ?? 1): boolean {
     return false;
   }
   view = to;
+  // (the machine's screen and the scope are looked at from where the machine has them)
+  if (to !== 'room') editorCam.release();
   zoomThrough.reset();
   if (to === 'scope') zoomSoft = 0.6; // (and it has to find it when the scope is first put to the eye)
   scopeZoom = to === 'scope' ? zoom : 1;
@@ -1125,6 +1287,12 @@ canvas.addEventListener(
   'wheel',
   (e) => {
     e.preventDefault();
+    // (with the console up, in the room, the wheel is the camera's: nearer what it looks at, or further off)
+    if (cameraIsFree()) {
+      takeCamera();
+      editorCam.dolly(e.deltaY);
+      return;
+    }
     const by = Math.exp(-e.deltaY * 0.0012);
     // within the view as far as it goes; pushed against its stop, through to the next (viewZoom.ts)
     const was = view === 'scope' ? scopeZoom : view === 'monitor' ? monitorZoom : 1;
@@ -1173,13 +1341,47 @@ function boundMonitorPan(): void {
 }
 // Dragging moves the picture with the pointer.
 let dragging: { x: number; y: number } | undefined;
+/** With the console up, in the room: the camera being turned (the left button) or moved (the right). */
+let cameraDrag: { x: number; y: number; moves: boolean } | undefined;
+/** Whether the camera is the console's to move just now: the console is up, and it is the room that is being looked at. */
+const cameraIsFree = () => consoleShown && view === 'room' && !EYE_ONLY;
+/** Take the camera off the examiner's seat, from exactly where it is and looking where it looks. */
+function takeCamera(): void {
+  if (!editorCam.on) editorCam.take(camera.position, aim);
+}
+canvas.addEventListener('contextmenu', (e) => {
+  if (cameraIsFree()) e.preventDefault();
+});
+canvas.addEventListener('dblclick', () => {
+  if (cameraIsFree()) editorCam.release();
+});
 canvas.addEventListener('pointerdown', (e) => {
+  if (cameraIsFree() && (e.button === 0 || e.button === 2)) {
+    takeCamera();
+    cameraDrag = { x: e.clientX, y: e.clientY, moves: e.button === 2 };
+    try {
+      canvas.setPointerCapture(e.pointerId);
+    } catch {
+      // (a pointer that cannot be held: the drag goes on for as long as it stays over the picture)
+    }
+    canvas.style.cursor = cameraDrag.moves ? 'move' : 'grabbing';
+    return;
+  }
   if (view === 'room' || e.button !== 0) return;
   dragging = { x: e.clientX, y: e.clientY };
   canvas.setPointerCapture(e.pointerId);
   canvas.style.cursor = 'grabbing';
 });
 canvas.addEventListener('pointermove', (e) => {
+  if (cameraDrag) {
+    const dx = e.clientX - cameraDrag.x,
+      dy = e.clientY - cameraDrag.y;
+    cameraDrag.x = e.clientX;
+    cameraDrag.y = e.clientY;
+    if (cameraDrag.moves) editorCam.pan(dx, dy, window.innerHeight, camera.fov);
+    else editorCam.turn(dx, dy);
+    return;
+  }
   if (!dragging) return;
   const dx = e.clientX - dragging.x,
     dy = e.clientY - dragging.y;
@@ -1197,6 +1399,12 @@ canvas.addEventListener('pointermove', (e) => {
   }
 });
 const endDrag = (e: PointerEvent) => {
+  if (cameraDrag) {
+    cameraDrag = undefined;
+    if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
+    canvas.style.cursor = '';
+    return;
+  }
   if (!dragging) return;
   dragging = undefined;
   if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
@@ -1418,6 +1626,7 @@ function frame(): void {
   const t = clock.elapsedTime;
 
   traffic.update(dt);
+  city.update(dt);
   // the corridor behind the examiner's left shoulder: who is passing the door, for the eye to mirror, and what is heard of them
   for (const heard of corridor.update(dt)) {
     if (heard.kind === 'step') ambience.footstep(heard.loud, heard.pan, heard.heavy);
@@ -1426,6 +1635,7 @@ function frame(): void {
   eye.setPassing(corridor.inThePane());
   lights.setTraffic(traffic.shadow, traffic.beam, traffic.glow);
   lights.update(dt);
+  lights.setPolice(traffic.police.light, traffic.police.from, traffic.police.open);
   room.light(lights.state, t);
   ashtray.update(t, lights.state.key + lights.state.sweep);
   machine.setSurroundings(scene.environment, scene.environmentIntensity);
@@ -1599,10 +1809,20 @@ function frame(): void {
   camera.position.lerpVectors(roomCamera, closeNow, push);
   aim.lerpVectors(lookAt, aim, push);
   camera.lookAt(aim);
-  // (?debug&cam=x,y,z,ax,ay,az: the camera put somewhere else and aimed, to look at the room from where the game never does)
-  if (CAMERA_PUT) {
-    camera.position.set(CAMERA_PUT[0], CAMERA_PUT[1], CAMERA_PUT[2]);
-    camera.lookAt(CAMERA_PUT[3], CAMERA_PUT[4], CAMERA_PUT[5]);
+  // (with the console up the camera may have been taken off the examiner's seat: it is where it was put.
+  // ?debug&cam=x,y,z,ax,ay,az begins with it somewhere, looking at something.)
+  if (editorCam.on) editorCam.apply(camera);
+  furniture.sitter.visible = !subjectGone;
+  if (consoleShown && frameIndex % 12 === 0) {
+    const at = camera.position,
+      to = editorCam.pivot;
+    menus.status(
+      editorCam.on
+        ? `camera ${at.x.toFixed(1)}, ${at.y.toFixed(1)}, ${at.z.toFixed(1)} looking at ${to.x.toFixed(1)}, ${to.y.toFixed(1)}, ${to.z.toFixed(1)} · double click: back to the seat`
+        : view === 'room'
+          ? 'drag: turn the camera · right drag: move it · wheel: nearer'
+          : '',
+    );
   }
 
   // ?debug&eye shows the eye texture alone, full screen
@@ -1619,7 +1839,7 @@ function frame(): void {
       zoom: scopeZoom,
       pan: scopePan,
       free: zoomLimits.off,
-      exposure: 0.8 / (0.3 + 0.7 * exposure),
+      exposure: SCOPE_EXPOSURE / (0.3 + 0.7 * exposure),
       // the focus puller is always a moment behind a subject who leans in or back, and never quite still
       defocus: FOCUS_REACH * (bio.headScale - focus) + 0.012 * Math.sin(t * 0.7) * Math.sin(t * 0.23) + zoomSoft,
     });
@@ -1645,7 +1865,6 @@ Object.assign(window, {
     smokeLayers,
     ui,
     resolution,
-    gui,
     lights,
     traffic,
     cigarette,
