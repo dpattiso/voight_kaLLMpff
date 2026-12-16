@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { seededRng } from '../sim/rng';
+import { CITY, HOARDING } from './City';
+import { CITY_WINDOW } from './layout';
 import { LightRig } from './LightRig';
 import {
   Traffic,
@@ -17,6 +19,17 @@ import {
   lampGlareVertex,
   BARGE_SWAYS,
   SWAYS,
+  STREET,
+  downTheStreet,
+  fromTheCity,
+  inTheCity,
+  pastBothWindows,
+  STREETS,
+  type StreetRoute,
+  streetWay,
+  LAMP_SEEN,
+  lampFacing,
+  lampSeen,
 } from './Traffic';
 import { OUTSIDE_LAYER, WALL, WINDOW } from './windowPattern';
 
@@ -176,6 +189,337 @@ describe('traffic outside the window', () => {
     // (and some of those came or went by the left, past the second window)
     expect(bySide).toBeGreaterThan(0);
   }, 60000);
+
+  describe("the ordinary craft in the city's streets", () => {
+    // What stands in the city (City.ts): how far out each begins and ends, from where to where across, and how tall
+    // (with its masts, and the ledges that stand out from the two near towers).
+    const [gapFrom, gapTo] = CITY.gap;
+    const hoardWide = HOARDING.storeys * CITY.storey * HOARDING.shape;
+    const towers: Array<[number, number, number, number, number]> = [
+      [CITY.opposite - 2.2, CITY.opposite + 90, -200, gapFrom + 1.2, 620],
+      [CITY.next - 3, CITY.next + 123, gapTo - 3, gapTo + 223, 262],
+      [
+        CITY.hoarding,
+        CITY.hoarding + 50,
+        -34,
+        -31 + hoardWide + 3,
+        HOARDING.foot + HOARDING.storeys * CITY.storey + 5 + 17,
+      ],
+      [262, 322, -70, -40, 250],
+      [318, 378, 38, 86, 470],
+      [410, 470, -120, -64, 380],
+      [440, 500, 84, 150, 520],
+      [372, 432, -10, 3, 13 + 5],
+      [386, 446, 9, 21, 7 + 5],
+      [398, 458, 27, 40, 24 + 5],
+      [424, 484, -2, 9, 5 + 5],
+      [446, 506, 14, 27, 10 + 5],
+      [462, 522, 33, 47, 17 + 5],
+      [478, 538, 49, 66, 31 + 5],
+      [494, 554, -6, 6, 9 + 5],
+    ];
+    /** How near a place (in the city's measure) comes to any of them; nothing, if it is over the top of it. */
+    const clearOf = (far: number, across: number, high: number) => {
+      let least = Infinity;
+      for (const [from, to, left, right, top] of towers) {
+        if (high > top + 2) continue;
+        least = Math.min(least, Math.max(from - far, far - to, left - across, across - right));
+      }
+      return least;
+    };
+    /** Where the examiner sits, in the city's measure; and whether a tower stands between them and a place in it. */
+    const seat = fromTheCity(EYE);
+    const hidden = (far: number, across: number, high: number) => {
+      for (let i = 1; i < 240; i++) {
+        const k = i / 240;
+        if (
+          clearOf(
+            seat.far + (far - seat.far) * k,
+            seat.across + (across - seat.across) * k,
+            EYE.y + (high - EYE.y) * k,
+          ) < 0
+        )
+          return true;
+      }
+      return false;
+    };
+    /** As the examiner sees a place in the room's measure, in the second window's own half-widths from its middle. */
+    const inSecond = (p: THREE.Vector3) => {
+      const k = (EYE.z - WALL.at) / (EYE.z - p.z);
+      return {
+        u: (EYE.x + (p.x - EYE.x) * k - CITY_WINDOW.x) / CITY_WINDOW.halfWide,
+        v: (EYE.y + (p.y - EYE.y) * k - CITY_WINDOW.y) / CITY_WINDOW.halfTall,
+      };
+    };
+    /** A trip, as it is flown: every place along it, in both measures. */
+    const flown = (route: StreetRoute, draw: () => number) => {
+      const { way, turns } = streetWay(route, draw);
+      const curve = new THREE.CatmullRomCurve3(
+        way.map(([far, across, high]) => inTheCity(far, across, high)),
+        false,
+        'centripetal',
+      );
+      const along = Array.from({ length: 501 }, (_, i) => {
+        const at = curve.getPoint(i / 500);
+        return { at, ...fromTheCity(at), high: at.y };
+      });
+      return { way, turns, along };
+    };
+
+    it('go along the main street both ways, across the view on the cross street beyond, and round the corners', () => {
+      const draw = seededRng(11);
+      const seen = { away: 0, toward: 0, leftward: 0, rightward: 0 };
+      const corners = new Set<string>();
+      for (let i = 0; i < 60; i++) {
+        const street = streetWay('street', draw).way;
+        // the main street: from by this building to far off, or from far off to this building
+        expect(Math.min(street[0][0], street.at(-1)![0])).toBeLessThan(25);
+        expect(Math.max(street[0][0], street.at(-1)![0])).toBeGreaterThan(400);
+        if (street[0][0] < street.at(-1)![0]) seen.away++;
+        else seen.toward++;
+        // the cross street: from behind one near tower right across to behind the other
+        const cross = streetWay('cross', draw).way;
+        expect(Math.abs(cross[0][1])).toBe(STREETS.beyond.reach);
+        expect(cross[0][1]).toBe(-cross.at(-1)![1]);
+        for (const [far] of cross) expect(Math.abs(far - STREETS.beyond.far)).toBeLessThan(9);
+        if (cross[0][1] < 0) seen.leftward++;
+        else seen.rightward++;
+        corners.add(streetWay('corner', draw).turns);
+      }
+      for (const count of Object.values(seen)) expect(count).toBeGreaterThan(15);
+      // (the corners: off the main street on to the cross street beyond, either way; and round the far corner of the
+      // tower opposite, toward this building or away from it)
+      expect([...corners].sort()).toEqual(['beyond-left', 'beyond-right', 'side-away', 'side-toward']);
+      // a corner is turned: such a trip is a good way out along the street at one end, and a good way across at the other
+      const turned = streetWay('corner', seededRng(4)).way;
+      expect(Math.max(Math.abs(turned[0][1]), Math.abs(turned.at(-1)![1]))).toBeGreaterThan(60);
+    });
+
+    it('keep to the streets: clear of every tower, all the way, and no two trips on one line or at one height', () => {
+      const draw = seededRng(23);
+      const lines = new Set<number>(),
+        heights = new Set<number>();
+      for (const route of ['street', 'cross', 'corner'] as const)
+        for (let i = 0; i < 70; i++) {
+          const { along } = flown(route, draw);
+          for (const p of along) expect(clearOf(p.far, p.across, p.high)).toBeGreaterThan(4);
+          // (where it is in the main street, half way along it; or else where it crosses the middle of the view)
+          const mid =
+            along.find((p) => Math.abs(p.far - 200) < 2 && Math.abs(p.across) < 14) ??
+            along.reduce((a, b) => (Math.abs(b.across) < Math.abs(a.across) ? b : a));
+          lines.add(Math.round(mid.across * 4));
+          heights.add(Math.round(mid.high * 2));
+          if (route === 'street') {
+            // it keeps between the tower opposite and the next one, with room to either side
+            for (const p of along)
+              if (p.far > CITY.opposite - 10 && p.far < CITY.next + 120) {
+                expect(p.across).toBeGreaterThan(gapFrom + 7);
+                expect(p.across).toBeLessThan(gapTo - 5);
+              }
+          }
+        }
+      expect(lines.size).toBeGreaterThan(40);
+      expect(heights.size).toBeGreaterThan(40);
+      expect(STREETS.high[1] - STREETS.high[0]).toBeGreaterThan(8);
+      expect(STREETS.line[1] - STREETS.line[0]).toBeGreaterThan(10);
+    });
+
+    it('begin and end out of sight, and are watched from the second window for a good part of the way between', () => {
+      const draw = seededRng(31);
+      for (const route of ['street', 'cross', 'corner'] as const) {
+        let least = 1;
+        for (let i = 0; i < 60; i++) {
+          const { along } = flown(route, draw);
+          // each end is behind a tower, or below the window's sill, or over its head
+          for (const end of [along[0], along.at(-1)!]) {
+            const { u, v } = inSecond(end.at);
+            expect(hidden(end.far, end.across, end.high) || Math.abs(v) > 1.05 || Math.abs(u) > 1.05).toBe(true);
+            // (and is not before the first window either: that is a long way round to the right)
+            const k = (EYE.z - WINDOW.z) / (EYE.z - end.at.z);
+            const first = (EYE.x + (end.at.x - EYE.x) * k - WINDOW.x) / WINDOW.half;
+            expect(Math.abs(first) > 1.3 || hidden(end.far, end.across, end.high)).toBe(true);
+          }
+          let watched = 0;
+          for (const p of along) {
+            const { u, v } = inSecond(p.at);
+            if (Math.abs(u) < 1 && Math.abs(v) < 1 && !hidden(p.far, p.across, p.high)) watched++;
+          }
+          least = Math.min(least, watched / along.length);
+        }
+        // (the cross street is seen only where it passes the gap between the near towers; the others for most of their length)
+        expect(least).toBeGreaterThan(route === 'cross' ? 0.15 : 0.4);
+      }
+    });
+
+    it('are few: one in a minute or so, as the air usually is, and none when it is empty', () => {
+      expect(BETWEEN_CRAFT.street[0]).toBeGreaterThanOrEqual(40);
+      expect(BETWEEN_CRAFT.street[1]).toBeLessThanOrEqual(100);
+      const traffic = new Traffic(seededRng(21));
+      const whole = 2400;
+      for (let t = 0; t < whole; t += 0.25) traffic.update(0.25);
+      const trips = traffic.streetTrips.street + traffic.streetTrips.cross + traffic.streetTrips.corner;
+      expect(whole / trips).toBeGreaterThan(40);
+      expect(whole / trips).toBeLessThan(100);
+      // (every kind of trip was made in that time)
+      for (const count of Object.values(traffic.streetTrips)) expect(count).toBeGreaterThan(2);
+      // none of them ever came nearer another craft than it may
+      const quiet = new Traffic(seededRng(21));
+      quiet.density = 0;
+      for (let t = 0; t < 300; t += 0.25) quiet.update(0.25);
+      expect(Object.values(quiet.streetTrips).reduce((a, b) => a + b, 0)).toBe(0);
+      // and one can be sent for: it is an ordinary craft, out in the city, and it comes to its end and is gone
+      const before = new Set(quiet.group.children);
+      const idle = before.size;
+      expect(quiet.sendStreetCar('cross')).toBe(true);
+      expect(quiet.streetTrips.cross).toBe(1);
+      const come = quiet.group.children.filter((c) => !before.has(c));
+      expect(come.length).toBeGreaterThan(0);
+      let furthest = 0;
+      for (let t = 0; t < 40; t += 0.1) {
+        quiet.update(0.1);
+        for (const c of come) if (c.parent) furthest = Math.max(furthest, WINDOW.z - c.position.z);
+      }
+      expect(quiet.group.children.length).toBe(idle);
+      expect(furthest).toBeGreaterThan(300);
+    }, 120000);
+  });
+
+  it('goes off down the street of the city, now and then, and is watched from the second window until a tower hides it', () => {
+    // as the examiner sees a place, in the second window's own half-widths from its middle
+    const inSecond = (p: THREE.Vector3) => {
+      const k = (EYE.z - WALL.at) / (EYE.z - p.z);
+      return {
+        u: (EYE.x + (p.x - EYE.x) * k - CITY_WINDOW.x) / CITY_WINDOW.halfWide,
+        v: (EYE.y + (p.y - EYE.y) * k - CITY_WINDOW.y) / CITY_WINDOW.halfTall,
+      };
+    };
+    // What stands along the street (City.ts): how far out each begins and ends, from where to where across, and how tall.
+    const [gapFrom, gapTo] = CITY.gap;
+    const hoardWide = HOARDING.storeys * CITY.storey * HOARDING.shape;
+    const towers: Array<[number, number, number, number, number]> = [
+      [CITY.opposite, CITY.opposite + 90, -200, gapFrom, 620],
+      [CITY.next, CITY.next + 120, gapTo, gapTo + 220, 262],
+      [
+        CITY.hoarding,
+        CITY.hoarding + 50,
+        -34,
+        -31 + hoardWide + 3,
+        HOARDING.foot + HOARDING.storeys * CITY.storey + 5 + 17,
+      ],
+      [262, 322, -70, -40, 250],
+      [318, 378, 38, 86, 470],
+      [410, 470, -120, -64, 380],
+      [440, 500, 84, 150, 520],
+      [372, 432, -10, 3, 13 + 5],
+      [386, 446, 9, 21, 7 + 5],
+      [398, 458, 27, 40, 24 + 5],
+      [424, 484, -2, 9, 5 + 5],
+      [446, 506, 14, 27, 10 + 5],
+      [462, 522, 33, 47, 17 + 5],
+      [478, 538, 49, 66, 31 + 5],
+    ];
+    /** How near a place comes to any of them: across or along, whichever is the more; nothing, if it is over the top of it. */
+    const clearOf = (p: THREE.Vector3) => {
+      const { far, across } = fromTheCity(p);
+      let least = Infinity;
+      for (const [from, to, left, right, top] of towers) {
+        if (p.y > top + 3) continue;
+        least = Math.min(least, Math.max(from - far, far - to, left - across, across - right));
+      }
+      return least;
+    };
+    // (the two measures agree)
+    const there = inTheCity(210, -7, 20);
+    expect(fromTheCity(there).far).toBeCloseTo(210, 6);
+    expect(fromTheCity(there).across).toBeCloseTo(-7, 6);
+    // (and the street's own line is the middle of the second window, all the way out)
+    expect(inSecond(inTheCity(300, 0, 10)).u).toBeCloseTo(0, 6);
+    for (const wander of [-3, 0, 3]) {
+      const way = new THREE.CatmullRomCurve3(downTheStreet(wander), false, 'centripetal');
+      let seen = 0,
+        all = 0;
+      for (let i = 0; i <= 400; i++) {
+        const p = way.getPoint(i / 400);
+        const { far, across } = fromTheCity(p);
+        // it keeps to the street: between the tower opposite and the next one, and clear of the one with the hoarding
+        if (far > CITY.opposite - 10 && far < CITY.next + 120) {
+          expect(across).toBeGreaterThan(gapFrom + 8);
+          expect(across).toBeLessThan(gapTo - 8);
+        }
+        // and of everything else: by more than half its own length, or over the top of it
+        expect(clearOf(p)).toBeGreaterThan(5.5);
+        // watched from the second window, from when it has come over before it all the way out to where it bears off
+        if (far > 55 && far < 395) {
+          all++;
+          const { u, v } = inSecond(p);
+          if (Math.abs(u) < 0.9 && Math.abs(v) < 0.9) seen++;
+        }
+      }
+      expect(seen / all).toBeGreaterThan(0.98);
+      // It ends a long way off, and out of sight: behind the tall tower beyond the next one, as the examiner looks.
+      const end = downTheStreet(wander).at(-1)!;
+      const { far, across } = fromTheCity(end);
+      expect(far).toBeGreaterThan(400);
+      const reach = EYE.distanceTo(inTheCity(0, 0, EYE.y));
+      const acrossAtTower = (across * (378 + reach)) / (far + reach);
+      expect(acrossAtTower).toBeGreaterThan(38 + 6);
+      expect(acrossAtTower).toBeLessThan(86 - 6);
+      expect(end.y).toBeLessThan(470);
+      // (and a way that ends there is left as it is: it is not carried on sideways past the windows)
+      const whole = [new THREE.Vector3(WINDOW.x, WINDOW.y, WINDOW.z - 10), ...downTheStreet(wander)];
+      expect(pastBothWindows(whole)).toHaveLength(whole.length);
+    }
+    expect(STREET.often).toBeGreaterThan(0.3);
+    expect(STREET.often).toBeLessThan(0.7);
+
+    // The hauler, told to: it makes its call, and leaves that way.
+    type Great = { hauler: boolean; screen?: unknown; root: THREE.Group };
+    const follow = (send: 'sendHauler' | 'sendBarge', seed: number, told: boolean | undefined) => {
+      const traffic = new Traffic(seededRng(seed));
+      traffic.density = 0;
+      traffic[send](told);
+      const great = () => (traffic as unknown as { craft: Great[] }).craft.find((c) => c.hauler);
+      const track: THREE.Vector3[] = [];
+      for (let t = 0; t < 120; t += 1 / 30) {
+        traffic.update(1 / 30);
+        const it = great();
+        if (!it) break;
+        track.push(it.root.position.clone());
+      }
+      return track;
+    };
+    for (const send of ['sendHauler', 'sendBarge'] as const) {
+      const track = follow(send, 5, true);
+      expect(track.length).toBeGreaterThan(600);
+      // before the first window to begin with (the hauler to hang there, the barge going by)
+      const first = track.map((p) => ({
+        u: (inSecond(p).u * CITY_WINDOW.halfWide + CITY_WINDOW.x - WINDOW.x) / WINDOW.half,
+        p,
+      }));
+      expect(first.some(({ u, p }) => Math.abs(u) < 0.6 && WINDOW.z - p.z < 14)).toBe(true);
+      // then in the second window for a good while, growing small
+      const watched = track.filter((p) => {
+        const { u, v } = inSecond(p);
+        return fromTheCity(p).far > 40 && Math.abs(u) < 0.9 && Math.abs(v) < 0.9;
+      });
+      expect(watched.length / 30).toBeGreaterThan(8);
+      // and gone a long way off, never having touched anything
+      expect(fromTheCity(track.at(-1)!).far).toBeGreaterThan(400);
+      for (const p of track) if (fromTheCity(p).far > 100) expect(clearOf(p)).toBeGreaterThan(4);
+    }
+    // Left to itself it goes that way sometimes, and mostly not.
+    let went = 0;
+    for (let seed = 1; seed <= 40; seed++) {
+      const track = follow(seed % 2 ? 'sendHauler' : 'sendBarge', seed, undefined);
+      if (track.length && fromTheCity(track.at(-1)!).far > 300) went++;
+    }
+    expect(went).toBeGreaterThan(1);
+    expect(went).toBeLessThan(20);
+    // and told not to, it never does
+    for (let seed = 1; seed <= 6; seed++)
+      for (const send of ['sendHauler', 'sendBarge'] as const)
+        expect(fromTheCity(follow(send, seed, false).at(-1)!).far).toBeLessThan(150);
+  }, 240000);
 
   it('lets the barge wallow as it goes: a degree or two each way, slowly, and less than a speeder', () => {
     for (const k of ['roll', 'pitch', 'yaw'] as const) {
@@ -459,8 +803,8 @@ describe('traffic outside the window', () => {
         expect(nearest).toBeLessThan(1e-3);
         expect(glare.across).toBeGreaterThan(0.3);
         expect(glare.across).toBeLessThan(2 * LAMP_GLARE.reach * 0.25);
-        // a lamp on a flank faces off that flank; one on the centre line faces nowhere, and is seen from all round
-        expect([0, 1]).toContain(Math.round(glare.out.length()));
+        // every lamp faces some way off its hull: one let into a flank (1), one set on it (2), one standing proud of it (3)
+        expect([1, 2, 3]).toContain(Math.round(glare.out.length()));
       }
     }
     expect(most).toBeGreaterThan(40);
@@ -480,7 +824,7 @@ describe('traffic outside the window', () => {
     expect(lampGlareVertex).toContain('mix(cameraPosition, aLamp, shrink)');
     expect(batch.material.uniforms.uSheet.value).toBeCloseTo(GLARE_SHEET.z, 6);
     // and a lamp on the far flank of its hull, hidden from that eye, has none
-    expect(lampGlareVertex).toContain('smoothstep(-0.04, 0.2, dot(aOut, normalize(cameraPosition - aLamp)))');
+    expect(lampGlareVertex).toContain('kind < 2.25 ? smoothstep(-0.04, 0.2, turned)');
   }, 60000);
 
   it('faces each flank lamp the way its hull is turned, so the far side of a craft shows no glare', () => {
@@ -493,7 +837,8 @@ describe('traffic outside the window', () => {
     const body = haulerOf(traffic)!;
     for (let i = 0; i < traffic.glares.count; i++) {
       const glare = traffic.glares.read(i);
-      if (glare.at.distanceTo(body.position) > 9 || glare.out.lengthSq() < 0.25) continue;
+      // (those let into its flanks: its other lamps face off its nose, its roof and its belly)
+      if (glare.at.distanceTo(body.position) > 9 || Math.round(glare.out.length()) !== 1) continue;
       // it points off the hull: away from the hull's own middle line
       const off = glare.at.clone().sub(body.position);
       expect(glare.out.dot(off)).toBeGreaterThan(0);
@@ -503,6 +848,97 @@ describe('traffic outside the window', () => {
     // the hauler has the same lamps down both flanks: from the seat, half face it and half face away
     expect(towards).toBeGreaterThan(8);
     expect(away).toBeGreaterThan(8);
+  }, 60000);
+
+  it('shows no lamp through the craft it is on: tail lamps from ahead, head lamps from astern, the belly from above', () => {
+    type Lamp = { mesh: THREE.Mesh; out: THREE.Vector3; faces: number; flash: number };
+    type Flying = { lamps: Lamp[]; hauler: boolean; screen?: unknown; length: number };
+    const craftOf = (traffic: Traffic) => (traffic as unknown as { craft: Flying[] }).craft;
+    const car = new Traffic(seededRng(3));
+    expect(car.sendSpeeder()).toBe(true);
+    const police = new Traffic(seededRng(3));
+    police.density = 0;
+    expect(police.sendPatrol(true, 'pass')).toBe(true);
+    const hauler = new Traffic(seededRng(3));
+    hauler.density = 0;
+    hauler.sendHauler(false);
+    const barge = new Traffic(seededRng(13));
+    barge.density = 0;
+    barge.sendBarge(false);
+    for (const [name, traffic] of [
+      ['car', car],
+      ['police', police],
+      ['hauler', hauler],
+      ['barge', barge],
+    ] as const) {
+      const craft = craftOf(traffic)[craftOf(traffic).length - 1];
+      expect(craft, name).toBeDefined();
+      const lamps = craft.lamps;
+      // (in the craft's own measure: its nose is along +x, its roof +y. An eye a long way off each way.)
+      const seenFrom = (lamp: Lamp, x: number, y: number, z: number) =>
+        lampSeen(lamp.out, lamp.mesh.position, new THREE.Vector3(x, y, z).multiplyScalar(500));
+      const xs = lamps.map((l) => l.mesh.position.x),
+        ys = lamps.map((l) => l.mesh.position.y);
+      const nose = Math.max(...xs),
+        tail = Math.min(...xs);
+      const heads = lamps.filter((l) => l.mesh.position.x > nose - 0.12 * craft.length);
+      const tails = lamps.filter((l) => l.mesh.position.x < tail + 0.06 * craft.length);
+      expect(heads.length, name).toBeGreaterThan(0);
+      expect(tails.length, name).toBeGreaterThan(0);
+      // nose on: the lamps at its nose are seen, and those at its tail are not
+      expect(Math.max(...heads.map((l) => seenFrom(l, 1, 0, 0))), name).toBeGreaterThan(0.9);
+      for (const l of tails) expect(seenFrom(l, 1, 0, 0), name).toBeLessThan(0.1);
+      // tail on: the other way about
+      expect(Math.max(...tails.map((l) => seenFrom(l, -1, 0, 0))), name).toBeGreaterThan(0.9);
+      for (const l of heads) expect(seenFrom(l, -1, 0, 0), name).toBeLessThan(0.1);
+      // from straight above, nothing under it is seen; from straight below, nothing on its roof
+      const low = Math.min(...ys),
+        high = Math.max(...ys);
+      if (high - low > 0.5) {
+        for (const l of lamps.filter((x) => x.mesh.position.y < low + 0.08 * (high - low)))
+          expect(seenFrom(l, 0, 1, 0), name).toBeLessThan(0.1);
+        for (const l of lamps.filter((x) => x.mesh.position.y > high - 0.08 * (high - low)))
+          expect(seenFrom(l, 0, -1, 0), name).toBeLessThan(0.1);
+      }
+      // and every lamp is seen from somewhere level with it
+      for (const l of lamps)
+        expect(
+          Math.max(seenFrom(l, 1, 0, 0), seenFrom(l, -1, 0, 0), seenFrom(l, 0, 0, 1), seenFrom(l, 0, 0, -1)),
+          name,
+        ).toBeGreaterThan(0.9);
+    }
+    // The police's roof lamps stand up on a bar to be seen from all round: from level, from either side and
+    // from ahead and astern, every one of them is seen whole; only from underneath, through the hull, is it not.
+    const flashing = craftOf(police)[craftOf(police).length - 1].lamps.filter(
+      (l) => l.flash > 0 && l.mesh.position.y > 0.5,
+    );
+    expect(flashing.length).toBeGreaterThanOrEqual(4);
+    for (const l of flashing) {
+      expect(Math.round(l.out.length())).toBe(3);
+      for (const [x, z] of [
+        [1, 0],
+        [-1, 0],
+        [0, 1],
+        [0, -1],
+      ])
+        expect(lampSeen(l.out, l.mesh.position, new THREE.Vector3(x, 0, z).multiplyScalar(500))).toBe(1);
+      expect(lampSeen(l.out, l.mesh.position, new THREE.Vector3(0, -500, 0))).toBe(0);
+    }
+    // (the three ways of being seen: each wider than the last)
+    expect(LAMP_SEEN.set[1]).toBeLessThanOrEqual(0);
+    expect(LAMP_SEEN.proud[1]).toBeLessThan(LAMP_SEEN.set[0]);
+    expect(lampGlareVertex).toContain(
+      `smoothstep(${LAMP_SEEN.set[0].toFixed(2)}, ${LAMP_SEEN.set[1].toFixed(2)}, turned)`,
+    );
+    // a lamp the hull hides has no halo in the lens either
+    expect(
+      lampFacing(
+        new THREE.Vector3(0, 1, 0),
+        new THREE.Box3(new THREE.Vector3(-2, -0.5, -0.6), new THREE.Vector3(2, 0.5, 0.6)),
+        0,
+        true,
+      ).y,
+    ).toBe(3);
   }, 60000);
 
   it('brings the advertising barge past, washing the room in the colour of its screen', () => {
@@ -596,7 +1032,8 @@ describe('traffic outside the window', () => {
     for (let seed = 1; seed <= 10; seed++) {
       const traffic = new Traffic(seededRng(seed));
       traffic.density = 0;
-      traffic.sendBarge();
+      // (going by along the building, as it mostly does: not off down the street, which climbs)
+      traffic.sendBarge(false);
       const barge = () => (traffic as unknown as { craft: Passing[] }).craft.find((c) => c.screen);
       const ys: number[] = [];
       for (let t = 0; t < 30; t += 1 / 30) {

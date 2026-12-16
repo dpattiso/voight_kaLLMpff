@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { LENS, roomToMachine } from '../scene/layout';
-import { ARM, BODY, SHOULDER } from './body';
+import { ARM, BODY, SENSOR, SHOULDER } from './body';
 
 describe("the machine's bulk", () => {
   it('has a housing no wider than its screen needs, and a shoulder sloping down from it on the right', () => {
@@ -52,5 +52,22 @@ describe("the machine's bulk", () => {
     // and it rises all the way: the lens is above the elbow, the elbow above the hinge
     expect(elbow.y).toBeGreaterThan(foot.y + 0.5);
     expect(lens.y).toBeGreaterThan(elbow.y + 0.5);
+  });
+
+  it('holds a small ball of a lens in the opening of a plate, on a block the rod comes up into', () => {
+    // the lens is small in its opening, with room round it for the spokes that hold it
+    expect(SENSOR.ball).toBeGreaterThan(0.1);
+    expect(SENSOR.ball * 2).toBeLessThan(SENSOR.hole);
+    // the opening is through the plate, with plate left above it and to one side
+    expect(SENSOR.hole).toBeLessThan(SENSOR.plate - 0.1);
+    // it is a plate: much wider than it is thick
+    expect(SENSOR.thick * 6).toBeLessThan(2 * SENSOR.plate);
+    // The block is back down the arm from the lens: clear of the plate, and well short of the elbow.
+    const elbow = new THREE.Vector3(...ARM.elbow),
+      lens = roomToMachine(LENS.clone());
+    expect(SENSOR.block).toBeGreaterThan(SENSOR.plate * SENSOR.scale + 0.2);
+    expect(SENSOR.block).toBeLessThan(0.55 * lens.distanceTo(elbow));
+    // and the head is not too big for so short an arm: no wider than two thirds of the rod's length
+    expect(2 * SENSOR.plate * SENSOR.scale).toBeLessThan(0.67 * lens.distanceTo(elbow));
   });
 });

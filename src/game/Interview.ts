@@ -2,11 +2,12 @@ import { generateSubject, questionBudget, type Nature, type SubjectProfile } fro
 import { askSubject, fetchCharacters, fetchDebrief, rateQuestion } from './api';
 import { scoreVerdict, type ScoreResult } from './scoring';
 import { dealQuestions, type PresetQuestion } from './questions';
-import type { AskRequest, Debrief, Exchange, PublicCharacter } from './types';
+import type { AskEvent, AskRequest, Debrief, Exchange, PublicCharacter } from './types';
 import { cueLabel, takeSegments, type Cue } from './cues';
 import { UNAWARE_CHANCE, pickManner, type Manner } from './manner';
 import { Patience, type Composure } from './patience';
 import { takeSentences } from '../voice/sentences';
+import { StateReader, formatState, steady, type SubjectState } from '../sim/state';
 import { EXAMINER_VOICE, wait, type Clip, type VoiceEngine } from '../voice/types';
 
 /** What the interview needs from the scene and the screen. */
@@ -17,8 +18,13 @@ export interface InterviewHooks {
   perform(cue: Cue, signal: AbortSignal): Promise<void>;
   /** The subject draws breath to answer. */
   onAnswerStart(): void;
-  /** The provoking phrase has landed: fire the stimulus at the machine. */
-  stimulate(intensity: number): void;
+  /**
+   * The provoking phrase has landed: fire the stimulus at the machine. felt: what the subject felt as it
+   * did, where whoever is playing them has said in time (state.ts); otherwise the body goes by the question alone.
+   */
+  stimulate(intensity: number, felt?: SubjectState): void;
+  /** The subject has said how they are bearing up (how wound up, how angry): with every answer that says. */
+  onState?(state: SubjectState): void;
   onRound(state: RoundState): void;
   onQuestion(text: string): void;
   onAnswer(textSoFar: string, done: boolean): void;
@@ -64,10 +70,26 @@ export interface RoundState {
 
 /** An answer as it arrives from the model. */
 interface Reply {
+  /** What is said aloud: the reply, without its state line. */
   answer: string;
+  /** What the subject reported of themselves at the head of it, once that has been read. */
+  state?: SubjectState;
   finished: boolean;
   failed?: string;
 }
+
+/** A reply that was written out beforehand, as it would come from the model: in a few pieces. */
+async function* written(reply: string): AsyncGenerator<AskEvent> {
+  for (let i = 0; i < reply.length; i += 48) yield { type: 'delta', text: reply.slice(i, i + 48) };
+  yield { type: 'done', offline: false };
+}
+
+/**
+ * How long after the question has been heard the body waits to be told what the subject felt. The reply
+ * is asked for as the question starts to be read out, and its first line says, so it is nearly always
+ * there already. If it is not there by then, the body answers to the question as it stands.
+ */
+export const STATE_WAITS = 900;
 
 /**
  * Runs one interview: picks a subject, relays questions to the model, and
@@ -86,6 +108,10 @@ export class Interview {
   private unaware = false;
   private patience = new Patience('cooperative', 'calm', 1);
   private offlineNoticed = false;
+  /** Which playing of a written-out conversation is going on (see play): another, or none, once this has moved on. */
+  private playingNow = 0;
+  /** What the subject last reported of themselves (nothing yet, at the start of a case). */
+  private state: SubjectState | undefined;
 
   constructor(
     private readonly hooks: InterviewHooks,
@@ -99,6 +125,11 @@ export class Interview {
   /** How the subject is bearing up just now, as anyone across the table could see. */
   get composure(): Composure {
     return this.round?.composure ?? 'settled';
+  }
+
+  /** What the subject last said of their own state, if they have said. Hidden from the examiner: for the developer's panel. */
+  get stateNow(): SubjectState | undefined {
+    return this.state;
   }
 
   /** The manner they have taken with the examiner this round. */
@@ -123,6 +154,7 @@ export class Interview {
    */
   newRound(difficulty: number, forced: Partial<SubjectProfile> = {}): boolean {
     if (!this.characters.length) return false;
+    this.playingNow++;
     this.abort?.abort();
     this.voice.stop();
     this.setBusy(false);
@@ -138,6 +170,7 @@ export class Interview {
     const temperament = this.profile.temperament;
     this.history = [];
     this.offlineNoticed = false;
+    this.state = undefined;
     // how they take being questioned comes from temperament and chance, never from what they are
     this.manner = pickManner(temperament, Math.random);
     this.unaware = this.profile.nature === 'replicant' && Math.random() < UNAWARE_CHANCE;
@@ -170,8 +203,9 @@ export class Interview {
   /**
    * Ask anything. Without a preset intensity the question is rated by the model.
    * spokenByPlayer: the examiner said it into the microphone, so it is not read out again.
+   * scripted: the reply, written out beforehand (see play): no model is asked, and it wears nobody's patience.
    */
-  async ask(text: string, presetIntensity?: number, spokenByPlayer = false): Promise<void> {
+  async ask(text: string, presetIntensity?: number, spokenByPlayer = false, scripted?: string): Promise<void> {
     const round = this.round;
     const question = text.trim();
     if (!round || round.over || this.busy || !question) return;
@@ -197,9 +231,10 @@ export class Interview {
             .catch(() => 0.4);
 
     // Start the subject thinking now; hold the words until the question has been read.
-    const { reply, done } = this.hear(
+    const { reply, done, stated } = this.hear(
       { ...this.request(round), question, composure: this.patience.composure },
       abort.signal,
+      scripted,
     );
 
     // The stimulus lands when the question has been heard in full.
@@ -215,7 +250,10 @@ export class Interview {
         })();
     const [intensity] = await Promise.all([rating, heard]);
     if (abort.signal.aborted) return;
-    this.hooks.stimulate(intensity);
+    // What they felt as it landed, if they have said by now (or say within a moment).
+    const felt = await Promise.race([stated, wait(STATE_WAITS, abort.signal).then(() => undefined)]);
+    if (abort.signal.aborted) return;
+    this.hooks.stimulate(intensity, felt);
     this.hooks.onAnswerStart();
     await wait(550, abort.signal);
 
@@ -229,14 +267,44 @@ export class Interview {
       this.hooks.onRound(round);
     } else {
       this.hooks.onAnswer(shown.trim(), true);
-      this.history.push({ question, answer: reply.answer });
+      // (what they reported goes on the record with what they said: the model reads its own last state
+      // line back, and carries on from it)
+      this.history.push({
+        question,
+        answer: reply.state ? `${formatState(reply.state)}\n${reply.answer}` : reply.answer,
+      });
       // every hard question wears at them; a plain one lets them settle
-      round.composure = this.patience.take(intensity);
+      // (not in a conversation that was written out beforehand: that goes as it was written)
+      if (scripted === undefined) round.composure = this.patience.take(intensity);
       this.hooks.onRound(round);
       if (round.composure === 'gone') await this.walkOut(round, abort.signal);
       if (abort.signal.aborted) return;
     }
     this.setBusy(false);
+  }
+
+  /**
+   * Play a conversation that was written out beforehand (sim/conversations.ts) to whoever is in the chair:
+   * each question read out and shown as the examiner's own are, each reply spoken, shown and acted as one
+   * from the model is, its state line moving the body. No model is asked anything. It stops if the case is
+   * closed or another subject is brought in, or when stopPlaying is called.
+   */
+  async play(turns: ReadonlyArray<{ question: string; intensity: number; reply: string }>): Promise<void> {
+    const round = this.round;
+    if (!round || round.over || this.busy) return;
+    const mine = ++this.playingNow;
+    for (const turn of turns) {
+      if (this.round !== round || round.over || round.walkedOut || this.playingNow !== mine) break;
+      await this.ask(turn.question, turn.intensity, false, turn.reply);
+      if (this.round !== round || this.playingNow !== mine) break;
+      // (a moment between one answer and the next question, as an examiner leaves)
+      await wait(1200);
+    }
+  }
+
+  /** Stop a written-out conversation that is being played: what is being said is finished, and no more is asked. */
+  stopPlaying(): void {
+    this.playingNow++;
   }
 
   /** What every request about this subject carries. */
@@ -252,14 +320,36 @@ export class Interview {
     };
   }
 
-  /** Put a request to the model. The reply fills in as it arrives. */
-  private hear(request: AskRequest, signal: AbortSignal): { reply: Reply; done: Promise<void> } {
+  /**
+   * Put a request to the model. The reply fills in as it arrives: what is to be said, and (stated) what
+   * the subject reported of themselves at the head of it, as soon as that is known, or nothing if the
+   * reply had no such line.
+   */
+  private hear(
+    request: AskRequest,
+    signal: AbortSignal,
+    scripted?: string,
+  ): { reply: Reply; done: Promise<void>; stated: Promise<SubjectState | undefined> } {
     const reply: Reply = { answer: '', finished: false };
+    const reader = new StateReader();
+    let say: (state: SubjectState | undefined) => void = () => {};
+    const stated = new Promise<SubjectState | undefined>((resolve) => (say = resolve));
+    const settle = () => {
+      if (!reader.settled || reply.state) return;
+      if (reader.state) {
+        // (nerves and anger are held to what a person's could have come to since the last question)
+        reply.state = this.state = steady(this.state, reader.state);
+        this.hooks.onState?.(reply.state);
+      }
+      say(reply.state);
+    };
     const done = (async () => {
       try {
-        for await (const event of askSubject(request, signal)) {
-          if (event.type === 'delta') reply.answer += event.text;
-          else if (event.type === 'error') reply.failed = event.message;
+        for await (const event of scripted === undefined ? askSubject(request, signal) : written(scripted)) {
+          if (event.type === 'delta') {
+            reply.answer += reader.push(event.text);
+            settle();
+          } else if (event.type === 'error') reply.failed = event.message;
           else if (event.offline && !this.offlineNoticed) {
             this.offlineNoticed = true;
             this.hooks.onNotice(`Offline stand-in subject: ${event.reason ?? 'no model'}. Answers are canned.`);
@@ -268,9 +358,12 @@ export class Interview {
       } catch (err) {
         if (!signal.aborted) reply.failed = err instanceof Error ? err.message : 'The subject could not answer.';
       }
+      reply.answer += reader.end();
+      settle();
+      say(reply.state);
       reply.finished = true;
     })();
-    return { reply, done };
+    return { reply, done, stated };
   }
 
   /**

@@ -41,6 +41,19 @@ export const ARM = {
   reach: 0.06,
 } as const;
 
+/**
+ * The sensor at the end of the arm (in the machine's units: a tenth of a metre). A flat plate, face on
+ * to the subject, with a round opening in it; in the opening a small ball of a lens, held by spokes;
+ * and round the opening, where the plate is cut away, a ring that is not closed. Behind and below it
+ * is the block the arm's rod comes up into, which carries the plate on a short shaft.
+ *   ball    the lens's radius
+ *   hole    the opening's radius
+ *   plate   half the plate's width and height, and thick: how thick it is
+ *   block   how far back down the arm from the lens the block is
+ *   scale   how big the head is made, of the sizes given above (the arm is a short one)
+ */
+export const SENSOR = { ball: 0.15, hole: 0.42, plate: 0.62, thick: 0.12, block: 0.8, scale: 0.8 };
+
 /** How high the shoulder's slope begins, against the housing; it comes down to the top of the low block. */
 export const SHOULDER = { from: 2.85 };
 

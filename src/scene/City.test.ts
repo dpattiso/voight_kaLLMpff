@@ -2,7 +2,21 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { seededRng } from '../sim/rng';
 import { existsSync, readFileSync } from 'node:fs';
-import { BLOCKS, CITY, City, FAR_HAZE, FLARE, FLARES, HOARDING, NEON, PYRAMID, hazeAt } from './City';
+import {
+  BLOCKS,
+  CITY,
+  City,
+  FAR_HAZE,
+  FLARE,
+  FLARES,
+  HOARDING,
+  NEON,
+  PYRAMID,
+  hazeAt,
+  BLIMP,
+  FAR_RISE,
+  ROAD_HIGH,
+} from './City';
 import { SWAYS, Traffic } from './Traffic';
 import { BODY } from '../machine/body';
 import { LAMP_OUTSIDE } from './Room';
@@ -416,7 +430,7 @@ describe('the city', () => {
   });
 
   it('burns off gas from ten stacks far behind the pyramid, each at its own distance and flaring its own way', () => {
-    expect(FLARES).toHaveLength(10);
+    expect(FLARES).toHaveLength(13);
     // across the far picture, what the examiner sees between the towers is from about -19 to 54
     const inView = FLARES.filter(([x]) => x > -19 && x < 54);
     expect(inView.length).toBeGreaterThanOrEqual(3);
@@ -436,11 +450,11 @@ describe('the city', () => {
     // They are a row along one line of ground, a long way behind the pyramid: from one side of the view to
     // the other, about evenly, and none as tall as the pyramid. So it hides those that are behind it
     // (which is as it should be), and the rest are seen to either side of it.
-    const across = FLARES.map(([x]) => x);
+    const across = FLARES.map(([x]) => x).sort((a, b) => a - b);
     expect(Math.min(...across)).toBeLessThan(PYRAMID.x - PYRAMID.foot);
     expect(Math.max(...across)).toBeGreaterThan(PYRAMID.x + PYRAMID.foot);
     for (let i = 1; i < across.length; i++) {
-      expect(across[i] - across[i - 1]).toBeGreaterThan(7);
+      expect(across[i] - across[i - 1]).toBeGreaterThan(4);
       expect(across[i] - across[i - 1]).toBeLessThan(12);
     }
     let hidden = 0,
@@ -479,6 +493,214 @@ describe('the city', () => {
     // and the further the stack, the smaller its flame and the more haze it is seen through
     expect(shader).toContain('float big = near * (FLARE_BIG.x');
     expect(shader).toContain('float seenThrough = 0.35 + 0.65 * near;');
+  });
+
+  it('sends a blimp across the far sky every five minutes: round, small and far off, by a way of its own each time', () => {
+    const city = new City(seededRng(5));
+    // it is not out to begin with, and does not come at once
+    expect(city.blimpNow.out).toBe(false);
+    expect(BLIMP.first).toBeGreaterThan(30);
+    expect(BLIMP.every).toBe(300);
+    // A round, squat thing, not a cigar: about one and a half times as long as it is tall.
+    expect(BLIMP.long / (2 * BLIMP.round)).toBeGreaterThan(1.4);
+    expect(BLIMP.long / (2 * BLIMP.round)).toBeLessThan(1.8);
+    // Over the towers in the gap (the last of which stands at 494, and runs back past the far city's picture),
+    // in front of that picture however its way bows, and above every roof and mast and the pyramid.
+    expect(BLIMP.far + BLIMP.bows[0]).toBeGreaterThan(494 + 6);
+    expect(BLIMP.far + BLIMP.bows[1] + BLIMP.round).toBeLessThan(CITY.far);
+    expect(BLIMP.high[0] - 1.4 * BLIMP.round).toBeGreaterThan(31 + 4);
+    expect(BLIMP.high[0] - 1.4 * BLIMP.round).toBeGreaterThan(FAR_RISE + PYRAMID.tall);
+    // And no higher than that needs: it goes by just over the roofs, about the pyramid's head, and above the
+    // highway's lights (which are nearer, and so stand lower against it). It was let climb to 68.
+    expect(BLIMP.high[1]).toBeLessThanOrEqual(50);
+    expect(BLIMP.high[1] - BLIMP.high[0]).toBeGreaterThan(3);
+    expect(BLIMP.high[0] - BLIMP.round).toBeGreaterThan(ROAD_HIGH[1]);
+    const sampled = new City(seededRng(9));
+    for (let n = 0; n < 60; n++) {
+      sampled.sendBlimp(0);
+      const path = sampled.blimpNow.path;
+      for (let k = 0; k <= 40; k++) {
+        const high = path.getPoint(k / 40).y;
+        expect(high).toBeGreaterThanOrEqual(BLIMP.high[0] - 1e-6);
+        expect(high).toBeLessThanOrEqual(BLIMP.high[1] + 1e-6);
+      }
+    }
+    // far too small to read anything on: little over two degrees long, from the examiner's seat (it was four and a half)
+    expect((Math.atan(BLIMP.long / (BLIMP.far + 24)) * 180) / Math.PI).toBeLessThan(2.5);
+    // a minute over the part of its way that is seen between the near towers
+    expect(BLIMP.seen / BLIMP.speed).toBeCloseTo(BLIMP.passes, 6);
+    expect(BLIMP.passes).toBe(60);
+    expect(BLIMP.from).toBeGreaterThan(57);
+    expect(BLIMP.to).toBeLessThan(-51);
+    // It goes from the left to the right (left is the greater, across), nose first, within its heights
+    // and its distances all the way, and within the window as the examiner sees it; then it is gone.
+    for (let t = 0; t < BLIMP.first + 1; t += 0.5) city.update(0.5);
+    expect(city.blimpNow.out).toBe(true);
+    const began = city.blimpNow.across;
+    expect(began).toBeGreaterThan(BLIMP.from - 4);
+    let seconds = 0;
+    const heights: number[] = [];
+    while (city.blimpNow.out && seconds < 400) {
+      const was = city.blimpNow.across;
+      city.update(0.5);
+      seconds += 0.5;
+      if (!city.blimpNow.out) break;
+      const now = city.blimpNow;
+      expect(now.across).toBeLessThan(was);
+      expect(now.high).toBeGreaterThan(BLIMP.high[0] - 0.5);
+      expect(now.high).toBeLessThan(BLIMP.high[1] + 0.5);
+      expect(now.far).toBeGreaterThan(BLIMP.far + BLIMP.bows[0] - 1e-6);
+      expect(now.far).toBeLessThan(BLIMP.far + BLIMP.bows[1] + 1e-6);
+      heights.push(now.high);
+      // (its nose, which is its -z, is the way it is going: to the right, which is the lesser, across)
+      expect(new THREE.Vector3(0, 0, -1).applyQuaternion(now.root.quaternion).z).toBeLessThan(-0.9);
+      const world = now.root.getWorldPosition(new THREE.Vector3());
+      const k = (EXAMINER.z - WALL.at) / (EXAMINER.z - world.z);
+      const up = (EXAMINER.y + (world.y - EXAMINER.y) * k - CITY_WINDOW.y) / CITY_WINDOW.halfTall;
+      expect(Math.abs(up)).toBeLessThan(0.9);
+    }
+    expect(city.blimpNow.out).toBe(false);
+    // (the whole of its way, of which the part that is seen takes a minute)
+    expect(seconds).toBeGreaterThan(80);
+    expect(seconds).toBeLessThan(125);
+    // it climbs or sinks on the way: not much, but it does not hold one height
+    expect(Math.max(...heights) - Math.min(...heights)).toBeGreaterThan(0.8);
+    expect(city.blimpNow.next).toBeGreaterThan(BLIMP.first + BLIMP.every - 1);
+    // Its way is a curve, and no two are alike: the next time, it is at another height half way, and bows otherwise.
+    const mid = () => city.blimpNow.path.getPointAt(0.5).clone();
+    const ways: THREE.Vector3[] = [];
+    for (let n = 0; n < 4; n++) {
+      city.sendBlimp(0.5);
+      expect(city.blimpNow.out).toBe(true);
+      expect(Math.abs(city.blimpNow.across - (BLIMP.from + BLIMP.to) / 2)).toBeLessThan(12);
+      ways.push(mid());
+      // (not a straight line: half way, it is off the line that joins its two ends)
+      const path = city.blimpNow.path;
+      const straight = path.v0.clone().lerp(path.v3, 0.5);
+      expect(straight.distanceTo(ways[n])).toBeGreaterThan(0.3);
+    }
+    for (let n = 1; n < ways.length; n++) {
+      expect(Math.abs(ways[n].y - ways[n - 1].y) + Math.abs(ways[n].x - ways[n - 1].x)).toBeGreaterThan(0.5);
+    }
+    expect(new Set(ways.map((w) => w.y.toFixed(2))).size).toBe(ways.length);
+  });
+
+  it('stacks separate screens up the next tower, each its own, and leaves its balconies and ledges without windows', () => {
+    const city = new City(seededRng(5));
+    let shader = '';
+    let plain = 0,
+      signs = 0;
+    city.group.traverse((o) => {
+      const material = (o as THREE.Mesh).material as THREE.ShaderMaterial | undefined;
+      if (!material?.uniforms?.uFrame) return;
+      shader = material.fragmentShader;
+      if (material.uniforms.uPlain.value === 1) {
+        plain++;
+        // (nothing that is plain is lit, or has a sign on it)
+        expect(material.uniforms.uLit.value).toBe(0);
+        expect((material.uniforms.uSign.value as THREE.Vector4).z).toBe(0);
+      }
+      if ((material.uniforms.uSign.value as THREE.Vector4).z > 0) signs++;
+    });
+    // the ledges, fins and duct of the tower opposite, and the balconies and cornice of the next one
+    expect(plain).toBeGreaterThan(30);
+    expect(signs).toBe(1);
+    // a plain thing is drawn as a slab with a rail, and nothing of the windows is reached
+    expect(shader.indexOf('if (uPlain > 0.5) {')).toBeGreaterThan(0);
+    expect(shader.indexOf('if (uPlain > 0.5) {')).toBeLessThan(
+      shader.indexOf('vec2 cell = floor(bay), in_ = fract(bay);'),
+    );
+    // The sign is a stack of screens: several storeys of them, with frames between, some two storeys tall and
+    // some two to a storey; each has its own colours from all round the wheel, its own kind of picture and
+    // its own time; and some are out of order. (It was one column of teal blocks crawling down.)
+    expect(Number(/const float SCREEN_ROWS = ([\d.]+);/.exec(shader)![1])).toBeGreaterThanOrEqual(6);
+    expect(shader).toContain('float glass = smoothstep(0.28, 0.5, min(fromEdge.x, fromEdge.y));');
+    expect(shader).toContain('float tall = step(0.62, hash1(pairOf * 1.3 + uSeed));');
+    expect(shader).toContain('float halved = (1.0 - tall) * step(0.6, hash1(up * 3.7 + 1.0 + uSeed));');
+    expect(shader).toContain('cos(6.2832 * (hash1(mine + shot * 1.3) + vec3(0.0, 0.33, 0.67)))');
+    expect(shader).toContain('if (faulty > 0.83)');
+    expect(shader).not.toContain('float crawl =');
+    // about as bright as it was, and no brighter than a lit window's lamp at its brightest
+    const bright = Number(/const float SCREENS_BRIGHT = ([\d.]+);/.exec(shader)![1]);
+    expect(bright).toBeGreaterThan(0.8);
+    expect(bright).toBeLessThan(1.8);
+  });
+
+  it('hangs the blimp with lamps and aerials, and gives it six searchlights that each go round a cone of their own', () => {
+    const city = new City(seededRng(5));
+    city.sendBlimp(0.4);
+    // six of them, each a cone of lit air (not a flat sheet), three turned down and three up
+    expect(BLIMP.searchlights).toBe(6);
+    let cones = 0,
+      lamps = 0,
+      masts = 0;
+    city.blimpNow.root.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      const material = mesh.material as THREE.Material;
+      if (material.blending === THREE.AdditiveBlending) {
+        expect(mesh.geometry.type).toBe('ConeGeometry');
+        expect(material.depthWrite).toBe(false);
+        expect(mesh.renderOrder).toBeLessThan(0);
+        cones++;
+      } else if (mesh.geometry.type === 'SphereGeometry' && mesh.scale.x === 1) lamps++;
+      else if (mesh.geometry.type === 'BoxGeometry' && (mesh.geometry as THREE.BoxGeometry).parameters.width < 0.2)
+        masts++;
+    });
+    expect(cones).toBe(6);
+    // its lamps: one at the tip of each aerial, the bulbs round its screen, the red row, and the flood
+    expect(lamps).toBe(BLIMP.lamps);
+    expect(BLIMP.lamps).toBe(BLIMP.masts + BLIMP.bulbs + BLIMP.reds + 1);
+    expect(masts).toBe(BLIMP.masts);
+    expect(BLIMP.masts).toBeGreaterThanOrEqual(8);
+    // Where each points, at three moments. Three are turned down and three up; no two point alike; and
+    // each moves in more than one plane (toward the window and away, as well as from side to side).
+    const at = (seconds: number) => {
+      for (let t = 0; t < seconds; t += 0.25) city.update(0.25);
+      return city.blimpNow.beams.map((b) => b.clone());
+    };
+    const first = at(0.25),
+      second = at(4),
+      third = at(4);
+    expect(first.filter((b) => b.y < -0.5)).toHaveLength(3);
+    expect(first.filter((b) => b.y > 0.5)).toHaveLength(3);
+    for (let i = 0; i < 6; i++) {
+      for (let j = i + 1; j < 6; j++) expect(first[i].distanceTo(first[j])).toBeGreaterThan(0.05);
+      // (it has moved, across the picture and into it both)
+      const moved = [second[i].clone().sub(first[i]), third[i].clone().sub(second[i])];
+      expect(Math.max(...moved.map((m) => Math.abs(m.x)))).toBeGreaterThan(0.03);
+      expect(Math.max(...moved.map((m) => Math.abs(m.z)))).toBeGreaterThan(0.03);
+      // (and it is never far off straight down, or up: a cone, not a wheel)
+      for (const b of [first[i], second[i], third[i]]) expect(Math.abs(b.y)).toBeGreaterThan(0.7);
+    }
+    // (they do not go round together: what one did in those seconds is not what the next did)
+    const turned = first.map((b, i) => second[i].clone().sub(b));
+    for (let i = 1; i < 6; i++) expect(turned[i].distanceTo(turned[i - 1])).toBeGreaterThan(0.02);
+  });
+
+  it('hangs its highway where it is seen between the slats, and hides what goes behind a tower', () => {
+    const city = new City(seededRng(5));
+    // The highway, as the examiner sees it in the second window: in the middle part of the window's height
+    // at both ends (it was down at the sill), and climbing, so that it crosses several slats.
+    const seenUp = (u: number) => {
+      const at = city.roadAt(u);
+      const k = (EXAMINER.z - WALL.at) / (EXAMINER.z - at.z);
+      return (EXAMINER.y + (at.y - EXAMINER.y) * k - CITY_WINDOW.y) / CITY_WINDOW.halfTall;
+    };
+    for (const u of [0.3, 0.5, 0.7]) {
+      expect(seenUp(u)).toBeGreaterThan(-0.7);
+      expect(seenUp(u)).toBeLessThan(0.3);
+    }
+    expect(ROAD_HIGH[1]).toBeGreaterThan(ROAD_HIGH[0] + 8);
+    // A place out in the street is not hidden; the same place seen through the tower opposite is.
+    const inCity = (far: number, high: number, across: number) =>
+      new THREE.Vector3(-far, high, across).applyMatrix4(city.group.matrixWorld);
+    const eye = new THREE.Vector3(EXAMINER.x, EXAMINER.y, EXAMINER.z);
+    const [gapFrom, gapTo] = CITY.gap;
+    expect(city.hides(eye, inCity(260, 10, (gapFrom + gapTo) / 2))).toBe(false);
+    expect(city.hides(eye, inCity(CITY.opposite + 120, 10, gapFrom - 40))).toBe(true);
+    // (and nothing nearer than the towers is hidden by them)
+    expect(city.hides(eye, inCity(60, 5, gapFrom - 40))).toBe(false);
   });
 
   it('lays the far city out in blocks, row behind row, each its own height, some with a bright lamp on the roof', () => {

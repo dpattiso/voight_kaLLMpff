@@ -55,6 +55,12 @@ export interface ResponseTraits {
   microHold: number;
   /** How readily sustained pressure sets the lower lid trembling and brings out sweat. */
   strain: number;
+  /**
+   * How much the effort of saying something they know to be untrue opens the pupil, over and above what
+   * the question did (as a share of a full response). A person's does, whatever the lie is about; a crude
+   * replicant's does not, since nothing in it is working any harder.
+   */
+  lieLoad: number;
 }
 
 /** A person's own way of blinking, whatever they are feeling. */
@@ -98,6 +104,7 @@ export const HUMAN_TRAITS: ResponseTraits = {
   microDelay: 0.4,
   microHold: 0.13,
   strain: 1,
+  lieLoad: 0.3,
 };
 
 /** The crudest replicant: slow, flat and rigid. */
@@ -117,6 +124,7 @@ export const BASIC_REPLICANT_TRAITS: ResponseTraits = {
   microDelay: 1.5,
   microHold: 0.8,
   strain: 0.08,
+  lieLoad: 0.03,
 };
 
 /**

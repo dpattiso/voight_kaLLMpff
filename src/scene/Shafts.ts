@@ -47,6 +47,15 @@ uniform float uBreathOn;
 uniform vec3 uBreathMin;
 uniform vec3 uBreathSize;
 uniform vec3 uBreathGlow;   // the room's own light in the smoke, from every side
+uniform vec3 uPolice;       // a police flyer's lamps, as they are in the room just now (nothing, when there is none)
+uniform vec3 uPoliceAt;     // and where they are, outside
+// How much of that light the smoke at a place throws toward the lens: some of it whichever way it
+// is seen from, and a good deal more when the lens is looking toward the lamps through it, as
+// smoke does with any light.
+vec3 policeIn(vec3 p, vec3 dir) {
+  float toward = max(dot(dir, normalize(uPoliceAt - p)), 0.0);
+  return uPolice * (0.35 + 1.3 * toward * toward * toward);
+}
 uniform float uBreathThick; // how much of what is behind it a unit's length of full smoke hides
 // The thread of smoke from the cigarette in the ashtray: a block of its own, finely cut (Thread.ts).
 uniform highp sampler2D tThread;
@@ -154,6 +163,8 @@ void main() {
           // walls: so it too is thrown forward, and smoke between the lens and the window is the brightest.)
           vec3 here = uBreathGlow * (0.2 + 0.8 * smoke.g) * (0.55 + 1.5 * phase);
           if (inLight) here += uLight * (0.3 + 1.8 * phase) * smoke.g;
+          // (and the police's lamps, red and then blue, when one of them is going by)
+          here += policeIn(p, dir) * (0.3 + 0.7 * smoke.g);
           lit += shows * hides * here;
           shows *= 1.0 - hides;
           if (shows < 0.01) break;
@@ -191,6 +202,7 @@ void main() {
           float hides = 1.0 - exp(-uThreadThick * fine * stride);
           vec3 here = uBreathGlow * (0.2 + 0.8 * smoke.g) * (0.55 + 1.5 * phase);
           if (inLight) here += uLight * (0.3 + 1.8 * phase) * smoke.g;
+          here += policeIn(p, dir) * (0.3 + 0.7 * smoke.g);
           lit += shows * hides * here;
           shows *= 1.0 - hides;
           if (shows < 0.01) break;
@@ -272,6 +284,13 @@ export class ShaftsEffect extends Effect {
   /** The room's own light as thick smoke shows it, and how much a unit's length of full smoke hides. */
   readonly breathGlow = new THREE.Color(1.55, 1.68, 1.86);
   breathThick = 6;
+  /**
+   * A police flyer's lamps as the smoke in the room has them just now (the breath, and the thread from
+   * the ashtray): their light, and where they are. Nothing, when none is going by. Given by whoever
+   * knows (main).
+   */
+  readonly police = new THREE.Color(0, 0, 0);
+  readonly policeAt = new THREE.Vector3(0, 4, -30);
   /** The room's own glow, as the haze scatters it: the colour the far wall is lifted toward. */
   readonly ambient = new THREE.Color(0.02, 0.035, 0.04);
 
@@ -329,6 +348,8 @@ export class ShaftsEffect extends Effect {
         uBreathMin: { value: BREATH_BOX.min },
         uBreathSize: { value: BREATH_BOX.size },
         uBreathGlow: { value: new THREE.Vector3() },
+        uPolice: { value: new THREE.Vector3() },
+        uPoliceAt: { value: new THREE.Vector3(0, 4, -30) },
         uBreathThick: { value: 0 },
         tThread: { value: null },
         uThreadOn: { value: 0 },
@@ -376,6 +397,8 @@ export class ShaftsEffect extends Effect {
     const k = this.strength * this.ordinary * Math.pow(this.light.intensity / this.ordinary, 0.3);
     (u.uLight.value as THREE.Vector3).set(this.light.color.r * k, this.light.color.g * k, this.light.color.b * k);
     (u.uAmbient.value as THREE.Vector3).set(this.ambient.r, this.ambient.g, this.ambient.b);
+    (u.uPolice.value as THREE.Vector3).set(this.police.r, this.police.g, this.police.b);
+    (u.uPoliceAt.value as THREE.Vector3).copy(this.policeAt);
     u.tShadow.value = shadow.texture;
     // the window, as the light sees it
     const prism = u.uPrism.value as THREE.Vector4;

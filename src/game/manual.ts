@@ -80,6 +80,7 @@ export const MANUAL: ManualSection[] = [
     points: [
       'Each panel has a button in its title bar that folds it down to that bar, out of the way of the room, and brings it back. Folded, the file still shows who is in the chair and how they are bearing up, and you can still ask from the interview panel.',
       'F2 the scope, F3 the monitor close up, Esc back to the room.',
+      'F4 (or H) puts the panels away and leaves the picture; the same key brings them back.',
       "At the scope, R puts the machine's reticle on the picture or takes it off. Its brackets close on the ring when the lens has found its focus; the broken ring rides on the iris, marked in hours; the caliper sits on the pupil's edge, with its width beside it in millimetres; the rule under the ring is a centimetre at the eye.",
     ],
   },

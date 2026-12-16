@@ -4,7 +4,7 @@ import { EyeRenderer, POLICE_BEHIND_WALL, POLICE_ON_FACE } from '../eye/EyeRende
 import { DOOR } from './Corridor';
 import { DOOR_LEAF } from './Furniture';
 import { LightRig } from './LightRig';
-import { POLICE_IN_ROOM } from './Room';
+import { POLICE_IN_ROOM, POLICE_LAMP, POLICE_SHADOWS, policeShadows } from './Room';
 import {
   LAMP_HALO,
   LENS_HALO,
@@ -389,5 +389,68 @@ describe('the room', () => {
     const halfAcross = Math.tan(THREE.MathUtils.degToRad(15)) * (16 / 9);
     expect(Math.abs(DOOR.x - EXAMINER.x) / (EXAMINER.z - WALL.at)).toBeGreaterThan(halfAcross);
     expect((WALLS.right - EXAMINER.x) / (EXAMINER.z - WALL.at)).toBeGreaterThan(halfAcross);
+  });
+});
+
+describe("the shadows of the police's lamp", () => {
+  it('are worked out over the room, however far off the lamp is', () => {
+    for (const far of [14, 30, 60, 95, 140, 240]) {
+      const over = policeShadows(far);
+      // the middle of the room is well inside them, with the whole room to either side of it
+      expect(over.near).toBeLessThanOrEqual(Math.max(1, far - 20));
+      expect(over.far).toBeGreaterThan(far + 20);
+      expect(over.near).toBeGreaterThanOrEqual(0.5);
+      // and they are no wider than takes the room in: at least as wide as the room, and not many times wider
+      const across = far * Math.tan(over.spread);
+      expect(across).toBeLessThanOrEqual(POLICE_SHADOWS.takesIn + 1e-9);
+      expect(over.spread).toBeLessThanOrEqual(POLICE_LAMP.spread);
+      if (far > 20) expect(across).toBeCloseTo(POLICE_SHADOWS.takesIn, 6);
+    }
+    // close to, it throws as wide as it ever did
+    expect(policeShadows(8).spread).toBe(POLICE_LAMP.spread);
+    // And a thing's shadow begins close behind it, wherever the lamp is: a tenth of a unit or so at the
+    // middle of the room, and not a unit or two (which had the lamp shining in under the machine's front).
+    for (const [far, toWall] of [
+      [18, 3],
+      [22, 5],
+      [32, 14],
+      [60, 44],
+      [95, 80],
+    ]) {
+      const over = policeShadows(far, toWall);
+      // (it begins short of the wall, which is the first thing in the lamp's way)
+      expect(over.near).toBeLessThan(Math.max(toWall, 0.6));
+      const depthOf = (d: number) => (over.far / (over.far - over.near)) * (1 - over.near / d);
+      const behind = (depth: number) => over.near / (1 - (depth * (over.far - over.near)) / over.far);
+      const slack = behind(depthOf(far) - over.bias) - far;
+      expect(slack).toBeGreaterThan(0.03);
+      expect(slack).toBeLessThan(0.25);
+    }
+  });
+});
+
+describe('two police flyers in sight at once', () => {
+  it('have a halo each', () => {
+    const traffic = new Traffic(seededRng(7));
+    traffic.density = 0;
+    expect(traffic.sendPatrol(true, 'arrive')).toBe(true);
+    let both = 0,
+      second = false;
+    for (let i = 0; i < 60 * 16; i++) {
+      traffic.update(1 / 60);
+      if (!second && i > 60 * 3) second = traffic.sendPatrol(true, 'depart');
+      const lit = traffic.halos.filter((h) => h.light.r + h.light.g + h.light.b > 0);
+      if (lit.length >= 2) {
+        both++;
+        // (and they are round different lamps)
+        expect(lit[0].at.distanceTo(lit[1].at)).toBeGreaterThan(1);
+      }
+    }
+    expect(second).toBe(true);
+    expect(both).toBeGreaterThan(60);
+    expect(traffic.halos).toHaveLength(LENS_HALO.most);
+    expect(traffic.halos[0]).toBe(traffic.halo);
+    // what stands in the way of one stands in the way of all of them
+    for (const halo of traffic.halos) expect(halo.occluders).toBe(traffic.halo.occluders);
   });
 });

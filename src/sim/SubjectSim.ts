@@ -2,7 +2,58 @@ import { WindowWatcher, type Passing } from './WindowWatcher';
 import { buildModel, type ResponseModel } from './model';
 import { EyeMotion } from './EyeMotion';
 import { MicroExpressions } from './MicroExpressions';
-import { clamp, gaussian, seededRng, type Rng } from './rng';
+import { clamp, gaussian, lerp, seededRng, type Rng } from './rng';
+import type { Feeling, SubjectState } from './state';
+
+/**
+ * What the subject felt as a question landed, where whoever is playing them has said (state.ts). The
+ * question's own weight still counts for something: what they report leads, by this much, and the
+ * rest is what such a question does to anybody. (So a question about cruelty is never nothing to the
+ * body, and a plain one never everything, whatever is reported: the readings stay readings of the
+ * question that was asked.)
+ */
+export const REPORT_LEADS = 0.7;
+
+/**
+ * What each feeling does to the body: how much of the jolt goes to the pupil, how much to the flush
+ * and how much to the heart (1 each is the plain response a question with no feeling named draws);
+ * how much it drains the face instead (fear does: the blood goes from it); and how much longer than
+ * usual the heart is in settling.
+ *   fear       the pupil wide and the heart hard, and the face pale
+ *   anger      the heart, and a flush that stays; the pupil less
+ *   shame      the flush most of all, with little else
+ *   grief      a moderate response all round (and the tears that come with a flush)
+ *   disgust    the pupil and the heart, the face hardly
+ *   amusement  not much of anything
+ */
+export const FEELS: Record<Feeling, { pupil: number; blush: number; heart: number; pales: number; lingers: number }> = {
+  none: { pupil: 1, blush: 1, heart: 1, pales: 0, lingers: 1 },
+  fear: { pupil: 1.25, blush: 0.05, heart: 1.25, pales: 1, lingers: 1 },
+  anger: { pupil: 0.7, blush: 1.3, heart: 1.2, pales: 0, lingers: 1.8 },
+  shame: { pupil: 0.6, blush: 1.5, heart: 0.5, pales: 0, lingers: 1 },
+  grief: { pupil: 0.85, blush: 0.95, heart: 0.65, pales: 0, lingers: 1.3 },
+  disgust: { pupil: 0.95, blush: 0.45, heart: 0.8, pales: 0.2, lingers: 1 },
+  amusement: { pupil: 0.5, blush: 0.6, heart: 0.4, pales: 0, lingers: 0.7 },
+};
+
+/**
+ * What being wound up, and being angry, do to the body between questions: to the heart's resting rate
+ * (as a share of what a full response adds), the face's resting colour, the pupil's resting size, and
+ * how much they blink, look about and shift. And how long the body takes to come to a new state.
+ */
+export const MOOD = {
+  heart: { nerves: 0.65, anger: 0.4 },
+  blush: { nerves: 0.08, anger: 0.4 },
+  pupil: { nerves: 0.15 },
+  blinks: 0.8,
+  wanders: 1,
+  shifts: { nerves: 0.6, anger: 0.3 },
+  presses: 0.5,
+  // (the face: the brow comes down and the eye narrows, as far as this, when they are as angry as they get)
+  frowns: 0.4,
+  narrows: 0.25,
+  takes: 5,
+};
 
 /** Live signals the machine displays. */
 export interface Biometrics {
@@ -117,7 +168,12 @@ export class SubjectSim {
   readonly expression: MicroExpressions;
 
   private t = 0;
-  private pending: Array<{ at: number; magnitude: number }> = [];
+  private pending: Array<{ at: number; magnitude: number; felt?: Feeling; lie?: number }> = [];
+  /** How wound up and how angry they are (see setMood): where they are heading, and where the body has got to. */
+  private moodWanted = { nerves: 0, anger: 0 };
+  private mood = { nerves: 0, anger: 0 };
+  private pallorDrive = 0;
+  private heartLingers = 1;
   private pupilDrive = 0;
   private pupilResp = 0;
   private blushDrive = 0;
@@ -194,6 +250,10 @@ export class SubjectSim {
     this.pending = [];
     this.records.length = 0;
     this.pupilDrive = this.pupilResp = this.blushDrive = this.heartDrive = 0;
+    this.moodWanted = { nerves: 0, anger: 0 };
+    this.mood = { nerves: 0, anger: 0 };
+    this.pallorDrive = 0;
+    this.heartLingers = 1;
     this.pupilSmooth = this.pupilRest = this.bio.pupil = b.pupil;
     this.blushRest = this.bio.blush = b.blush;
     this.bpmRest = this.bio.bpm = b.bpm;
@@ -214,10 +274,14 @@ export class SubjectSim {
   /**
    * Deliver a provoking phrase. intensity 0..1 is how emotionally loaded it is:
    * near 0 for calibration questions, near 1 for the strongest scenarios.
+   * felt: what the subject felt as it landed, where that has been reported (state.ts). The body answers
+   * to that, mostly (REPORT_LEADS), in the way of the feeling it was (FEELS); the record still says how
+   * loaded the question was, which is all the machine knows.
    */
-  stimulate(intensity = 0.7): StimulusRecord {
+  stimulate(intensity = 0.7, felt?: Pick<SubjectState, 'hit' | 'feeling' | 'lying'>): StimulusRecord {
     const m = this.model;
     const strength = clamp(intensity, 0, 1);
+    const landed = felt ? lerp(strength, clamp(felt.hit, 0, 1), REPORT_LEADS) : strength;
     const prev = this.records[this.records.length - 1];
     if (prev) prev.done = true;
     const record: StimulusRecord = {
@@ -234,15 +298,35 @@ export class SubjectSim {
     this.bio.stimulusFlash = 1;
 
     // humans respond in proportion to the content; crude replicants play back a canned response
-    const shaped = (1 - m.proportionality) * 0.5 + m.proportionality * strength;
+    const shaped = (1 - m.proportionality) * 0.5 + m.proportionality * landed;
     this.expression.cue(shaped, m);
+    // (the effort of a lie: it shows in the pupil as far as this subject's does, whether or not the question landed)
+    const lie = felt?.lying ? m.lieLoad : 0;
     if (this.rng() >= m.missChance) {
       const magnitude = shaped * (0.85 + 0.3 * this.rng());
       const delay = Math.max(0.12, m.latency + gaussian(this.rng) * m.latencyJitter);
-      this.pending.push({ at: this.t + delay, magnitude });
+      this.pending.push({ at: this.t + delay, magnitude, felt: felt?.feeling, lie });
+      this.pending.sort((a, b) => a.at - b.at);
+    } else if (lie > 0) {
+      this.pending.push({ at: this.t + Math.max(0.12, m.latency), magnitude: 0, lie });
       this.pending.sort((a, b) => a.at - b.at);
     }
     return record;
+  }
+
+  /**
+   * How wound up the subject is by now, and how angry (each 0..1): as whoever is playing them reports
+   * it, from one question to the next. The body comes to it over a few seconds, and shows it as far as
+   * this subject's body shows anything: a faster heart at rest, more colour, more blinking and shifting
+   * about. The face shows anger whoever it is: that is not involuntary, and tells nothing.
+   */
+  setMood(mood: Pick<SubjectState, 'nerves' | 'anger'>): void {
+    this.moodWanted = { nerves: clamp(mood.nerves, 0, 1), anger: clamp(mood.anger, 0, 1) };
+  }
+
+  /** How wound up and how angry the body is at this moment (it lags what was last reported). */
+  get moodNow(): { nerves: number; anger: number } {
+    return { ...this.mood };
   }
 
   /**
@@ -294,7 +378,13 @@ export class SubjectSim {
     this.t += dt;
     const t = this.t;
 
-    while (this.pending.length && this.pending[0].at <= t) this.excite(this.pending.shift()!.magnitude);
+    while (this.pending.length && this.pending[0].at <= t) {
+      const due = this.pending.shift()!;
+      this.excite(due.magnitude, due.felt, due.lie);
+    }
+    const mood = this.mood;
+    mood.nerves = approach(mood.nerves, this.moodWanted.nerves, MOOD.takes, dt);
+    mood.anger = approach(mood.anger, this.moodWanted.anger, MOOD.takes, dt);
     if (m.spontaneousRate > 0 && this.rng() < m.spontaneousRate * dt) {
       this.excite(0.12 + 0.2 * this.rng());
       this.expression.twitch(m);
@@ -302,7 +392,9 @@ export class SubjectSim {
 
     this.pupilDrive *= Math.exp(-dt / 2.5);
     this.blushDrive *= Math.exp(-dt / 6);
-    this.heartDrive *= Math.exp(-dt / m.bpmRecovery);
+    this.heartDrive *= Math.exp(-dt / (m.bpmRecovery * this.heartLingers));
+    this.pallorDrive *= Math.exp(-dt / 5);
+    if (this.heartDrive < 0.02) this.heartLingers = 1;
 
     // pupil: quick involuntary dilation plus idle flutter (hippus)
     this.pupilResp = approach(this.pupilResp, this.pupilDrive, 0.22, dt);
@@ -327,14 +419,23 @@ export class SubjectSim {
       dt,
     );
     b.pupil = clamp(
-      m.baseline.pupil + m.dilationGain * this.pupilResp + m.flutter * hippus - this.constriction,
+      m.baseline.pupil +
+        m.dilationGain * (this.pupilResp + MOOD.pupil.nerves * mood.nerves) +
+        m.flutter * hippus -
+        this.constriction,
       0.14,
       0.82,
     );
 
     // blush is slow, heart rate in between
-    b.blush = approach(b.blush, clamp(m.baseline.blush + m.blushGain * this.blushDrive, 0, 1), m.blushTau, dt);
-    b.bpm = approach(b.bpm, m.baseline.bpm + m.bpmGain * this.heartDrive, 1.4, dt);
+    // (what they are wound up to, and how angry, is there all the time under what each question does;
+    // and fright takes the colour out of a face as fast as anything puts it in)
+    const colour =
+      m.baseline.blush * (1 - 0.8 * Math.min(1, this.pallorDrive)) +
+      m.blushGain * (this.blushDrive + MOOD.blush.nerves * mood.nerves + MOOD.blush.anger * mood.anger);
+    b.blush = approach(b.blush, clamp(colour, 0, 1), m.blushTau, dt);
+    const heart = this.heartDrive + MOOD.heart.nerves * mood.nerves + MOOD.heart.anger * mood.anger;
+    b.bpm = approach(b.bpm, m.baseline.bpm + m.bpmGain * heart, 1.4, dt);
     // strong feeling brings tears along with the flush
     b.tears = approach(b.tears, clamp(1.7 * m.blushGain * this.blushDrive - 0.4, 0, 1), 2.5, dt);
     b.heartPhase = (b.heartPhase + (dt * b.bpm) / 60) % 1;
@@ -348,11 +449,11 @@ export class SubjectSim {
     this.motion.update(
       dt,
       {
-        gazeWander: m.gazeWander,
-        blinkRate: m.blinkRate,
-        restlessness: m.restlessness,
+        gazeWander: m.gazeWander * (1 + MOOD.wanders * mood.nerves),
+        blinkRate: m.blinkRate * (1 + MOOD.blinks * m.blinkReactivity * mood.nerves),
+        restlessness: m.restlessness * (1 + MOOD.shifts.nerves * mood.nerves + MOOD.shifts.anger * mood.anger),
         // pressure shows in the blinking only as far as this subject's blinking answers to it
-        stress: m.blinkReactivity * Math.min(1.5, this.heartDrive),
+        stress: m.blinkReactivity * Math.min(1.5, this.heartDrive + MOOD.presses * mood.nerves),
         blinkJitter: 0.12 + 0.88 * m.blinkReactivity,
         blinkFlutter: m.blinkFlutter,
         blinkHeavy: m.blinkHeavy,
@@ -375,23 +476,26 @@ export class SubjectSim {
     if (looking?.kind === 'turn') this.motion.watch(looking.x, looking.y, looking.hold);
     else if (looking?.kind === 'follow') this.motion.follow(looking.x, looking.y);
 
-    this.expression.update(dt, Math.min(1.5, this.heartDrive), m);
+    this.expression.update(dt, Math.min(1.5, this.heartDrive + MOOD.presses * mood.nerves), m);
     // A light shone in the eye: the lids come part of the way down against it at once, with
     // a blink as often as not, and ease open again as it passes (or as the eye gets used to it).
     const dazzle = clamp((this.lightFelt - 1.35) / 0.95, 0, 1);
     if (dazzle > 0.4 && b.wince < 0.15 && this.rng() < 0.6) this.motion.blinkNow();
     b.wince = approach(b.wince, dazzle * dazzle * (3 - 2 * dazzle), dazzle > b.wince ? 0.1 : 0.7, dt);
     const face = this.expression.out;
-    b.squint = face.squint;
-    b.brow = face.brow;
+    b.squint = clamp(face.squint + MOOD.narrows * mood.anger, 0, 1);
+    b.brow = clamp(face.brow - MOOD.frowns * mood.anger, -1, 1);
     b.tremor = face.tremor;
     b.sweat = face.sweat;
   }
 
-  private excite(magnitude: number): void {
-    this.pupilDrive = Math.min(1.5, this.pupilDrive + magnitude);
-    this.blushDrive = Math.min(1.5, this.blushDrive + magnitude);
-    this.heartDrive = Math.min(1.5, this.heartDrive + magnitude);
+  private excite(magnitude: number, felt: Feeling = 'none', lie = 0): void {
+    const does = FEELS[felt];
+    this.pupilDrive = Math.min(1.5, this.pupilDrive + magnitude * does.pupil + lie);
+    this.blushDrive = Math.min(1.5, this.blushDrive + magnitude * does.blush);
+    this.heartDrive = Math.min(1.5, this.heartDrive + magnitude * does.heart + 0.3 * lie);
+    this.pallorDrive = Math.min(1, this.pallorDrive + magnitude * does.pales);
+    if (magnitude > 0.05) this.heartLingers = does.lingers;
   }
 
   /** The machine's own reading of the signals. It knows when it asked, nothing else. */

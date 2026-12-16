@@ -150,6 +150,7 @@ uniform vec4  uLowerLine; // liner on the lower lid: its colour (rgb) and how he
 uniform float uSmokeRise; // how far up the picture it has climbed: 0 still below it .. 1 over all of it
 uniform float uTilt;      // how much higher the outer corner sits than the inner
 uniform float uOpen;      // how wide the lids part, around 1
+uniform float uBrowBush;  // 0 a brow of the usual kind .. 1 an old man's: broad, thick, long in the hair and unruly
 uniform vec2  FROM_BELOW; // the eye as its camera has it from below (see where it is used)
 uniform float uRound;     // -1 narrow and pointed .. 1 round
 uniform float uHood;      // 0 open crease .. 1 heavily hooded lid
@@ -1226,6 +1227,9 @@ const float LOWER_DEEPER = 1.0;
 const float CREASE_STANDS = 0.42;
 // Where the plica's free edge meets the lids, and where the caruncle sits, across the picture.
 const float PLICA_EDGE = -1.43;
+// How much of the shine that was on the flesh of the inner corner is left on it: it is wet, and has a few
+// small lights on it; with all of it, it was glazed, and looked like a cut of fish.
+const float CORNER_SHINES = 0.2;
 const float CARUNCLE_X = -1.70;
 // How big the caruncle is, across and up (it is never more than a third of the height of the opening it sits in).
 const vec2 CARUNCLE_SIZE = vec2(0.210, 0.170);
@@ -1456,7 +1460,7 @@ vec3 browAt(vec2 s, vec4 own) {
   // and whether it sits a little above the crest or a little under it.)
   float yc = browLine(s.x).x + BROW_Y + 0.12 * (own.z - 0.5) + (0.04 + 0.14 * own.y) * rise + 0.5 * uTilt * (tc - 0.3);
   yc += 0.07 * uBrow - 0.07 * max(-uBrow, 0.0) * (1.0 - tc);
-  float w = (0.16 + 0.10 * own.w) * (1.0 - 0.25 * uAge) * mix(1.0, 0.26, smoothstep(0.3, 1.0, tc)) * smoothstep(-0.02, 0.08, t) * smoothstep(1.02, 0.97, t);
+  float w = (0.16 + 0.10 * own.w) * (1.0 - 0.25 * uAge) * (1.0 + 1.3 * uBrowBush) * mix(1.0, mix(0.26, 0.5, uBrowBush), smoothstep(0.3, 1.0, tc)) * smoothstep(-0.02, 0.08, t) * smoothstep(1.02, 0.97, t);
   return vec3(t, (s.y - yc) / max(w, 1e-3), w);
 }
 
@@ -1470,13 +1474,13 @@ vec3 browAt(vec2 s, vec4 own) {
 vec4 browHair(vec2 s, vec4 own, float pixel) {
   vec3 at = browAt(s, own);
   vec4 best = vec4(0.0);
-  if (at.x < -0.03 || at.x > 1.03 || abs(at.y) > 1.7 || at.z < 0.004) return best;
+  if (at.x < -0.03 || at.x > 1.03 || abs(at.y) > 1.7 + 0.9 * uBrowBush || at.z < 0.004) return best;
   const float RUN = 0.34;                                     // the brow is laid in overlapping lengths, each about a hair long
   const float ROWS = 5.5;
   float upright = 1.0 - smoothstep(0.03, 0.30, at.x);
   float gather = mix(2.3, -2.7, upright);                     // how fast the hairs close on the middle line (or, at the head, climb away from the lower edge)
   float lowered = 1.8 * upright;
-  float heavy = 0.55 + 0.45 * own.w - 0.25 * uAge;            // how many of the hairs there might be are there
+  float heavy = 0.55 + 0.45 * own.w - 0.25 * uAge + 0.8 * uBrowBush;   // how many of the hairs there might be are there
   for (int layer = 0; layer < 4; layer++) {
     float fl = float(layer);
     float pos = (s.x - X_IN) / RUN + fl * 0.25 + own.x;
@@ -1490,16 +1494,19 @@ vec4 browHair(vec2 s, vec4 own, float pixel) {
       vec2 id = vec2(run * 7.0 + fl + 40.0 * own.y, row);
       float r1 = hash2(id), r2 = hash2(id + 11.1), r3 = hash2(id + 23.7);
       if (r3 > heavy) continue;
-      float len = min((0.15 + 0.13 * r2) * (0.8 + 0.5 * own.z), RUN * 0.95);
+      // (a bushy brow's hairs are long, and no two of a length)
+      float len = min((0.15 + 0.13 * r2) * (0.8 + 0.5 * own.z) * (1.0 + (0.3 + 0.9 * r1) * uBrowBush), RUN * 0.95);
       float start = r1 * (RUN - len);
       float u = (al - start) / len;
       if (u < 0.0 || u > 1.0) continue;
-      float centre = (row + 0.5 + (r2 - 0.5) * 0.7 - hash2(vec2(run, fl + 3.0))) / ROWS;
+      float centre = (row + 0.5 + (r2 - 0.5) * (0.7 + 0.25 * uBrowBush) - hash2(vec2(run, fl + 3.0))) / ROWS;
+      // (and a bushy brow's hairs do not keep to their line: each veers its own way as it goes, and some stand right out of it)
+      centre += (r1 - 0.5) * (0.5 + 1.6 * step(0.8, r3 / max(heavy, 1e-3))) * uBrowBush * max(u, 0.0) / ROWS * 3.0;
       // it must be rooted in the brow, whose edges are ragged, not ruled
       float rootAcross = centre / exp(gather * (start - 0.5 * RUN)) - lowered;
-      float rooted = smoothstep(1.0 + 0.35 * r1, 0.8, abs(rootAcross));
+      float rooted = smoothstep(1.0 + (0.35 + 0.8 * uBrowBush) * r1, 0.8, abs(rootAcross));
       float off = abs(psi - centre) * at.z / grow;            // how far from the hair, across it, in the picture's units
-      float w = 0.0062 * (1.0 - 0.7 * u) * smoothstep(0.0, 0.1, u);
+      float w = 0.0062 * (1.0 + 0.7 * uBrowBush) * (1.0 - 0.7 * u) * smoothstep(0.0, 0.1, u);
       float c = smoothstep(w + pixel, w * 0.35, off) * smoothstep(1.0, 0.8, u) * rooted;
       if (c > best.x) best = vec4(c, u, r1, r2);
     }
@@ -2122,7 +2129,9 @@ const LID_SHADOWS = /* glsl */ `
   const float LASH_STANDS = 1.7;                              // how far a lash stands off for each unit of its length (as for the window's shadows, above)
   // The lower lashes' shadows on the eye: how wide one is where it starts (x), how much wider for each
   // unit its lash stood off (y), and how much light a lash keeps back, as a width of full shadow (z).
-  const vec3 LASH_SHADOW = vec3(0.027, 0.36, 0.0085);
+  // (They were made softer twice, and were then too soft: an even shade with no lashes in it. Under the
+  // lamp, which is small and close, each is a stripe that can be told from the next for most of its length.)
+  const vec3 LASH_SHADOW = vec3(0.019, 0.3, 0.0095);
   // (how steeply each lid's edge climbs across the picture just here: for the shadows the lids throw)
   vec2 goesAcross = vec2(dFdx(s.x), dFdy(s.x));
   float perStep = max(dot(goesAcross, goesAcross), 1e-12);
@@ -2175,7 +2184,7 @@ const LID_SHADOWS = /* glsl */ `
   float skinDepth = faceDepth(s);
   float depth = skinDepth;
   float edgeW = LASH_ROOT * (1.0 - 0.6 * b);
-  float lashThick = 1.3 + 1.0 * uLash;                        // mascara thickens and lengthens them
+  float lashThick = 1.3 + 1.7 * uLash;                        // mascara thickens and lengthens them: a full coat of it more than doubles a lash
   // (and they run longer toward the outer corner; but not, under any amount of mascara, past a centimetre as the lens sees them)
   float lashLong = min(LASHES_LONG * (1.25 + 0.65 * uLash) * (0.72 + 0.6 * u) * uLashForm.y, 3.6) * FROM_BELOW.y;
   // The upper lashes come forward off the lid and curl up over it. They turn
@@ -2197,9 +2206,9 @@ const LID_SHADOWS = /* glsl */ `
     float dBack = (dUp - 0.014 - 0.03 * thrown.y) / run;
     float off = 0.03 + RISE * max(dBack, 0.0);
     float xBack = (s.x + thrown.x * off) / (1.0 + 0.6 * max(dBack, 0.0));
-    float blur = 2.8 + 16.0 * off;
+    float blur = 1.6 + 9.0 * off;
     float streaks = lashStroke(xBack, dBack, (23.0 + 9.0 * uLash) * uLashForm.x, 0.17 * lashLong, 0.13 * lashLong, 0.0080 * lashThick * blur, 3.0).x;
-    streaks *= smoothstep(0.34, 0.02, dBack) * 0.42 / pow(blur, 0.8);
+    streaks *= smoothstep(0.34, 0.02, dBack) * 0.5 / pow(blur, 0.8);
     // and beneath the streaks, the dimmer shade of the fringe as a whole
     float fringe = (0.07 + 0.08 * uLash) * smoothstep(0.42 * lashLong * run + 0.14, -0.03, dUp);
     float lashShade = (streaks + fringe) * lashEnds * max(lashTurn, 0.0);
@@ -2291,24 +2300,24 @@ const TAIL = /* glsl */ `
       float film = 0.45 + 0.55 * smoothstep(0.3, 0.7, tn(s * 26.0 + uTime * 0.05 + 2.0));
       vec3 nFilm = normalize(nT + 0.14 * vec3(tn(s * 88.0) - 0.5, tn(s * 88.0 + 31.0) - 0.5, 0.0));
       // (softly, and never much: the room has a window in it, and a film that mirrored that would be a sheet of white)
-      tissue += roomSeenByEye(reflect(vec3(0.0, 0.0, -1.0), nT), 0.25) * min(0.03 + fresnel(nT.z), 0.16) * 0.5;
+      tissue += roomSeenByEye(reflect(vec3(0.0, 0.0, -1.0), nT), 0.25) * min(0.03 + fresnel(nT.z), 0.16) * 0.5 * (0.3 + 0.7 * CORNER_SHINES);
       // (But the mound is all small rounded lobes, and each of them holds the window as a point of
       // light of its own, somewhere on its flank: that, more than anything, is what says it is wet.)
-      tissue += roomSeenByEye(reflect(vec3(0.0, 0.0, -1.0), nFilm), 0.06) * min(0.06 + 1.2 * fresnel(nFilm.z), 0.42) * onMound * film;
+      tissue += roomSeenByEye(reflect(vec3(0.0, 0.0, -1.0), nFilm), 0.06) * min(0.06 + 1.2 * fresnel(nFilm.z), 0.42) * onMound * film * CORNER_SHINES;
       // (small lights, and hard: a wide soft shine over the whole of it is a glazed tile, not an eye)
       // (The fold is a smooth sheet, and where it faces half way between a lamp and the lens the whole
       // of that part of it would shine: so on the fold the lights are faint. On the mound, which is all
       // small lobes, each lobe has one, and they are bright.)
-      tissue += lightSpecular(nT, 110.0, shade) * (0.015 + 0.10 * onMound) * film;
+      tissue += lightSpecular(nT, 110.0, shade) * (0.015 + 0.10 * onMound) * film * CORNER_SHINES;
       // (and each lobe's lit side has the soft shine of a wet thing, round its small hard light)
-      tissue += lightSpecular(nT, 30.0, shade) * 0.18 * onMound * film;
-      tissue += lightSpecular(nFilm, 340.0, shade) * (0.05 + 0.75 * onMound) * film;
+      tissue += lightSpecular(nT, 30.0, shade) * 0.18 * onMound * film * CORNER_SHINES * 0.6;
+      tissue += lightSpecular(nFilm, 340.0, shade) * (0.05 + 0.75 * onMound) * film * CORNER_SHINES;
       // (on the fold the film lies along the pleats: a thread of light down each crest that faces a lamp, not a sheet)
-      tissue += lightSpecular(nT, 70.0, shade) * 0.16 * (1.0 - onMound) * film * smoothstep(0.2, 0.9, pleats);
+      tissue += lightSpecular(nT, 70.0, shade) * 0.16 * (1.0 - onMound) * film * smoothstep(0.2, 0.9, pleats) * CORNER_SHINES;
       // (the tears lie deepest round the mound's foot, where it meets the fold: a bright thread of them there, and a dark one beside it)
       float foot = smoothstep(0.0, 0.18, onMound) * smoothstep(0.55, 0.2, onMound);
       tissue *= 1.0 - 0.12 * foot;
-      tissue += glint * 0.16 * foot * film * smoothstep(0.55, 0.85, tn(s * 40.0 + 9.0));
+      tissue += glint * 0.16 * foot * film * smoothstep(0.55, 0.85, tn(s * 40.0 + 9.0)) * CORNER_SHINES;
       // the further into the corner, the deeper among the lids and the nose, and the less light
       tissue *= 1.0 - 0.22 * smoothstep(0.16, 0.0, u);
       col = mix(col, tissue, cover);

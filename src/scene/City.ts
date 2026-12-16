@@ -104,6 +104,12 @@ export const FLARES: ReadonlyArray<readonly [number, number, number]> = [
   [52, 11, 0.95],
   [62, 7.8, 0.5],
   [72, 9, 0.65],
+  // (Three more, further off than any of those, between and beside them: on the same ground, and of
+  // their own heights. With only the two to either side of the pyramid in view they were taken for a
+  // pair of lamps.)
+  [-10.5, 6.6, 0.38],
+  [0.5, 8.7, 0.46],
+  [57, 6.1, 0.33],
 ];
 /**
  * How the stacks flare: how big a flame is on the nearest of them (least and most, in the room's
@@ -119,6 +125,50 @@ export const FLARE = { big: [0.55, 0.85] as const, every: [10, 20] as const, las
  */
 export const PYRAMID = { x: 30, tall: 17, foot: 27, top: 7.5 };
 /** How much of the far city the haze takes, over and above what it takes of nearer things: a quarter and more. */
+/** How high the highway hangs at its two ends, in the city's measure: it climbs across the view. */
+export const ROAD_HIGH: readonly [number, number] = [13, 27];
+/**
+ * The blimp: an advertising airship that goes by in the far distance, over the roofs and their red
+ * lamps, once in a long while. It is a round, squat thing, hung about with aerials and lamps.
+ *   far         how far out its way lies (the city's measure), give or take `bows`: over the last of
+ *               the towers in the gap, and in front of the far city's picture
+ *   bows        how far nearer (negative) or further its way may bow, from one pass to the next
+ *   high        the least and the most height any part of its way is at: it climbs or sinks a little
+ *               as it goes, and never the same way twice; above every roof and mast, and the pyramid
+ *   long, round its length, and the half of its height: a little over one and a half times as long as tall
+ *   from, to    where across the view it sets out and where it is done: behind the near towers at both
+ *               ends (it goes from the left to the right)
+ *   seen        how much of that way is seen between the near towers, from the examiner's seat
+ *   passes      how long it takes over the part that is seen, in seconds; speed follows
+ *   every       how long from one to the next, in seconds; first: when the first sets out
+ *   masts, bulbs, reds    its aerials (a lamp at the tip of each), the bulbs round its screen, and the
+ *               red lamps along its hull; lamps: all of its lamps, with the flood under its nose
+ *   searchlights          how many; beam: how wide a searchlight's cone gets, and how long it is
+ */
+/** How far the blimp's screen stands out from its frame. */
+export const BLIMP_SCREEN_PROUD = 0.6;
+export const BLIMP = {
+  far: 520,
+  bows: [-14, 10] as const,
+  high: [44.5, 50] as const,
+  long: 20,
+  round: 6.2,
+  from: 88,
+  to: -82,
+  seen: 106,
+  passes: 60,
+  speed: 106 / 60,
+  every: 300,
+  first: 75,
+  masts: 9,
+  bulbs: 22,
+  reds: 10,
+  lamps: 9 + 22 + 10 + 1,
+  searchlights: 6,
+  beam: [3.2, 30] as const,
+};
+/** How much higher than the pyramid's own ground the stacks' ground is. */
+export const FLARE_LIFT = 5;
 export const FAR_HAZE = 0.3;
 /**
  * How far above the horizon the pyramids and the stacks stand (on a plinth, and on high ground): they
@@ -343,8 +393,12 @@ uniform vec3 uCool;
 uniform vec3 uNeon;
 uniform float uBands;     // a line of neon every so many storeys (0 none)
 uniform vec2 uFrame;      // a pier every so many bays, and a floor of plant every so many storeys
+uniform float uPlain;     // 1: no windows in it. A slab, a rail, a fin: a made thing with nothing behind it to light
 uniform vec4 uSign;       // a sign down its face: where along it, its foot, how wide and how tall (nothing, if no width)
 uniform vec3 uSignCol;
+// The screens of that sign: how many storeys of them it is stacked in, and how bright they are.
+const float SCREEN_ROWS = 9.0;
+const float SCREENS_BRIGHT = 1.25;
 uniform float uTime;
 uniform float uHaze;
 uniform vec3 uGlow;
@@ -361,6 +415,18 @@ void main() {
   // along the face, and up it
   vec2 f = vec2(abs(vNormal.x) > 0.5 ? vWorld.z : vWorld.x, vWorld.y);
   vec2 bay = f / uCell;
+  if (uPlain > 0.5) {
+    // A balcony's edge, a ledge, a fin: wet concrete and iron. It is cast in lengths, with a joint
+    // between one and the next; streaked where the rain runs off it; and where it is a thing that
+    // runs across the face, the rail along its top catches a line of the sky.
+    vec3 slab = uBody * (0.7 + 0.5 * soft(vec2(f.x * 0.7, f.y * 0.06) + uSeed));
+    slab *= 1.0 - 0.35 * smoothstep(0.46, 0.5, abs(fract(f.x / (uCell.x * 3.0)) - 0.5));
+    slab *= 1.0 - 0.4 * smoothstep(0.55, 0.85, soft(vec2(f.x * 1.3 + uSeed, f.y * 0.09)));
+    float rail = smoothstep(0.78, 0.9, fract(f.y / uCell.y)) * step(uCell.y, 2.0);
+    slab += uGlow * (0.03 + 0.07 * rail);
+    gl_FragColor = vec4(mix(slab, uGlow, uHaze), 1.0);
+    return;
+  }
   vec2 cell = floor(bay), in_ = fract(bay);
   float small = max(fwidth(bay.x), fwidth(bay.y));            // how much of a bay a pixel takes in
   // its frame: the piers, and the floors of plant
@@ -419,12 +485,49 @@ void main() {
   if (uSign.z > 0.0 && abs(vNormal.x) > 0.5) {
     vec2 s = (f - uSign.xy) / uSign.zw;
     if (s.x > 0.0 && s.x < 1.0 && s.y > 0.0 && s.y < 1.0) {
-      // a sign of nobody's: blocks of light that crawl down it, a column at a time
-      float column = floor(s.x * 4.0);
-      float crawl = s.y * 26.0 + uTime * (0.6 + 0.5 * hash1(column));
-      vec2 inBlock = fract(vec2(s.x * 4.0, crawl));
-      float on = step(0.42, hash(vec2(column, floor(crawl)) + uSeed)) * step(0.12, inBlock.x) * step(inBlock.x, 0.88) * step(0.18, inBlock.y) * step(inBlock.y, 0.82);
-      col = mix(col * 0.3, uSignCol * (0.2 + 1.5 * on), 0.92);
+      // Screens, one over another up the face: not one sign, but a stack of them, each somebody's. They
+      // are big and square-cornered, with the dark of their frames between them; most are one to a
+      // storey of the stack, some are two storeys tall, and some storeys have two side by side. Each
+      // shows something of its own, in its own colours, and changes in its own time: blocks of colour, a
+      // slow wipe from one colour to another, bars going across, a glow that drifts. Nothing to read.
+      // And one in six is out of order: dark, or going on and off.
+      float storeyOf = s.y * SCREEN_ROWS;
+      float pairOf = floor(storeyOf / 2.0);
+      float tall = step(0.62, hash1(pairOf * 1.3 + uSeed));                     // this pair of storeys is one tall screen
+      float up = mix(floor(storeyOf), 2.0 * pairOf + 0.5, tall);
+      float halved = (1.0 - tall) * step(0.6, hash1(up * 3.7 + 1.0 + uSeed));   // this storey has two, side by side
+      vec2 inScreen = vec2(mix(s.x, fract(s.x * 2.0), halved), mix(fract(storeyOf), fract(storeyOf / 2.0), tall));
+      float mine = up * 7.0 + 3.0 * halved * floor(s.x * 2.0) + uSeed;
+      // (its size, in the room's measure: for a frame of one width round every one of them, and for its lines)
+      vec2 size = vec2(uSign.z / (1.0 + halved), uSign.w / SCREEN_ROWS * (1.0 + tall));
+      vec2 fromEdge = min(inScreen, 1.0 - inScreen) * size;
+      float glass = smoothstep(0.28, 0.5, min(fromEdge.x, fromEdge.y));
+      float goes = uTime * (0.045 + 0.09 * hash1(mine + 5.0)) + 10.0 * hash1(mine + 6.0);
+      float shot = floor(goes), into = fract(goes);
+      // (two colours to a picture, from all round the wheel; a little of the sign's old colour in every one)
+      vec3 one = 0.55 + 0.45 * cos(6.2832 * (hash1(mine + shot * 1.3) + vec3(0.0, 0.33, 0.67)));
+      vec3 other = 0.55 + 0.45 * cos(6.2832 * (hash1(mine + shot * 1.3 + 0.37) + 0.3 + vec3(0.0, 0.33, 0.67)));
+      float kind = hash1(mine + 2.0);
+      vec3 shown;
+      if (kind < 0.27) {
+        vec2 blockAt = floor(inScreen * vec2(3.0, 2.0 + 2.0 * tall));
+        float pick = hash(blockAt + mine + shot);
+        shown = mix(one, other, step(0.5, pick)) * (0.35 + 0.65 * pick);
+      } else if (kind < 0.5) {
+        shown = mix(other, one, smoothstep(into - 0.04, into + 0.04, inScreen.x)) * 0.8;
+      } else if (kind < 0.74) {
+        shown = mix(one, 0.25 * other, step(0.5, fract(inScreen.x * 4.0 + goes * 1.5))) * (0.6 + 0.4 * inScreen.y);
+      } else {
+        shown = mix(one, other, clamp(inScreen.y + 0.3 * sin(6.2832 * into + inScreen.x * 3.0), 0.0, 1.0)) * 0.75;
+      }
+      shown = mix(shown, uSignCol, 0.15);
+      // (dark for a moment as it changes)
+      shown *= smoothstep(0.0, 0.03, into);
+      float faulty = hash1(mine + 11.0);
+      if (faulty > 0.83) shown *= faulty > 0.92 ? 0.03 : step(0.45, soft(vec2(uTime * 9.0, mine)));
+      // its lines, where it is near enough for them: fine, and only that
+      shown *= mix(0.86 + 0.14 * sin(inScreen.y * size.y * 16.0), 1.0, smoothstep(0.2, 0.8, small));
+      col = mix(col * 0.3, vec3(0.006, 0.008, 0.01) + SCREENS_BRIGHT * shown * glass, 0.94);
     }
   }
   gl_FragColor = vec4(mix(col, uGlow, uHaze), 1.0);
@@ -441,6 +544,8 @@ void main() {
 // nobody's). The lamps are a warm white and the lips are red, as such lamps do it; and round its
 // edge a row of bulbs is always lit.
 const hoardingFragment = /* glsl */ `
+// the share of the bulbs round its edge that are out
+const float BULBS_OUT = ${(0.3).toFixed(2)};
 precision highp float;
 ${noise}
 uniform float uTime;
@@ -540,7 +645,9 @@ vec2 picture(vec2 uv, float t) {
 void main() {
   float t = fract(uTime / uLoop);
   // it is made of lamps, in rows: so many across, and the picture is no finer than they are
-  vec2 lamps = vec2(72.0, floor(72.0 / uShape));
+  // (Coarse: forty-four across. From the office it is a picture made of rows of lamps, as it should be,
+  // and not a photograph hung on a wall.)
+  vec2 lamps = vec2(44.0, floor(44.0 / uShape));
   vec2 at = vUv * lamps;
   vec2 lampAt = (floor(at) + 0.5) / lamps;
   vec2 seen = picture(lampAt, t);
@@ -564,12 +671,16 @@ void main() {
     col = mix(shown * lamp * 3.0 * changing, col, bar);
   }
   // it is hung in panels: a dark seam between them
-  vec2 panel = abs(fract(vUv * vec2(3.0, 5.0)) - 0.5);
-  col *= 1.0 - 0.5 * smoothstep(0.492, 0.498, max(panel.x, panel.y));
+  // (four across and ten down, each eleven lamps by ten: the gaps between them are seen from a long way off)
+  vec2 panel = abs(fract(vUv * vec2(4.0, 10.0)) - 0.5);
+  col *= 1.0 - 0.8 * smoothstep(0.455, 0.485, max(panel.x, panel.y));
   // and the bulbs round its edge
   vec2 border = min(vUv, 1.0 - vUv) * vec2(uShape, 1.0);
   float along = border.x < border.y ? vUv.y : vUv.x * uShape;
   float bulb = smoothstep(0.012, 0.004, min(border.x, border.y) - 0.006) * smoothstep(0.35, 0.15, abs(fract(along * 46.0) - 0.5));
+  // (Three in ten of them are out, here and there, and stay out: nobody has been up to change them.)
+  float side = border.x < border.y ? (vUv.x > 0.5 ? 1.0 : 2.0) : (vUv.y > 0.5 ? 3.0 : 4.0);
+  bulb *= step(BULBS_OUT, fract(sin((floor(along * 46.0) + 100.0 * side) * 91.345) * 47453.5453));
   col += bulb * vec3(1.0, 0.86, 0.6) * 2.2;
   gl_FragColor = vec4(mix(col, uGlow, uHaze * 0.6), 1.0);
 }
@@ -613,6 +724,9 @@ const float BLOCK_WIDE = ${BLOCKS.wide.toFixed(1)};
 const float FAR_HAZE = ${FAR_HAZE.toFixed(2)};
 // How far above the horizon the pyramids and the stacks are lifted, to be seen over what is in front of them.
 const float FAR_RISE = ${FAR_RISE.toFixed(1)};
+// (and the stacks' own ground, which is a little higher still: they stand on a ridge behind the pyramid,
+// and their heads are clear of the window's bars)
+const float FLARE_LIFT = ${FLARE_LIFT.toFixed(1)};
 void main() {
   vec2 p = vec2((vUv.x - 0.5) * uSize.x, (vUv.y - uHorizon) * uSize.y);   // across, and above the horizon
   // the sky: cold cloud, lit warm from under along the horizon
@@ -637,7 +751,7 @@ void main() {
     vec3 stackIs = FLARE_AT[i];                         // where across, how tall, and its own number
     float near = FLARE_NEAR[i];
     float mine = stackIs.z;
-    vec2 head = p - stackIs.xy - vec2(0.0, FAR_RISE);
+    vec2 head = p - stackIs.xy - vec2(0.0, FAR_RISE + FLARE_LIFT);
     float seenThrough = 0.35 + 0.65 * near;             // (the further, the more haze it is seen through)
     float stack = smoothstep(0.3 * near, 0.1 * near, abs(head.x)) * step(head.y, 0.0) * step(-4.0, p.y);
     col = mix(col, mix(uGlow * 0.5, vec3(0.006, 0.008, 0.012), near), stack * 0.9);
@@ -907,6 +1021,10 @@ export interface Leaver {
   swings: number;
 }
 
+const ORIGIN = new THREE.Vector3();
+const UPRIGHT = new THREE.Vector3(0, 1, 0);
+const DOWNWARD = new THREE.Vector3(0, -1, 0);
+
 export class City {
   readonly group = new THREE.Group();
   /** The highway's lights, which are placed in the room's own measure: to be added to the scene beside the group. */
@@ -926,6 +1044,36 @@ export class City {
     signs?: Record<'wall' | 'blade', THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>>;
   } = {};
   private time = 0;
+  /** Everything in it that is a solid block, in the city's own measure: what is behind one is not seen. */
+  private readonly blocks: THREE.Box3[] = [];
+  /** The blimp (see BLIMP): the thing itself, its lamps and its searchlights, and when it next sets out. */
+  private readonly blimp = {
+    root: new THREE.Group(),
+    lamps: [] as Array<{ lamp: THREE.Mesh; flash: number; phase: number }>,
+    /** Each searchlight: its mounting, whether it is turned up, and how it goes round (see update). */
+    beams: [] as Array<{
+      pivot: THREE.Group;
+      up: boolean;
+      lean: number;
+      sways: number;
+      swayRate: number;
+      turnRate: number;
+      phase: number;
+    }>,
+    next: BLIMP.first,
+    /** Its way this time (the city's measure), how long that is, and how far along it has got (0..1). */
+    path: new THREE.CubicBezierCurve3(),
+    length: 1,
+    along: 0,
+    /** Its own run of chances, for laying each way (begun from the city's, the first time it sets out). */
+    seed: 0,
+  };
+  private readonly inverse = new THREE.Matrix4();
+  private readonly sightFrom = new THREE.Vector3();
+  private readonly sightTo = new THREE.Vector3();
+  private readonly sight = new THREE.Ray();
+  private readonly struck = new THREE.Vector3();
+  private readonly turned = new THREE.Matrix4();
   /** The highway's two ends and how high it rises between them, in the room's measure. */
   private readonly road = { from: new THREE.Vector3(), to: new THREE.Vector3(), sags: 0 };
   /** The police on the highway: when the next sets out, and how far along the one that is out has got (past 1: none). */
@@ -951,6 +1099,7 @@ export class City {
     this.group.rotation.y = Math.atan2(along.z, -along.x);
     this.group.updateMatrixWorld(true);
     const toCity = { value: this.group.matrixWorld.clone().invert() };
+    this.inverse.copy(toCity.value);
     // What is outside is shared with the first window (layout.ts): nothing of the city that is nearer
     // than that window's lit haze may stand on that window's side of the line between them. rightmost:
     // how far to the right (the less, the further right) a thing so far out may reach.
@@ -989,6 +1138,8 @@ export class City {
       frame?: [number, number];
       sign?: [number, number, number, number];
       signCol?: number;
+      /** No windows in it: a slab, a rail, a fin. (cell: how long its cast lengths are, and how tall it is to its rail.) */
+      plain?: boolean;
     }
     const tower = (
       box: { far: number; deep: number; from: number; to: number; foot: number; top: number },
@@ -1010,6 +1161,7 @@ export class City {
             uNeon: { value: new THREE.Color(look.neon ?? 0) },
             uBands: { value: look.bands ?? 0 },
             uFrame: { value: new THREE.Vector2(...(look.frame ?? [8, 14])) },
+            uPlain: { value: look.plain ? 1 : 0 },
             uSign: { value: new THREE.Vector4(...(look.sign ?? [0, 0, 0, 0])) },
             uSignCol: { value: new THREE.Color(look.signCol ?? 0) },
             uTime: clock(),
@@ -1020,6 +1172,13 @@ export class City {
       );
       mesh.position.set(out(box.far) - box.deep / 2, (box.top + box.foot) / 2, (box.from + box.to) / 2);
       this.group.add(mesh);
+      // (and it is a solid thing: what is behind it is not seen. See hides.)
+      this.blocks.push(
+        new THREE.Box3(
+          new THREE.Vector3(out(box.far) - box.deep, box.foot, box.from),
+          new THREE.Vector3(out(box.far), box.top, box.to),
+        ),
+      );
       return mesh;
     };
     /** A mast on a roof, with a red lamp at its head that goes on and off. */
@@ -1053,7 +1212,8 @@ export class City {
     // It is not a plain box. Ledges run across its face every dozen storeys or so, each with its own
     // row of working lamps; fins stand out from it from top to bottom, between groups of bays; a
     // block of larger rooms is built out from it at one height, and a duct runs down beside that.
-    const ledge = { cell: [1.7, 1.2] as [number, number], lit: 0, body: 0x0a0d12, frame: [3, 1] as [number, number] };
+    // (None of these has a window in it: they were given the tower's own face, and were rows of little dark windows.)
+    const ledge = { cell: [1.7, 0.7] as [number, number], lit: 0, body: 0x0a0d12, plain: true };
     // (None of them at the height the examiner looks across at: there one was a dark bar right across the
     // second window, as thick as a slat of the blind and hung in the middle of it. And they are slim.)
     for (const high of [-64, -20, 46, 82, 118, 166, 214, 262])
@@ -1064,7 +1224,7 @@ export class City {
     for (const across of [gapFrom - 0.4, gapFrom - 14, gapFrom - 28, gapFrom - 41])
       tower(
         { far: CITY.opposite - 1.3, deep: 1.3, from: across - 1.6, to: across, foot: -900, top: 300 },
-        { seed: 14.7 + across, cell: [1.6, s], lit: 0, body: 0x080b0f, frame: [1, 40] },
+        { seed: 14.7 + across, cell: [1.6, s], lit: 0, body: 0x080b0f, plain: true },
       );
     tower(
       { far: CITY.opposite - 5, deep: 5, from: gapFrom - 15.6, to: gapFrom - 2.4, foot: 30, top: 58 },
@@ -1072,7 +1232,7 @@ export class City {
     );
     tower(
       { far: CITY.opposite - 1.6, deep: 1.6, from: gapFrom - 24, to: gapFrom - 22.2, foot: -900, top: 44 },
-      { seed: 16.4, cell: [1.8, 9], lit: 0, body: 0x0c1014, frame: [1, 3] },
+      { seed: 16.4, cell: [1.8, 9], lit: 0, body: 0x0c1014, plain: true },
     );
     // The next one, beyond the gap: another maker's. Wider bays, warmer; magenta at its bands; a sign down its corner.
     tower(
@@ -1098,7 +1258,8 @@ export class City {
     mast(CITY.next + 50, gapTo + 90, 330, 46);
     // This one is built up too, in its own way: balconies across its face and down its side, storey
     // after storey in groups; a heavy cornice where it steps back; and a tank and a cabin on that step.
-    const balcony = { cell: [2.3, 1.1] as [number, number], lit: 0, body: 0x100d0a, frame: [4, 1] as [number, number] };
+    // (A balcony is a slab with a rail on it, and its cornice is stone: neither has windows.)
+    const balcony = { cell: [2.3, 0.7] as [number, number], lit: 0, body: 0x161210, plain: true };
     for (let high = -70; high < 246; high += 4.6 * 3)
       tower(
         { far: CITY.next - 1.5, deep: 123, from: gapTo - 1.5, to: gapTo + 221.5, foot: high, top: high + 0.7 },
@@ -1106,7 +1267,7 @@ export class City {
       );
     tower(
       { far: CITY.next - 3, deep: 126, from: gapTo - 3, to: gapTo + 223, foot: 246, top: 252 },
-      { seed: 34.6, cell: [2.3, 2], lit: 0.2, body: 0x130f0b, warm: 0xffc070, frame: [2, 9] },
+      { seed: 34.6, cell: [2.3, 6], lit: 0, body: 0x130f0b, plain: true },
     );
     tower(
       { far: CITY.next + 4, deep: 14, from: gapTo + 4, to: gapTo + 18, foot: 252, top: 262 },
@@ -1225,6 +1386,201 @@ export class City {
       [478, 49, 66, 31, 89.5],
       [494, -6, 6, 9, 91.5],
     ];
+    // The blimp: an advertising airship, a long way off over the far roofs. It is no part of the
+    // city: it comes by, once in a long while, from the left to the right, slowly, and is gone
+    // behind the towers again. A round, squat hull, swollen in lobes, with a car under it; aerials
+    // standing off its back and its sides, a lamp at the tip of each; down its flank a great framed
+    // screen with bulbs all round it, which is all colour and movement and nothing that can be read;
+    // a row of red lamps along the hull; a flood under its nose; and six searchlights, three turned
+    // down on the roofs and three up into the cloud. (See update for how it goes.)
+    {
+      const haze = hazeAt(BLIMP.far);
+      const dark = (lit: number) =>
+        new THREE.MeshBasicMaterial({
+          color: new THREE.Color(...CITY.glow).multiplyScalar(lit * haze).addScalar(0.004),
+        });
+      const ship = this.blimp.root;
+      const half = BLIMP.long / 2,
+        tall = BLIMP.round,
+        deep = 0.85 * BLIMP.round;
+      const ball = new THREE.SphereGeometry(1, 24, 14);
+      const lobe = (lit: number, x: number, y: number, z: number, sx: number, sy: number, sz: number) => {
+        const part = new THREE.Mesh(ball, dark(lit));
+        part.position.set(x, y, z);
+        part.scale.set(sx, sy, sz);
+        ship.add(part);
+      };
+      // (its nose is to the right, the way it goes: -z)
+      lobe(0.34, 0, 0, 0, deep, tall, half);
+      lobe(0.3, 0, 0.12 * tall, -0.32 * half, 0.9 * deep, 0.86 * tall, 0.62 * half); // a swollen bow
+      lobe(0.3, 0, -0.06 * tall, 0.36 * half, 0.84 * deep, 0.8 * tall, 0.58 * half); // and a stern
+      lobe(0.28, 0, 0.5 * tall, 0.05 * half, 0.7 * deep, 0.62 * tall, 0.5 * half); // a hump on its back
+      lobe(0.26, 0, -0.55 * tall, -0.05 * half, 0.6 * deep, 0.55 * tall, 0.45 * half); // a belly
+      const car = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.1, 0.3 * BLIMP.long), dark(0.2));
+      car.position.set(0, -1.08 * tall - 0.3, -0.04 * BLIMP.long);
+      ship.add(car);
+      // the screen on its flank: blocks of colour that change, and a bar of light that goes down it
+      const screenWide = 0.52 * BLIMP.long,
+        screenTall = 1.05 * tall;
+      // (It stands well clear of its frame. From as far off as the blimp is, two faces a twentieth of a unit
+      // apart cannot be told apart by depth, and now one was drawn and now the other: the screen flickered.)
+      const screenAt = new THREE.Vector3(deep + 0.25 + BLIMP_SCREEN_PROUD, 0.02 * tall, -0.04 * BLIMP.long);
+      const frame = new THREE.Mesh(new THREE.BoxGeometry(0.3, screenTall + 0.9, screenWide + 0.9), dark(0.16));
+      frame.position.copy(screenAt).setX(screenAt.x - 0.2 - BLIMP_SCREEN_PROUD);
+      const screen = new THREE.Mesh(
+        new THREE.PlaneGeometry(screenWide, screenTall),
+        new THREE.ShaderMaterial({
+          vertexShader: vertex,
+          fragmentShader: /* glsl */ `
+            precision highp float;
+            varying vec2 vUv;
+            uniform float uTime, uHaze;
+            uniform vec3 uGlow;
+            float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+            void main() {
+              // (a picture that is cut to another every few seconds, in big soft blocks: a face, a shore, a sky, who can say)
+              float shot = floor(uTime / 3.4);
+              vec2 cell = floor(vUv * vec2(9.0, 4.0) + 0.3 * sin(uTime * 0.4 + shot));
+              float pick = hash(cell + shot * 7.0);
+              vec3 a = mix(vec3(1.0, 0.45, 0.12), vec3(0.15, 0.75, 1.0), hash(vec2(shot, 3.0)));
+              vec3 b = mix(vec3(1.0, 0.9, 0.7), vec3(1.0, 0.2, 0.5), hash(vec2(shot, 9.0)));
+              vec3 col = mix(a, b, smoothstep(0.35, 0.65, pick)) * (0.35 + 0.65 * pick);
+              // (its lines, where they are big enough in the picture to be drawn: finer than a dot of the picture
+              // they came and went with every move of the ship, which was a flicker too)
+              float lines = 1.0 - smoothstep(0.25, 0.6, fwidth(vUv.y * 60.0) / 6.283);
+              col *= 0.8 + 0.2 * lines * sin(vUv.y * 60.0);
+              col += 0.5 * smoothstep(0.04, 0.0, abs(fract(uTime * 0.21) - vUv.y));
+              // (dark for a moment between one picture and the next)
+              col *= smoothstep(0.0, 0.05, fract(uTime / 3.4)) * 3.6;
+              gl_FragColor = vec4(mix(col, uGlow, 0.45 * uHaze), 1.0);
+            }`,
+          uniforms: { uTime: clock(), uHaze: { value: haze }, uGlow: { value: glow } },
+          polygonOffset: true,
+          polygonOffsetFactor: -2,
+          polygonOffsetUnits: -8,
+        }),
+      );
+      screen.rotation.y = Math.PI / 2; // (it faces the window)
+      screen.position.copy(screenAt);
+      ship.add(frame, screen);
+      // Its lamps. Each is a small ball of light; all but the flood go on and off, each in its own time.
+      const lampOf = (colour: THREE.Color, size: number, x: number, y: number, z: number, flash: number) => {
+        // (its size is in the ball it is made from, not in a scale)
+        const lamp = new THREE.Mesh(
+          new THREE.SphereGeometry(size, 8, 6),
+          new THREE.MeshBasicMaterial({ color: colour }),
+        );
+        lamp.position.set(x, y, z);
+        ship.add(lamp);
+        this.blimp.lamps.push({ lamp, flash, phase: 1.7 * this.blimp.lamps.length });
+      };
+      const warm = new THREE.Color(5, 4.2, 2.6),
+        red = new THREE.Color(7, 0.5, 0.25);
+      // the aerials: thin masts standing off its back and its sides, every which way, a lamp at the tip of each
+      for (let i = 0; i < BLIMP.masts; i++) {
+        const along = (i / (BLIMP.masts - 1) - 0.5) * 1.5; // -0.75 toward its nose .. 0.75 toward its tail
+        const round = -1.1 + (2.2 * ((i * 5) % BLIMP.masts)) / (BLIMP.masts - 1); // which way round its back it stands: toward the window, or away
+        const stands = new THREE.Vector3(Math.sin(round), Math.cos(round) * 0.9 + 0.25, 0.5 * along).normalize();
+        const root = new THREE.Vector3(deep * stands.x * 0.8, tall * stands.y * 0.8, half * along * 0.8);
+        const long = 2.6 + 1.9 * (((i * 7) % 5) / 4);
+        const mast = new THREE.Mesh(new THREE.BoxGeometry(0.14, long, 0.14), dark(0.22));
+        mast.position.copy(root).addScaledVector(stands, long / 2);
+        mast.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), stands);
+        ship.add(mast);
+        const tip = root.clone().addScaledVector(stands, long);
+        lampOf(warm, 0.24, tip.x, tip.y, tip.z, i % 3 === 0 ? 0 : 0.5 + 0.23 * (i % 4));
+      }
+      // the bulbs round the screen: they chase one another round it
+      for (let i = 0; i < BLIMP.bulbs; i++) {
+        const w = screenWide / 2 + 0.3,
+          h = screenTall / 2 + 0.3;
+        const round = (i / BLIMP.bulbs) * (4 * w + 4 * h);
+        // (round its edge: along the top, down one side, back along the foot, up the other)
+        let y = h,
+          z = -w + round;
+        if (round > 2 * w) {
+          y = h - (round - 2 * w);
+          z = w;
+        }
+        if (round > 2 * w + 2 * h) {
+          y = -h;
+          z = w - (round - 2 * w - 2 * h);
+        }
+        if (round > 4 * w + 2 * h) {
+          y = -h + (round - 4 * w - 2 * h);
+          z = -w;
+        }
+        lampOf(
+          warm,
+          0.17,
+          screenAt.x + 0.05,
+          screenAt.y + THREE.MathUtils.clamp(y, -h, h),
+          screenAt.z + THREE.MathUtils.clamp(z, -w, w),
+          1.1,
+        );
+        this.blimp.lamps[this.blimp.lamps.length - 1].phase = -(i / BLIMP.bulbs) * 6.283 * 3;
+      }
+      // the red lamps: a row along the hull, under the screen, on the window's side
+      for (let i = 0; i < BLIMP.reds; i++) {
+        const along = (i / (BLIMP.reds - 1) - 0.5) * 1.7;
+        const slim = Math.sqrt(Math.max(1 - along * along * 0.9, 0.05));
+        lampOf(red, 0.2, 0.72 * deep * slim, -0.68 * tall * slim, along * half, 0.8 + 0.3 * (i % 3));
+      }
+      // and the flood under its nose, which is always on
+      lampOf(new THREE.Color(16, 16, 15), 0.6, 0.35 * deep, -0.72 * tall, -0.62 * half, 0);
+      // Its searchlights: cones of lit air, three down and three up. Each is on a mounting of its own,
+      // which leans it off the straight and carries it round (see update): no two go alike.
+      const cone = new THREE.ConeGeometry(BLIMP.beam[0], BLIMP.beam[1], 18, 1, true);
+      cone.translate(0, -BLIMP.beam[1] / 2, 0); // (its point at the lamp, opening out below it)
+      for (let i = 0; i < BLIMP.searchlights; i++) {
+        const up = i % 2 === 1;
+        const pivot = new THREE.Group();
+        pivot.position.set(0.2, (up ? 1 : -1) * 0.86 * tall, (Math.floor(i / 2) - 1) * 0.5 * half);
+        const beam = new THREE.Mesh(
+          cone,
+          new THREE.ShaderMaterial({
+            vertexShader: vertex,
+            fragmentShader: /* glsl */ `
+              precision highp float;
+              varying vec2 vUv;
+              uniform float uHaze;
+              void main() {
+                float along = 1.0 - vUv.y;                      // 0 at the lamp .. 1 at its far end
+                float lit = exp(-along * 2.4) * (1.0 - smoothstep(0.8, 1.0, along));
+                // (both sides of the cone are seen, the far one through the near: each is half of its light)
+                gl_FragColor = vec4(vec3(0.8, 0.9, 1.0) * lit * 0.75 * (1.0 - 0.4 * uHaze), 1.0);
+              }`,
+            uniforms: { uHaze: { value: haze } },
+            transparent: true,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+            side: THREE.DoubleSide,
+          }),
+        );
+        // (before the windows' panes, as all the city's light is)
+        beam.renderOrder = -27;
+        pivot.add(beam);
+        ship.add(pivot);
+        this.blimp.beams.push({
+          pivot,
+          up,
+          // how far off the straight it leans, how much that comes and goes and how fast, and how fast it is carried round
+          lean: 0.3 + 0.09 * ((i * 3) % 5),
+          sways: 0.12 + 0.05 * (i % 3),
+          swayRate: 0.19 + 0.07 * ((i * 2) % 5),
+          turnRate: (i % 2 ? -1 : 1) * (0.23 + 0.06 * ((i * 4) % 7)),
+          phase: 2.1 * i + 0.4,
+        });
+      }
+      ship.visible = false;
+      this.group.add(ship);
+      // (a way to stand on until it first sets out, laid without drawing on the city's chances: those are
+      // drawn in a set order while it is built, and what is built after this must be what it always was)
+      this.blimp.seed = 1;
+      this.routeBlimp();
+      this.placeBlimp();
+      this.blimp.seed = 0;
+    }
     for (const [far, from, to, top, seed] of behind) {
       const kind = Math.floor(seed);
       // (each with a red lamp or two on its roof, on a short mast)
@@ -1365,8 +1721,11 @@ export class City {
         cars[3 * i + 2] = rng();
       }
       // (its two ends, in the city's measure and then in the room's, which is what its lights are placed in)
-      this.road.from.set(out(CITY.highway) + 60, -22, -380).applyMatrix4(this.group.matrixWorld);
-      this.road.to.set(out(CITY.highway) - 90, -4, 420).applyMatrix4(this.group.matrixWorld);
+      // (High enough to be seen: it was down by the sill, as the examiner has it, where the blind's lowest
+      // slats are, and nothing of it showed. It climbs across the view, so it crosses several of the gaps
+      // between the slats and is seen in some of them wherever one looks.)
+      this.road.from.set(out(CITY.highway) + 60, ROAD_HIGH[0], -380).applyMatrix4(this.group.matrixWorld);
+      this.road.to.set(out(CITY.highway) - 90, ROAD_HIGH[1], 420).applyMatrix4(this.group.matrixWorld);
       this.road.sags = 26;
       const geometry = new THREE.BufferGeometry();
       geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(count * 3), 3));
@@ -1466,6 +1825,127 @@ export class City {
     return { at: into, seen: 1 - k * k * k };
   }
 
+  /**
+   * Whether one of the city's towers stands between two places in the room's measure (an eye, and
+   * something out among the towers): for whatever is drawn over the picture and not in it, such as
+   * the glare of a craft's lamp, which must go out when the craft goes behind a building.
+   */
+  hides(from: THREE.Vector3, at: THREE.Vector3): boolean {
+    const toCity = this.sightTo.copy(at).applyMatrix4(this.inverse);
+    const eye = this.sightFrom.copy(from).applyMatrix4(this.inverse);
+    const far = eye.distanceTo(toCity);
+    if (far < 1e-6) return false;
+    this.sight.origin.copy(eye);
+    this.sight.direction.copy(toCity).sub(eye).divideScalar(far);
+    for (const block of this.blocks) {
+      const hit = this.sight.intersectBox(block, this.struck);
+      if (hit && hit.distanceTo(eye) < far - 0.5) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Lay the blimp's way for this pass: a curve from behind the near towers on the left to behind
+   * those on the right, which bows toward the window or away from it, and climbs or sinks a little
+   * as it goes. No two are alike: where it starts and ends in height, how its middle rides, and
+   * how it bows, are drawn afresh each time.
+   */
+  private routeBlimp(): void {
+    const blimp = this.blimp;
+    // (its own run of chances, begun from the city's the first time it is wanted)
+    if (blimp.seed === 0) blimp.seed = 1 + Math.floor(this.rng() * 2147483645);
+    const next = () => (blimp.seed = (blimp.seed * 16807) % 2147483647) / 2147483647;
+    const between = (lo: number, hi: number) => lo + (hi - lo) * next();
+    const [low, high] = BLIMP.high;
+    const [nearer, further] = BLIMP.bows;
+    // (It keeps low: just over the roofs and their lamps, about the height of the pyramid's head. It was
+    // let climb twenty above that, and went by up in the empty sky.)
+    const begins = between(low, high),
+      ends = THREE.MathUtils.clamp(begins + between(-4, 4), low, high);
+    const out = (bow: number) => -(BLIMP.far + bow);
+    blimp.path.v0.set(out(between(nearer, further) * 0.5), begins, BLIMP.from);
+    blimp.path.v1.set(
+      out(between(nearer, further)),
+      THREE.MathUtils.clamp(begins + between(-3.5, 3.5), low, high),
+      0.35 * BLIMP.from,
+    );
+    blimp.path.v2.set(
+      out(between(nearer, further)),
+      THREE.MathUtils.clamp(ends + between(-3.5, 3.5), low, high),
+      0.35 * BLIMP.to,
+    );
+    blimp.path.v3.set(out(between(nearer, further) * 0.5), ends, BLIMP.to);
+    blimp.path.updateArcLengths();
+    blimp.length = blimp.path.getLength();
+  }
+
+  /** Put the blimp where it has got to on its way, nose first, with its lamps and its searchlights as they are just now. */
+  private placeBlimp(): void {
+    const blimp = this.blimp,
+      ship = blimp.root;
+    const along = THREE.MathUtils.clamp(blimp.along, 0, 1);
+    blimp.path.getPointAt(along, ship.position);
+    const goes = blimp.path.getTangentAt(along, this.struck);
+    // (its nose is its -z: turned the way it goes, and a shade down with it as it sinks)
+    ship.quaternion.setFromRotationMatrix(this.turned.lookAt(ORIGIN, goes, UPRIGHT));
+    // (it rides the air, a very little)
+    ship.position.y += 0.4 * Math.sin(this.time * 0.13);
+    for (const l of blimp.lamps)
+      l.lamp.visible = l.flash === 0 || Math.sin(this.time * l.flash * 6.283 + l.phase) > 0.1;
+    for (const b of blimp.beams) {
+      // Each goes round a cone of its own: leaning so far off straight down (or up), more and then
+      // less, and carried round and round, at rates that are no other's. So it sweeps the roofs in
+      // loops, toward the window and away from it as much as from side to side.
+      const lean = b.lean + b.sways * Math.sin(this.time * b.swayRate + b.phase);
+      const round = this.time * b.turnRate + 1.7 * b.phase;
+      this.sightTo.set(
+        Math.sin(lean) * Math.cos(round),
+        (b.up ? 1 : -1) * Math.cos(lean),
+        Math.sin(lean) * Math.sin(round),
+      );
+      b.pivot.quaternion.setFromUnitVectors(DOWNWARD, this.sightTo);
+    }
+  }
+
+  /** Send the blimp past now, by a new way (it comes of itself every five minutes). along: how far along that way it starts, 0..1. */
+  sendBlimp(along = 0): void {
+    this.routeBlimp();
+    this.blimp.root.visible = true;
+    this.blimp.along = THREE.MathUtils.clamp(along, 0, 0.999);
+    this.blimp.next = this.time + BLIMP.every;
+    this.placeBlimp();
+  }
+
+  /**
+   * For tests: where the blimp is (across the view, how high and how far out, in the city's measure),
+   * how far along its way, whether it is out, when it next sets out, which way each of its
+   * searchlights points (in its own frame), and its way itself.
+   */
+  get blimpNow(): {
+    across: number;
+    high: number;
+    far: number;
+    along: number;
+    out: boolean;
+    next: number;
+    root: THREE.Group;
+    beams: THREE.Vector3[];
+    path: THREE.CubicBezierCurve3;
+  } {
+    const at = this.blimp.root.position;
+    return {
+      across: at.z,
+      high: at.y,
+      far: -at.x,
+      along: this.blimp.along,
+      out: this.blimp.root.visible,
+      next: this.blimp.next,
+      root: this.blimp.root,
+      beams: this.blimp.beams.map((b) => new THREE.Vector3(0, -1, 0).applyQuaternion(b.pivot.quaternion)),
+      path: this.blimp.path,
+    };
+  }
+
   /** Take the city on by so long: its rain, its signs, its traffic. */
   update(dt: number): void {
     this.time += dt;
@@ -1480,6 +1960,21 @@ export class City {
         lamp.mesh.visible = lamp.flash === 0 || Math.sin(this.time * lamp.flash * 6.283 + lamp.phase) > 0.2;
     }
     for (const b of this.beacons) b.lamp.visible = Math.sin(this.time * 2.4 + b.phase) > 0.3;
+    // The blimp: every five minutes it sets out from behind the towers on the left, and goes across
+    // above the far roofs to the towers on the right, by a way of its own each time, taking a minute
+    // over the part of that which is seen between them.
+    const blimp = this.blimp;
+    if (!blimp.root.visible && this.time >= blimp.next) {
+      this.routeBlimp();
+      blimp.root.visible = true;
+      blimp.along = 0;
+      blimp.next = this.time + BLIMP.every;
+    }
+    if (blimp.root.visible) {
+      blimp.along += (BLIMP.speed * dt) / blimp.length;
+      if (blimp.along >= 1) blimp.root.visible = false;
+      else this.placeBlimp();
+    }
     // the neon goes between its two pictures, as neon that moves does; and its tubes are never quite steady
     if (this.neon.signs && this.neon.frames) {
       const frame = Math.floor(this.time / NEON.beat) % 2;

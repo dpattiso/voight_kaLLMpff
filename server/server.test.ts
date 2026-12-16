@@ -220,3 +220,54 @@ describe('offline rating', () => {
     expect(heuristicRating('The dog is trapped and crying in pain. You walk away.').intensity).toBeGreaterThan(0.6);
   });
 });
+
+describe('the state line, in the brief the model is given', () => {
+  const c = CHARACTERS[0];
+  it('is asked of everybody, in the form the game reads', async () => {
+    const { readReply } = await import('../src/sim/state');
+    for (const prompt of [
+      buildSubjectPrompt(c, 'human', 0),
+      buildSubjectPrompt(c, 'replicant', 0.1),
+      buildSubjectPrompt(c, 'replicant', 0.9, true, 'combative', true),
+    ]) {
+      expect(prompt).toContain('Every reply begins with a state line');
+      // the example it is shown is one the game can read
+      const example = prompt.match(/<<[^>]+>>/)?.[0] ?? '';
+      expect(readReply(`${example}\nYes.`)).toEqual({
+        state: { hit: 0.6, feeling: 'fear', nerves: 0.4, anger: 0.1, lying: false },
+        spoken: 'Yes.',
+      });
+      for (const word of ['hit:', 'feeling:', 'nerves:', 'anger:', 'lying:']) expect(prompt).toContain(word);
+      expect(prompt).toContain('the examiner cannot see it');
+    }
+  });
+
+  it('says what registers in a replicant, by its make, and nothing of the kind to a person', () => {
+    const person = buildSubjectPrompt(c, 'human', 0);
+    expect(person).not.toContain('registers in you');
+    const [crude, mid, best] = [0.1, 0.5, 0.95].map((s) => buildSubjectPrompt(c, 'replicant', s));
+    expect(crude).toContain('hardly lands at all');
+    expect(mid).toContain('about two thirds');
+    expect(best).toContain('There is nothing in it that differs');
+    // one that knows what it is: the state line is not part of the act, and its cover is not a lie for the purpose
+    expect(crude).toContain('it has to be true');
+    expect(crude).toContain('only when you make up something false on the spot');
+    // one that does not know reports what it finds, and thinks nothing of it
+    const unaware = buildSubjectPrompt(c, 'replicant', 0.1, false, 'cooperative', true);
+    expect(unaware).toContain('hardly lands at all');
+    expect(unaware).toContain('you have no idea it is unusual');
+    expect(unaware).not.toContain('it has to be true');
+  });
+
+  it('goes back to the model with each answer already given', () => {
+    const answer = '<<hit 0.2 | feeling none | nerves 0.2 | anger 0.0 | lying no>>\nTen.';
+    const messages = toMessages({
+      characterId: c.id,
+      nature: 'human',
+      sophistication: 0,
+      history: [{ question: 'When does your shift start?', answer }],
+      question: 'And when does it end?',
+    });
+    expect(messages[1]).toEqual({ role: 'assistant', content: answer });
+  });
+});

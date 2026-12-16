@@ -1,6 +1,8 @@
 import { buildModel, type ResponseModel, type SubjectProfile } from './model';
 import { seededRng } from './rng';
 import { SubjectSim, type StimulusRecord } from './SubjectSim';
+import { readReply, steady, type SubjectState } from './state';
+import type { Conversation } from './conversations';
 
 /** Fixed subjects for tuning and tests. The game rolls its own with generateSubject. */
 export const SCRIPTED_SUBJECTS: Record<string, SubjectProfile> = {
@@ -102,6 +104,52 @@ export function runInterview(
   }
   advance(9);
   return { records: sim.records.map((r) => ({ ...r })), flickers: sim.expression.log.map((f) => ({ ...f })) };
+}
+
+/** What came of replaying a conversation: the readings, the face, and what was reported and said at each turn. */
+export interface ConversationRun extends InterviewRun {
+  states: Array<SubjectState | undefined>;
+  spoken: string[];
+  /** The heart's rate, and the face's colour, at the end of each turn: what being wound up does shows here. */
+  bpm: number[];
+  blush: number[];
+}
+
+/**
+ * Put a written-out conversation (conversations.ts) through the body, with nothing asked of any model:
+ * each reply's state line is read as the game reads it, the body is told what was felt as the question
+ * lands, and comes to the mood reported. Deterministic for a given seed. subject: who to seat, if not
+ * whoever the conversation says was in the chair.
+ */
+export function replayConversation(
+  conversation: Conversation,
+  seed: number,
+  subject: SubjectProfile | ResponseModel = conversation.subject,
+): ConversationRun {
+  const rng = seededRng(seed);
+  const model = 'profile' in subject ? subject : buildModel(subject, rng);
+  const sim = new SubjectSim(model, rng);
+  const dt = 1 / 60;
+  const advance = (seconds: number) => {
+    for (let i = 0, n = Math.round(seconds / dt); i < n; i++) sim.update(dt);
+  };
+  const run: ConversationRun = { records: [], flickers: [], states: [], spoken: [], bpm: [], blush: [] };
+  let state: SubjectState | undefined;
+  advance(12);
+  for (const turn of conversation.turns) {
+    const { state: reported, spoken } = readReply(turn.reply);
+    if (reported) state = steady(state, reported);
+    sim.stimulate(turn.intensity, reported ? state : undefined);
+    if (reported && state) sim.setMood(state);
+    advance(turn.wait ?? 9);
+    run.states.push(reported ? state : undefined);
+    run.spoken.push(spoken);
+    run.bpm.push(sim.bio.bpm);
+    run.blush.push(sim.bio.blush);
+  }
+  run.records = sim.records.map((r) => ({ ...r }));
+  run.flickers = sim.expression.log.map((f) => ({ ...f }));
+  return run;
 }
 
 export interface ResponseSummary {

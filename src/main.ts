@@ -1,16 +1,18 @@
+import type { SubjectState } from './sim/state';
 import {
   ASHTRAY,
-  CITY_WINDOW,
   EXAMINER,
   LENS,
   MACHINE,
   SUBJECT,
   SUBJECT_BACK,
   gazeAcross,
+  pictureWide,
   throughTheWindow,
 } from './scene/layout';
-import { WINDOW } from './scene/windowPattern';
 import { MAIN_SCREEN } from './machine/body';
+import { buildDesk } from './scene/Desk';
+import { holdBackTheBackground } from './scene/lensBleed';
 import type { Passing } from './sim/WindowWatcher';
 import * as THREE from 'three';
 import type GUI from 'lil-gui';
@@ -63,10 +65,9 @@ import { Dust } from './scene/Dust';
 import { ADVERT_SECONDS, Traffic } from './scene/Traffic';
 import { WindowView } from './scene/WindowView';
 import { AdaptiveResolution } from './scene/AdaptiveResolution';
-import { buildRoom } from './scene/Room';
+import { POLICE_BEHIND_THE_WALL, buildRoom } from './scene/Room';
 import { Cigarette, DRAG_SECONDS, mannerOf } from './scene/Cigarette';
 import { EyeSmoke } from './eye/EyeSmoke';
-import { SmokeLayer, SmokePuff } from './scene/Smoke';
 import { wait } from './voice/types';
 import type { Cue } from './game/cues';
 import {
@@ -81,6 +82,7 @@ import {
   type Temperament,
 } from './sim/model';
 import { SCRIPTED_SUBJECTS, STANDARD_SCRIPT, ScriptRunner, summarize } from './sim/scripted';
+import { CONVERSATIONS } from './sim/conversations';
 import { SubjectSim } from './sim/SubjectSim';
 import { Interview } from './game/Interview';
 import { Hud, type View } from './game/ui';
@@ -131,14 +133,21 @@ const furniture = buildFurniture(scene);
 // (and out of the second window, to the left of the machine, the city: City.ts)
 const city = new City();
 scene.add(city.group, city.highway, city.strays);
+const desk = buildDesk();
+scene.add(desk);
 room.table.unreflected.push(city.group, city.highway, city.strays);
 room.table.unreflected.push(...furniture.unreflected);
 const lights = new LightRig();
 // everything that flies past outside the window
 const traffic = new Traffic();
+// (a craft that goes off among the city's towers has its lamps put out by whichever of them it goes behind)
+traffic.hidden = (from, at) => city.hides(from, at);
 // (the halo a lens makes round the police's roof light is in the examiner's lens, not in the table)
-scene.add(traffic.halo.mesh);
-room.table.unreflected.push(traffic.halo.mesh);
+for (const halo of traffic.halos) {
+  scene.add(halo.mesh);
+  room.table.unreflected.push(halo.mesh);
+}
+traffic.glares.mirrored = room.table.mirrorCamera;
 // the door in the wall behind the examiner, and whoever walks past it (Corridor.ts)
 const corridor = new Corridor(Math.random);
 scene.add(traffic.group);
@@ -171,6 +180,8 @@ let scopeZoom = 1;
 // back: it closes on the eye, runs a little past, and settles. How far out it is thrown for
 // each doubling of the zoom (in the lens's units of depth), and how far out it is now.
 const ZOOM_SOFTENS = 1.9;
+// How bright the police's lamps are in the smoke of the room, beside what they are on its walls.
+const POLICE_IN_SMOKE = 2.2;
 // How bright the scope's picture is, in a room lit as it usually is. (It was 0.8, and too dark to read.)
 const SCOPE_EXPOSURE = 1.25;
 let zoomSoft = 0;
@@ -229,77 +240,21 @@ room.table.setFoot(
   MACHINE.at.z,
 );
 
-// Smoke: one bank behind the machine catching the window light, one thin veil in front.
-/** The bank behind the machine: how wide and tall the sheet of it is, and how high its middle. */
-const SMOKE_BANK = { wide: 46, tall: 17, y: 3.5 };
-// how far along the examiner's line to the window wall the sheet hangs (it is at z = -5)
-const SMOKE_BEFORE_WALL = (EXAMINER.z + 5) / (EXAMINER.z - WINDOW.z);
-// (It is wide enough to hang before both windows. The first lights it, and sends its shafts through
-// it; before the second, which has the city outside it and no lamp, it is faintly lit and no more.)
-const smokeBack = new SmokeLayer({
-  width: SMOKE_BANK.wide,
-  height: SMOKE_BANK.tall,
-  position: [0, SMOKE_BANK.y, -5],
-  // (where the first window's light is on it: where it was when the sheet was thirty-six wide)
-  lightPos: [(5.76 + SMOKE_BANK.wide / 2) / SMOKE_BANK.wide, 0.5],
-  light2: {
-    // (Where the second window is on the sheet as the examiner sees it: the sheet hangs well in front of
-    // the wall. It was put at the window's own place across, and its light was off to the left of it.)
-    at: [
-      (EXAMINER.x + (CITY_WINDOW.x - EXAMINER.x) * SMOKE_BEFORE_WALL + SMOKE_BANK.wide / 2) / SMOKE_BANK.wide,
-      (EXAMINER.y + (CITY_WINDOW.y - EXAMINER.y) * SMOKE_BEFORE_WALL - (SMOKE_BANK.y - SMOKE_BANK.tall / 2)) /
-        SMOKE_BANK.tall,
-    ],
-    strength: 1.0,
-    color: [0.34, 0.42, 0.52],
-  },
-  density: 0.7,
-  scale: 2.2,
-  shafts: 0.62,
-  offset: 0,
-  resolution: 256,
-});
-const smokeFront = new SmokeLayer({
-  width: 16,
-  height: 8,
-  position: [0.3, 2, 4.5],
-  lightPos: [0.62, 0.56],
-  density: 0.07,
-  scale: 1.3,
-  shafts: 0.0,
-  offset: 77.7,
-  resolution: 224,
-});
-const smokeLayers = [smokeBack, smokeFront];
-const smokeBase = smokeLayers.map((l) => l.uniforms.uDensity.value as number);
-const shaftBase = smokeLayers.map((l) => l.uniforms.uShafts.value as number);
-scene.add(...smokeLayers.map((l) => l.mesh));
-// (the thin veil in front of the lens is not something the table reflects)
-room.table.unreflected.push(smokeFront.mesh);
+// (There were two flat sheets of painted smoke here, one behind the machine and one before the lens, and a
+// painted breath: what was shown where the light in the air is not traced, and faintly under it where it
+// is. They are gone. The smoke in the room is the traced kind or none: Breath.ts, Thread.ts.)
 
 // The examiner's side: an ashtray with one left burning, and dust in the light from the blind.
 const ashtray = new Ashtray(ASHTRAY.x, ASHTRAY.z, TABLE_TOP);
-scene.add(ashtray.group, ashtray.smoke);
-// (the shafts fan out from the back smoke bank's own light point: see smokeBack above)
+scene.add(ashtray.group);
+// (they drift about where the first window's light comes in)
 const dust = new Dust([-18 + 0.66 * 36, 3.5 - 8.5 + 0.5 * 17, -5, 17]);
 scene.add(dust.points);
-room.table.unreflected.push(ashtray.smoke, dust.points);
+room.table.unreflected.push(dust.points);
 
 // The subject's cigarette: its smoke rises from their side of the table, behind the machine.
 const cigarette = new Cigarette();
-// (breathed out by the subject, who is off to the right: it comes into view from that side)
-// (They face the machine's lens, and blow that way: across behind the machine, where it is seen over the
-// top of it and, later, coming out past its left side. A little of each breath strays the near side, across
-// the front of the machine to the right of its screen.)
-const puff = new SmokePuff(
-  smokeBack,
-  new THREE.Vector3(SUBJECT.x - 0.3, SUBJECT.y - 0.9, SUBJECT.z - 0.1),
-  new THREE.Vector3(0.8 + SUBJECT_BACK, 2.9, -2.8),
-  new THREE.Vector3(2.4 + SUBJECT_BACK, 2.3, 2.5),
-);
-scene.add(puff.group);
-// (Where the light in the air is traced, the breath is a fluid, worked out and lit as one: Breath.ts. The
-// painted pieces above are what is shown where it is not.)
+// (The breath is a fluid, worked out and lit as one where the light in the air is traced: Breath.ts.)
 const breath = new BreathFluid(
   new THREE.Vector3(SUBJECT.x - 0.3, SUBJECT.y - 0.9, SUBJECT.z - 0.1),
   // (Aside: back into the room to the right of the machine, clear of the line from their eye to the lens,
@@ -337,6 +292,8 @@ const lens = new DepthOfFieldEffect(camera, {
 });
 // (the focus is held on the main screen, wherever the camera goes)
 lens.target = new THREE.Vector3(SCREEN.x, SCREEN.y, SCREEN.z);
+// (and what it blurs far off is kept behind what stands in front of it: lensBleed.ts)
+const holdBackground = holdBackTheBackground(lens, camera);
 const lensPass = new EffectPass(camera, lens);
 composer.addPass(lensPass);
 // (the light in the air lies all the way from the window to the lens, most of it nearer than
@@ -364,7 +321,6 @@ composer.addPass(new EffectPass(camera, bloom, halation, chroma, vignette, tone,
 
 let graphics: Graphics = loadGraphics(GPU);
 /** How much the painted shafts in the smoke sheets show: they stand in for the traced ones when those are off. */
-let paintedShafts = 1;
 /** How many seconds of smoke there already are in the air when it is first seen, and what is waiting to be given them. */
 const SMOKE_SEEDED = 10;
 const smokeToSeed = { room: false, breath: false };
@@ -382,10 +338,8 @@ function applyGraphics(level: Graphics): void {
   grain.blendMode.opacity.value = film ? 0 : 0.09;
   // (edges are smoothed in the drawing itself, which costs: only where the rest is being paid for)
   composer.multisampling = film ? 4 : 0;
-  paintedShafts = film ? 0 : 1;
   // (the cigarette in the ashtray: its smoke is in the room's fluid with the subject's, where there is one,
   // and is the painted thread where there is not)
-  ashtray.smoke.visible = !film;
   threadSmoke.on = film;
   if (film) smokeToSeed.room = true;
   breath.setThread(film ? threadSmoke.top : undefined);
@@ -407,7 +361,6 @@ const pictureCheck = new PictureCheck(
       plainly: 'the shafts of light in the air',
       set: (out) => {
         shaftsPass.enabled = !out;
-        paintedShafts = out ? 1 : 0;
       },
     },
     {
@@ -437,8 +390,14 @@ const pictureCheck = new PictureCheck(
 /** How finely the eye's own picture is drawn, as a sharpness: one of two steps (see resize). */
 let eyeDetail = MAX_RATIO;
 function resize(): void {
-  const w = window.innerWidth,
-    h = window.innerHeight;
+  // (The picture is never wider for its height than WIDEST_PICTURE: in a window that is, it stands in the
+  // middle with the window's own dark to either side. A long shallow window showed more and more of the room
+  // to either side, as far as the figure in the subject's chair, which is not there to be looked at.)
+  const h = window.innerHeight,
+    w = pictureWide(window.innerWidth, h);
+  canvas.style.width = `${w}px`;
+  canvas.style.left = `${(window.innerWidth - w) / 2}px`;
+  canvas.style.right = 'auto';
   renderer.setPixelRatio(resolution.ratio);
   renderer.setSize(w, h, false);
   composer.setSize(w, h);
@@ -455,7 +414,7 @@ function resize(): void {
   const space = { width: clear.right - clear.left - 36, height: clear.bottom - clear.top - 36 };
   const pixelsPerUnit = Math.max(40, Math.min(space.width / SCREEN.width, space.height / SCREEN.height));
   closeCamera.set(
-    SCREEN.x - ((clear.left + clear.right) / 2 - w / 2) / pixelsPerUnit,
+    SCREEN.x - ((clear.left + clear.right) / 2 - window.innerWidth / 2) / pixelsPerUnit,
     SCREEN.y + ((clear.top + clear.bottom) / 2 - h / 2) / pixelsPerUnit,
     SCREEN.z + h / pixelsPerUnit / (2 * vHalf),
   );
@@ -557,6 +516,7 @@ const ui = {
   },
   stimulate: () => stimulate(ui.intensity),
   runScript: () => script.start(),
+  conversation: 'none',
   // derived model, read-only
   latency: 0,
   blushGain: 0,
@@ -642,9 +602,9 @@ let headNearNow = 1;
 let asked: AskedQuestion[] = [];
 let lastQuestion = '';
 
-function stimulate(intensity: number): void {
+function stimulate(intensity: number, felt?: SubjectState): void {
   ambience.questionCue();
-  const record = sim.stimulate(intensity);
+  const record = sim.stimulate(intensity, felt);
   readouts.markStimulus();
   asked.push({ text: lastQuestion, intensity, record });
 }
@@ -668,7 +628,23 @@ mFile
   .onChange((v: string) => {
     if (v !== 'none') newCase({ ...SCRIPTED_SUBJECTS[v] });
   });
-mFile.add(ui, 'runScript').name('run scripted interview');
+// A conversation written out beforehand (sim/conversations.ts), played to a subject of the kind it was written
+// for: the questions read out and the answers spoken, and all of it in the transcript, with no model asked.
+// (What was here ran the questions' weights at the machine and nothing else: nothing was said and nothing shown.)
+mFile
+  .add(ui, 'conversation', ['none', ...CONVERSATIONS.map((c) => c.name)])
+  .name('play scripted interview')
+  .onChange((name: string) => {
+    const conversation = CONVERSATIONS.find((c) => c.name === name);
+    interview.stopPlaying();
+    if (!conversation) return;
+    newCase({ ...conversation.subject });
+    void interview.play(conversation.turns).then(() => {
+      ui.conversation = 'none';
+      menus.refresh();
+    });
+  });
+mFile.add(ui, 'runScript').name('run stimuli only (silent)');
 
 const mView = menus.menu('View');
 const bare = document.createElement('style');
@@ -770,6 +746,26 @@ mEye
   const put = DEBUG ? new URLSearchParams(window.location.search).get('eyecam')?.split(',').map(Number) : undefined;
   if (put?.length === 2 && put.every(Number.isFinite)) eye.setEyeCamera({ up: put[0], round: put[1] });
 }
+// (?debug&send=barge|hauler|patrol|street sends that past at once, and &run=seconds takes the traffic and the
+// city on by so long before the first picture: for stills of a thing part way through its pass)
+if (DEBUG) {
+  const asked = new URLSearchParams(window.location.search);
+  const send = asked.get('send');
+  if (send === 'barge') traffic.sendBarge(asked.has('street') ? true : false);
+  else if (send === 'hauler') traffic.sendHauler(asked.has('street') ? true : false);
+  else if (send === 'patrol') traffic.sendPatrol(true, 'pass');
+  else if (send === 'arrive' || send === 'depart') traffic.sendPatrol(true, send);
+  else if (send === 'police-street') traffic.sendPatrol(true, 'street');
+  else if (send === 'street') traffic.sendStreetCar();
+  const run = Number(asked.get('run')) || 0;
+  for (let t = 0; t < run; t += 1 / 30) {
+    traffic.update(1 / 30);
+    city.update(1 / 30);
+  }
+}
+// (?debug&blimp=0.4 has the blimp out from the start, that far across its way: for stills)
+if (DEBUG && new URLSearchParams(window.location.search).has('blimp'))
+  city.sendBlimp(Number(new URLSearchParams(window.location.search).get('blimp')) || 0);
 const fHand = mEye.addFolder('Turned by hand');
 {
   // (the serial number is made to be hard to find: these write one where it can be looked for, and light it up in pink)
@@ -955,6 +951,8 @@ const mScene = menus.menu('Scene');
   fPolice.add({ patrol: () => traffic.sendPatrol(false, 'pass') }, 'patrol').name('past the window, quiet');
   fPolice.add({ patrol: () => traffic.sendPatrol(true, 'arrive') }, 'patrol').name('out of the distance, head on');
   fPolice.add({ patrol: () => traffic.sendPatrol(true, 'depart') }, 'patrol').name('away into the distance');
+  fPolice.add({ patrol: () => traffic.sendPatrol(true, 'street') }, 'patrol').name('down the street, or up it');
+  mScene.add({ blimp: () => city.sendBlimp() }, 'blimp').name('send the blimp past (far off, left window)');
   const fSmoke = mScene.addFolder('Smoke');
   // (a puff from whoever is in the chair, now: in their own way, or in any of the others)
   const puffAs = { as: 'as they smoke', at: 'as they would' };
@@ -973,7 +971,6 @@ const mScene = menus.menu('Scene');
     )
     .name('have the subject puff');
   fSmoke.add(ui, 'smoke', 0, 3, 0.01).name('painted smoke: how much');
-  fSmoke.add(ui, 'smokeSpeed', 0, 4, 0.01).name('painted smoke: how fast');
   const fDoor = mScene.addFolder('Past the door');
   fDoor.add({ pass: () => corridor.send() }, 'pass').name('somebody');
   fDoor.add({ meet: () => corridor.send('meet') }, 'meet').name('two, who meet');
@@ -1052,17 +1049,28 @@ window.addEventListener('keydown', (e) => {
   }
 });
 
+/**
+ * Put away everything that is not the picture (the panels, the transcript, the notices, the console's
+ * menus), or bring it back: F4, or H when nobody is writing in a box. It is only out of sight: it all
+ * goes on working, and the same keys work as before.
+ */
+function hideEverythingButThePicture(hide = !document.body.classList.contains('vk-picture-only')): void {
+  if (!document.getElementById('vk-picture-only')) {
+    const all = document.createElement('style');
+    all.id = 'vk-picture-only';
+    all.textContent = 'body.vk-picture-only *:not(canvas) { visibility: hidden !important; }';
+    document.head.appendChild(all);
+  }
+  document.body.classList.toggle('vk-picture-only', hide);
+}
+
 seatSubject(rollProfile());
 // (?debug&bare hides everything but the picture; &passer=x stands somebody still in the corridor, x along it
 // from the middle of the door's pane; &nodoor puts the corridor's light out; &view=monitor goes straight to the screen.
 // For looking at the door in the tubes' glass, in stills.)
 if (DEBUG) {
   const asked = new URLSearchParams(window.location.search);
-  if (asked.has('bare')) {
-    const all = document.createElement('style');
-    all.textContent = 'body *:not(canvas) { visibility: hidden !important; }';
-    document.head.appendChild(all);
-  }
+  if (asked.has('bare')) hideEverythingButThePicture(true);
   if (asked.has('passer')) {
     corridor.send();
     // (&stride=0..1 is how far through a stride they are stood)
@@ -1170,6 +1178,8 @@ const interview = new Interview(
     perform,
     onAnswerStart: () => ambience.breath('in'),
     stimulate,
+    // (how wound up and how angry they say they are: the body comes to it over the next few seconds)
+    onState: (state) => sim.setMood(state),
     onRound: (round) => hud.setRound(round),
     onQuestion: (text) => {
       lastQuestion = text;
@@ -1266,6 +1276,10 @@ window.addEventListener('keydown', (e) => {
     e.preventDefault();
     const wanted: View = e.key === 'F2' ? 'scope' : 'monitor';
     setView(view === wanted ? 'room' : wanted);
+  } else if (e.key === 'F4' || (plain && e.key.toLowerCase() === 'h')) {
+    // (everything that is not the picture is put away, and brought back by the same key)
+    e.preventDefault();
+    hideEverythingButThePicture();
   } else if (plain && (e.key === '1' || e.key === '2' || e.key === '3')) {
     e.preventDefault();
     setView(VIEWS[Number(e.key) - 1]);
@@ -1486,7 +1500,6 @@ cigarette.onExhale = (kind) => {
   // (the breath is worked out as a fluid whether or not the room draws it: the lens sees it across the eye)
   breath.exhale(kind, aim);
   eyeSmoke.breathed(aim);
-  if (!shaftsPass.enabled) puff.emit();
   // (and their breath, crossing the table, catches the smoke of the one in the ashtray)
   ashtray.blow();
   // smoke in the eye: a blink or two as it goes past (sent aside, or let down through the nose, it does not come near)
@@ -1599,7 +1612,6 @@ canvas.addEventListener('webglcontextrestored', () => telemetry.event('webgl-con
 
 // ---------- loop ----------
 const clock = new THREE.Clock();
-let smokeTime = 0;
 let exposure = 1;
 let focus = 1;
 /** How much depth of focus error a given change in the head's distance makes in the scope. */
@@ -1636,6 +1648,13 @@ function frame(): void {
   lights.setTraffic(traffic.shadow, traffic.beam, traffic.glow);
   lights.update(dt);
   lights.setPolice(traffic.police.light, traffic.police.from, traffic.police.open);
+  // (and the smoke in the room is lit by them: red, then blue, as the room is; less while the flyer is behind the wall)
+  {
+    const inSight = POLICE_BEHIND_THE_WALL + (1 - POLICE_BEHIND_THE_WALL) * lights.state.policeOpen;
+    const [r, g, b] = lights.state.police;
+    shafts.police.setRGB(r, g, b).multiplyScalar(POLICE_IN_SMOKE * inSight);
+    shafts.policeAt.fromArray(lights.state.policeFrom);
+  }
   room.light(lights.state, t);
   ashtray.update(t, lights.state.key + lights.state.sweep);
   machine.setSurroundings(scene.environment, scene.environmentIntensity);
@@ -1667,11 +1686,9 @@ function frame(): void {
 
   // (they smoke of their own accord while they wait, and not across the middle of an answer)
   cigarette.update(dt, !subjectGone && !interview.isBusy);
-  puff.update(dt);
   if (breathHeld !== undefined) {
     // (for building: a breath run on to this age and left there)
     if (shaftsPass.enabled) breath.hold(renderer, breathHeld, heldKind, heldAim);
-    else puff.hold(breathHeld);
     breathHeld = undefined;
   }
   if (smokeHeld !== undefined) {
@@ -1766,30 +1783,7 @@ function frame(): void {
   ambience.setTubeNear(view === 'monitor' ? (closeUp * (monitorZoom - 1)) / (CLOSEST.monitor - 1) : 0);
   machine.update(t, subjectGone ? stilled : bio);
 
-  smokeTime += dt * ui.smokeSpeed;
-  smokeLayers.forEach((l, i) => {
-    // (with the light traced through the air, the painted smoke is only the wisps in it)
-    l.uniforms.uDensity.value = smokeBase[i] * ui.smoke * (paintedShafts > 0 ? 1 : 0.4);
-    // a flyer's lights pour through the blinds; a speeder dims the shafts a little and cuts a wedge out of them
-    l.uniforms.uShafts.value =
-      shaftBase[i] *
-      paintedShafts *
-      ui.shafts *
-      (1 + 1.8 * lights.state.sweep) *
-      (1 - (0.3 * (1 - lights.state.key)) / 0.5) *
-      // no light, no shafts: they go as the window is covered, not a moment after
-      (1 - 0.96 * lights.state.cover);
-    (l.uniforms.uOcclude.value as THREE.Vector4).set(
-      lights.state.occlude,
-      lights.state.occludeX,
-      lights.state.occludeY,
-      lights.state.occludeSize,
-    );
-  });
-  // Smoke swirls slowly, so each sheet is recomputed on alternate frames and
-  // glides in between.
-  smokeLayers[frameIndex++ % smokeLayers.length].render(renderer, smokeTime);
-  for (const l of smokeLayers) l.present(smokeTime);
+  frameIndex++;
 
   // slow handheld drift; for the close-up the camera pushes in on the main screen and steadies
   // (the scope is further in again than the monitor: the room's camera stays pushed in behind it, so that
@@ -1831,8 +1825,14 @@ function frame(): void {
     // the table is lit by the machine and mirrors the room, so both are brought up to date first
     room.table.setLamps(machine.lamps);
     room.table.reflect(renderer, scene, camera);
+    holdBackground();
     composer.render(dt);
-    pictureCheck.frame(graphics === 'film' || pictureCheck.searching, () => lookAtPicture(renderer.getContext()));
+    // (Only from the examiner's seat. The check takes a picture that is mostly black for a broken one, and
+    // drops parts of it until it is not: with the camera taken off the seat and turned on a dark corner of
+    // the room, that was every picture, and it dropped the shafts of light in the air, and the smoke with them.)
+    pictureCheck.frame((graphics === 'film' || pictureCheck.searching) && !editorCam.on, () =>
+      lookAtPicture(renderer.getContext()),
+    );
   } else {
     pictureCheck.frame(false, () => ({ lit: 1, black: 0, median: 255 }));
     eye.renderScope(renderer, {
@@ -1862,7 +1862,6 @@ Object.assign(window, {
     camera,
     renderer,
     composer,
-    smokeLayers,
     ui,
     resolution,
     lights,

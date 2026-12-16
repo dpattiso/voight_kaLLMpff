@@ -13,7 +13,7 @@ import {
   MACHINE_LAMP,
   gazeIntoWindow,
 } from './EyeRenderer';
-import { type EYE_FAMILIES, EYE_KINDS, EYE_MEASURES, individualLook } from './look';
+import { BROWS_THICKEN, type EYE_FAMILIES, EYE_KINDS, EYE_MEASURES, individualLook } from './look';
 import { IRIS_RADIUS, eyeFragment, numberFrom, ownNumbers } from './eyeShader';
 import { LID_VEIN_SPAN, LID_VEIN_UP, LID_VEINS_TALL, growLidVeins } from './eyeVeins';
 import { growVeins } from './eyeVeins';
@@ -356,9 +356,11 @@ describe('the face round the eye', () => {
       .map(Number);
     // (the lashes stand about a twentieth of the picture apart: a shadow starts half of that wide, and
     // by the time its lash stood a tenth of the picture off it is as wide as the gap, and they have run together)
-    expect(starts).toBeGreaterThan(0.02);
-    expect(starts).toBeLessThan(0.035);
-    expect(starts + grows * 0.1).toBeGreaterThan(0.055);
+    // (They were wider, and ran together sooner: that was asked for, and then was too flat. Each can now be
+    // told from the next for most of its length.)
+    expect(starts).toBeGreaterThan(0.014);
+    expect(starts).toBeLessThan(0.025);
+    expect(starts + grows * 0.1).toBeGreaterThan(0.045);
     // a shadow that has spread is paler by as much: each lash keeps back the same light, however wide its shadow
     expect(cinematic).toContain(
       'kept += keeps * (1.0 - 0.82 * clamp(u, 0.0, 1.0)) / (1.7725 * spread) * exp(-off * off) * within;',
@@ -366,8 +368,9 @@ describe('the face round the eye', () => {
     // (so its darkest, right at the lid, is well short of black, and where they have run together it is a faint even shade)
     // (asked for twice: "too hard", and then "still too harsh")
     const darkest = keeps / (1.7725 * starts);
-    expect(darkest).toBeGreaterThan(0.1);
-    expect(darkest).toBeLessThan(0.22);
+    // (and then "a bit flat": so a little darker than that came to, and still well short of black)
+    expect(darkest).toBeGreaterThan(0.2);
+    expect(darkest).toBeLessThan(0.34);
     expect(keeps * 15).toBeLessThan(0.15);
     // the shadows add, they do not take the darkest of them: no line where two meet
     expect(cinematic).toMatch(
@@ -1382,6 +1385,33 @@ describe("the upper lid's veins", () => {
   });
 });
 
+describe('brows and lashes that go with who the subject is', () => {
+  it('gives an old man a thatch of eyebrow, a man of fifty the usual kind, and a woman of any age the usual kind', () => {
+    const brows = (sex: 'm' | 'f', age: number) => individualLook({ ...DEFAULT_LOOK, sex, age }, 3).brows;
+    expect(brows('m', 0.95)).toBe(1);
+    expect(brows('m', 0.7)).toBeGreaterThan(0.4);
+    expect(brows('m', 0.7)).toBeLessThan(0.6);
+    expect(brows('m', BROWS_THICKEN.from)).toBe(0);
+    expect(brows('m', 0.3)).toBe(0);
+    expect(brows('f', 0.95)).toBe(0);
+    // (what the file says of them is kept)
+    expect(individualLook({ ...DEFAULT_LOOK, sex: 'f', age: 0.3, brows: 0.8 }, 3).brows).toBe(0.8);
+    // broad, with more hairs in it, longer and thicker and less in order
+    expect(eyeFragment).toContain('* (1.0 + 1.3 * uBrowBush) *');
+    expect(eyeFragment).toContain('+ 0.8 * uBrowBush;');
+    expect(eyeFragment).toContain('* (1.0 + (0.3 + 0.9 * r1) * uBrowBush), RUN * 0.95);');
+    const eye = new EyeRenderer();
+    eye.setLook({ ...DEFAULT_LOOK, sex: 'm', age: 0.95 }, 3);
+    expect(eye.uniforms.uBrowBush.value).toBe(1);
+  });
+
+  it('thickens a lash under a full coat of mascara to more than twice what it was', () => {
+    const [, bare, coat] = /float lashThick = ([\d.]+) \+ ([\d.]+) \* uLash;/.exec(eyeFragment)!.map(Number);
+    expect((bare + coat) / bare).toBeGreaterThan(2);
+    expect((bare + coat) / bare).toBeLessThan(2.8);
+  });
+});
+
 describe('hair, seen close', () => {
   it('sheathes each lash in scales, which only the scope right in can make out', () => {
     expect(eyeFragment).toMatch(/const float LASH_SCALES = \d+\.0;/);
@@ -1394,16 +1424,21 @@ describe('hair, seen close', () => {
     expect(eyeFragment).toContain('roomSeenByEye(reflect(vec3(0.0, 0.0, -1.0), nFilm), 0.06)');
     // (far more of it than the smooth fold shows, which would be a sheet of white if it mirrored the window as well)
     const mound =
-      /nFilm\), 0\.06\) \* min\(([\d.]+) \+ ([\d.]+) \* fresnel\(nFilm\.z\), ([\d.]+)\) \* onMound \* film;/.exec(
+      /nFilm\), 0\.06\) \* min\(([\d.]+) \+ ([\d.]+) \* fresnel\(nFilm\.z\), ([\d.]+)\) \* onMound \* film \* CORNER_SHINES;/.exec(
         eyeFragment,
       )!;
-    const fold = /nT\), 0\.25\) \* min\(([\d.]+) \+ fresnel\(nT\.z\), ([\d.]+)\) \* ([\d.]+);/.exec(eyeFragment)!;
+    const fold = /nT\), 0\.25\) \* min\(([\d.]+) \+ fresnel\(nT\.z\), ([\d.]+)\) \* ([\d.]+) \*/.exec(eyeFragment)!;
     expect(Number(mound[3])).toBeGreaterThan(3 * Number(fold[2]) * Number(fold[3]));
     // the lamps lie on it as small hard lights (a high power), bright on the mound and faint on the fold
-    const hard = /lightSpecular\(nFilm, ([\d.]+), shade\) \* \(([\d.]+) \+ ([\d.]+) \* onMound\) \* film;/.exec(
-      eyeFragment,
-    )!;
+    const hard =
+      /lightSpecular\(nFilm, ([\d.]+), shade\) \* \(([\d.]+) \+ ([\d.]+) \* onMound\) \* film \* CORNER_SHINES;/.exec(
+        eyeFragment,
+      )!;
     expect(Number(hard[1])).toBeGreaterThan(200);
+    // (But not much of any of it: it is wet, not glazed. A third or so of the shine it had is left on it.)
+    const shines = Number(/const float CORNER_SHINES = ([\d.]+);/.exec(eyeFragment)![1]);
+    expect(shines).toBeGreaterThan(0.1);
+    expect(shines).toBeLessThan(0.4);
     expect(Number(hard[3])).toBeGreaterThan(8 * Number(hard[2]));
     // the film is uneven, and the mound is lumpier than it was (so that its lobes face every way)
     expect(eyeFragment).toContain(

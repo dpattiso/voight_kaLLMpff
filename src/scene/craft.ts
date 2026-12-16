@@ -432,6 +432,10 @@ export function patrol(onCall: boolean): Design {
             {
               at: [PATROL_LAMPS.bar, 0.69 + PATROL_LAMPS.raised, 0],
               halo: true,
+              // (It stands up off the roof on its bar, to be seen from all round: from ahead as much as from
+              // either side. It was taken for a lamp set in the roof, which the hull hides from anyone below
+              // and ahead of it: and a flyer coming straight on had no halo.)
+              round: true,
               // (a steady light: it does not flash and it does not turn)
               size: 0.13,
               color: PATROL_LAMPS.warm,

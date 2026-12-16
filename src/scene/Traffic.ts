@@ -79,8 +79,9 @@ export function pastBothWindows(points: THREE.Vector3[]): THREE.Vector3[] {
   const carriedOn = (end: THREE.Vector3, before: THREE.Vector3): THREE.Vector3 | undefined => {
     const at = seenOutside(end),
       was = seenOutside(before);
-    // (only an end that is off to the left of the first window, and not yet past the second)
-    if (at.u > -1.5 || at.u <= PAST_BOTH) return undefined;
+    // (only an end that is off to the left of the first window, and not yet past the second; and not one
+    // that is a long way off down the street, which has gone where it was going)
+    if (at.u > -1.5 || at.u <= PAST_BOTH || at.beyond > 200) return undefined;
     // as it was going, where it was going outward; and where it was not, straight on out
     const going = at.u < was.u - 1e-3 ? Math.min((PAST_BOTH - at.u) / (at.u - was.u), 2.5) : 0;
     return outside(
@@ -92,6 +93,217 @@ export function pastBothWindows(points: THREE.Vector3[]): THREE.Vector3[] {
   const first = carriedOn(points[0], points[1]),
     last = carriedOn(points[points.length - 1], points[points.length - 2]);
   return [...(first ? [first] : []), ...points, ...(last ? [last] : [])];
+}
+
+/**
+ * A place in the city that is seen out of the second window, in the room's measure. The city is laid
+ * out along the examiner's line of sight through that window (City.ts): far is how far out along that
+ * line from the wall, across how far to the left of it (to the right, if less than nothing), and
+ * high how high.
+ */
+export function inTheCity(far: number, across: number, high: number): THREE.Vector3 {
+  const alongX = CITY_WINDOW.x - EYE.x,
+    alongZ = WALL.at - EYE.z;
+  const long = Math.hypot(alongX, alongZ);
+  return new THREE.Vector3(
+    CITY_WINDOW.x + (alongX * far + alongZ * across) / long,
+    high,
+    WALL.at + (alongZ * far - alongX * across) / long,
+  );
+}
+/** The same the other way about: how far out a place in the room's measure is, and how far across. */
+export function fromTheCity(at: THREE.Vector3): { far: number; across: number } {
+  const alongX = CITY_WINDOW.x - EYE.x,
+    alongZ = WALL.at - EYE.z;
+  const long = Math.hypot(alongX, alongZ);
+  const x = at.x - CITY_WINDOW.x,
+    z = at.z - WALL.at;
+  return { far: (x * alongX + z * alongZ) / long, across: (x * alongZ - z * alongX) / long };
+}
+/**
+ * The way a great craft goes when it goes off into the city: down the street that the second window
+ * looks along, between the tower opposite and the next one, keeping the middle of it; on past the
+ * tower with the hoarding, which stands in the right-hand side of the street further out; and then
+ * bearing away to the left, over the low roofs there, behind the tall tower that stands beyond the
+ * next one: where it is lost to sight. Each place is how far out, how far across, and how
+ * high: it climbs as it goes, a little under the middle of the window's view all the way, so that it
+ * is seen the whole way out, growing small. (The first few are close together: it sets off slowly.)
+ *   often  how often a great craft that might go this way does (the hauler when it leaves for the
+ *          distance, the barge when it is going by toward that side)
+ */
+export const STREET = {
+  way: [
+    [14, 5, 6],
+    [32, 5, 7.2],
+    [62, 5, 9.3],
+    [110, 4, 12.7],
+    [180, 4, 17.6],
+    [260, 5, 23.2],
+    [328, 6, 28],
+    [366, 14, 31.5],
+    [400, 34, 35],
+    [428, 60, 38],
+  ] as ReadonlyArray<readonly [number, number, number]>,
+  often: 0.5,
+};
+/** That way, in the room's measure; wander: how far to the left of it (or the right), all the way along, this time. */
+export function downTheStreet(wander = 0): THREE.Vector3[] {
+  // (it keeps its own line down the street, and comes back to the one place to go behind the tower)
+  return STREET.way.map(([far, across, high], i) =>
+    inTheCity(far, across + (i < STREET.way.length - 2 ? wander : 0), high),
+  );
+}
+
+/**
+ * The streets of the city that is seen out of the second window, for the ordinary craft that go
+ * along them now and then. They are the open air between its towers (City.ts), in the city's own
+ * measure (how far out, how far across to the left, how high):
+ *   line     where across the main street a craft keeps (the street the window looks down, between
+ *            the tower opposite and the next one): clear of both, and of the tower with the hoarding
+ *   high     how high it flies in the nearer part of that street, and rise: how much higher it is
+ *            by the far end of it
+ *   near     the street's near end, by this building: a craft comes up into it from below the
+ *            window's sill, or down into it from over the window's head (how far out, and how high
+ *            below and above: both out of the window's view)
+ *   over     its far end, for one that climbs out over the top of the view: how far out, how high
+ *   side     the cross street that comes in from the right, behind the tower opposite: how far out
+ *            it runs, how far across it begins (behind that tower, as the examiner looks), and how high
+ *   beyond   the cross street beyond the tower with the hoarding, which runs right across the view
+ *            from behind one near tower to behind the other, over the low roofs there: how far out,
+ *            how far across it ends to either side, and how high (above those roofs and their masts)
+ *   speed    how fast they go, in the room's units a second
+ *   routes   how often each kind of trip is made, out of all of them
+ */
+export const STREETS = {
+  line: [-3, 12],
+  high: [5, 18],
+  rise: [3, 16],
+  near: { far: 20, below: -14, above: 30 },
+  over: { far: 440, high: 132 },
+  side: { far: 251, from: -72, high: [8, 36] },
+  beyond: { far: 392, reach: 105, high: [34, 52] },
+  speed: [20, 36],
+  routes: { street: 0.34, cross: 0.26, corner: 0.4 },
+} as const;
+/** The kinds of trip: along the main street; across the view on the cross street beyond; or one that turns a corner. */
+export type StreetRoute = 'street' | 'cross' | 'corner';
+/**
+ * One trip along the city's streets, as the places it goes through in the city's own measure (how
+ * far out, how far across, how high). No two are alike: which way it goes, where across the street
+ * it keeps, how high it flies and whether it climbs or sinks, and which corner it turns (if it
+ * turns one), are all drawn for the trip. It begins and ends out of sight: behind a tower, below
+ * the window's sill or over its head. draw: where its numbers come from. Also says which corner.
+ */
+export function streetWay(
+  route: StreetRoute,
+  draw: () => number,
+): { way: Array<[number, number, number]>; turns: string } {
+  const r = (lo: number, hi: number) => lo + (hi - lo) * draw();
+  const line = r(STREETS.line[0], STREETS.line[1]);
+  const high = r(STREETS.high[0], STREETS.high[1]);
+  const rise = r(STREETS.rise[0], STREETS.rise[1]);
+  /** (a place is never quite on its line) */
+  const about = (far: number, across: number, up: number): [number, number, number] => [
+    far,
+    across + r(-1.2, 1.2),
+    up + r(-0.8, 0.8),
+  ];
+  // The main street's near end, coming away from this building: up from below the sill, or down from overhead.
+  const nearEnd = (): Array<[number, number, number]> =>
+    draw() < 0.5
+      ? [[STREETS.near.far, line + r(-2, 2), STREETS.near.below], [34, line, -3], about(70, line, high)]
+      : [
+          [STREETS.near.far - 2, line + r(-2, 2), STREETS.near.above],
+          [36, line, 17 + 0.3 * high],
+          about(74, line, high),
+        ];
+  /** the main street, from a place by this building to the far end of it, where the tower with the hoarding is passed */
+  const street = (): Array<[number, number, number]> => [
+    about(150, line, high + 0.35 * rise),
+    about(235, line, high + 0.75 * rise),
+    about(300, Math.max(line, -1), high + rise),
+  ];
+  // (over the low roofs beyond the hoarding, and their masts)
+  const overRoofs = Math.max(high + rise, r(STREETS.beyond.high[0], STREETS.beyond.high[1]));
+  const beyondAt = STREETS.beyond.far + r(-5, 5);
+  /** from the far end of the main street, off along the cross street beyond: to the left (1) or the right (-1) */
+  const turnBeyond = (side: number): Array<[number, number, number]> =>
+    side > 0
+      ? [
+          [334, Math.max(line, -1), overRoofs],
+          [372, Math.max(line, -1) + 4, overRoofs + 0.5],
+          [beyondAt, 30, overRoofs + 1],
+          [beyondAt + 2, 62, overRoofs + r(0, 4)],
+          [beyondAt, STREETS.beyond.reach, overRoofs + r(0, 6)],
+        ]
+      : [
+          [334, Math.max(line, -1), overRoofs],
+          [366, Math.max(line, -1) - 2, overRoofs + 0.5],
+          [beyondAt - 2, -22, overRoofs + 1],
+          [beyondAt, -60, overRoofs + r(0, 4)],
+          [beyondAt - 1, -STREETS.beyond.reach, overRoofs + r(0, 6)],
+        ];
+  /** or up and out over the top of the view */
+  const climbOut = (): Array<[number, number, number]> => [
+    [345, Math.max(line, -1), Math.max(high + rise, 30) + 18],
+    [392, line + r(-4, 4), 86],
+    [STREETS.over.far, line + r(-4, 4), STREETS.over.high],
+  ];
+  /** the cross street that comes in from the right behind the tower opposite, as far as the main street's edge */
+  const sideAt = STREETS.side.far + r(-2, 2);
+  const sideHigh = r(STREETS.side.high[0], STREETS.side.high[1]);
+  const fromSide = (): Array<[number, number, number]> => [
+    [sideAt, STREETS.side.from, sideHigh],
+    [sideAt, -48, sideHigh + r(-1, 1)],
+  ];
+  let way: Array<[number, number, number]>;
+  let turns = '';
+  if (route === 'street') way = [...nearEnd(), ...street(), ...climbOut()];
+  else if (route === 'cross') {
+    // right across the view, from behind one near tower to behind the other, bowing a little as it goes
+    const up = r(STREETS.beyond.high[0], STREETS.beyond.high[1]);
+    const tilt = r(-5, 5);
+    way = [
+      [beyondAt - 1, -STREETS.beyond.reach, up - tilt],
+      [beyondAt + r(-2, 2), -58, up - 0.5 * tilt + r(-1, 1)],
+      [beyondAt + r(-3, 3), -8, up + r(-1.5, 1.5)],
+      [beyondAt + r(-2, 2), 50, up + 0.5 * tilt + r(-1, 1)],
+      [beyondAt, STREETS.beyond.reach, up + tilt],
+    ];
+  } else {
+    const which = draw();
+    if (which < 0.3) {
+      // down the main street from this building, and off along the cross street beyond
+      const side = draw() < 0.5 ? 1 : -1;
+      turns = side > 0 ? 'beyond-left' : 'beyond-right';
+      way = [...nearEnd(), ...street(), ...turnBeyond(side)];
+    } else if (which < 0.65) {
+      // in from the right behind the tower opposite, round its far corner, and up the main street toward this building
+      turns = 'side-toward';
+      way = [
+        ...fromSide(),
+        [sideAt + 1, -27, sideHigh],
+        [245, -9, 0.6 * sideHigh + 0.4 * (high + 0.75 * rise)],
+        about(224, Math.max(line, 0), high + 0.7 * rise),
+        about(150, line, high + 0.35 * rise),
+        ...nearEnd().reverse(),
+      ];
+    } else {
+      // in from the right the same way, and round the other way: off down the main street, and out
+      turns = 'side-away';
+      const out = draw() < 0.5 ? climbOut() : turnBeyond(1);
+      way = [
+        ...fromSide(),
+        [sideAt + 3, -26, sideHigh],
+        [266, -9, 0.5 * (sideHigh + high + rise)],
+        [288, Math.max(line, 0), high + rise],
+        ...out,
+      ];
+    }
+  }
+  // (and any of them is as often flown the other way)
+  if (draw() < 0.5) way.reverse();
+  return { way, turns };
 }
 
 /** What the largest craft now in front of the window is doing to its light. */
@@ -363,12 +575,16 @@ export const BARGE_SWAYS = {
   yaw: THREE.MathUtils.degToRad(1.5),
 };
 
-export const LAMP_GLARE = { reach: 7, strength: 0.34, most: 640 };
+// (inVarnish: the most light a lamp's glare has in the table's reflection: see LampGlares)
+export const LAMP_GLARE = { reach: 7, strength: 0.34, most: 640, inVarnish: 1.6 };
 /**
  * A lamp with a halo: how many times wider its glare is drawn to hold the ring, where in that the
  * ring lies (0 the lamp .. 1 the edge), how fine it is, and how bright beside the lamp's own glare.
  */
-export const LAMP_HALO = { wider: 4.5, at: 0.74, fine: 0.04, strength: 0.085 };
+// (strength 0: the ring is not drawn here any more. It was drawn on the sheet at the window with the lamp's
+// glare, and the wall cut it: with the lamp gone behind the wall, half a ring was left in the window. The
+// lens's own halo, LENS_HALO, is the ring that is seen.)
+export const LAMP_HALO = { wider: 4.5, at: 0.74, fine: 0.04, strength: 0 };
 /**
  * The beams of a police flyer's roof lamps: a red one and a blue, opposite each other, going
  * round. They are too faint in the air outside to be drawn there: but each time one comes round to
@@ -388,10 +604,68 @@ const CITY_SKY = new THREE.Color(...CITY.glow);
 const POLICE_RED = new THREE.Color(1, 0.05, 0.03),
   POLICE_BLUE = new THREE.Color(0.05, 0.2, 1);
 
+/**
+ * From how far round a lamp's glare is seen. A lamp is on a hull, and the hull is in the way of it from
+ * the other side: but the glare is drawn at the window, over the picture, where nothing is in the way
+ * of anything, and has to be told. Each lamp has a way it faces off its hull (lampFacing), and its
+ * glare goes out as the eye goes round behind that: between the two cosines given here, of the angle
+ * between that way and the way to the eye.
+ *   flank   a lamp let into a flank: seen from its own side, and gone as soon as the eye is level with the hull's skin
+ *   set     a lamp set on the nose, the tail, the roof or the belly: seen from square on to the side as well
+ *           as it ever was, and gone a little way round behind
+ *   proud   a lamp that stands up off the hull to be seen from all round (a roof lamp on its bar, a lamp on
+ *           a post): seen from level all the way round, and gone only from well under it, through the hull
+ * The three are told apart by how long the way is (1, 2 and 3; nothing at all: seen from everywhere).
+ */
+export const LAMP_SEEN = {
+  flank: [-0.04, 0.2],
+  set: [-0.3, 0],
+  proud: [-0.75, -0.4],
+} as const;
+/** How far along a hull from its middle (1: its very end) a lamp has to be to count as at its nose or its tail. */
+export const LAMP_AT_AN_END = 0.6;
+/** How much of a lamp's glare an eye sees: what the glare's shader works out (lampGlareVertex), for anything else that needs it. */
+export function lampSeen(out: THREE.Vector3, at: THREE.Vector3, eye: THREE.Vector3): number {
+  const kind = out.lengthSq();
+  if (kind < 0.25) return 1;
+  const turned = out.dot(SEEN_FROM.copy(eye).sub(at).normalize()) / Math.sqrt(kind);
+  const [lo, hi] = kind < 2.25 ? LAMP_SEEN.flank : kind < 6.25 ? LAMP_SEEN.set : LAMP_SEEN.proud;
+  return THREE.MathUtils.smoothstep(turned, lo, hi);
+}
+const SEEN_FROM = new THREE.Vector3();
+/**
+ * Which way a lamp faces off its hull, from where it is on it (both in the craft's own measure: x
+ * forward, y up, z to one flank). box: the hull's own extent. flank: for a lamp let into a flank, which
+ * one (1 or -1). round: it is one that stands proud, to be seen from all round. The way's length says
+ * which kind it is (LAMP_SEEN).
+ */
+export function lampFacing(at: THREE.Vector3, box: THREE.Box3, flank: number, round: boolean): THREE.Vector3 {
+  // where it is on the hull, from the hull's middle, in halves of the hull's own length, height and width
+  const middle = box.getCenter(new THREE.Vector3());
+  const half = box.getSize(new THREE.Vector3()).multiplyScalar(0.5);
+  const on = new THREE.Vector3(
+    (at.x - middle.x) / Math.max(half.x, 1e-3),
+    (at.y - middle.y) / Math.max(half.y, 1e-3),
+    (at.z - middle.z) / Math.max(half.z, 1e-3),
+  );
+  // (One let into a flank, along the hull's length, faces off that flank and is seen from that side. But
+  // one at a corner of the nose or the tail is seen from ahead or astern as well: a head lamp is. That was
+  // not so: a craft coming straight on had no glare on its head lamps, which were taken for flank lamps.)
+  if (flank !== 0 && Math.abs(on.x) < LAMP_AT_AN_END) return new THREE.Vector3(0, 0, flank);
+  // (One that stands up off the roof, or hangs under the belly, faces up or down and nothing else: it is seen
+  // from level whichever side it is toward.)
+  if (round && Math.abs(on.y) > 0.5 && Math.abs(on.y) >= 0.8 * Math.max(Math.abs(on.x), Math.abs(on.z)))
+    return new THREE.Vector3(0, Math.sign(on.y) * 3, 0);
+  // (It faces the way it is furthest out: at the nose, forward; at a corner, between the two.)
+  const way = new THREE.Vector3(on.x * Math.abs(on.x), on.y * Math.abs(on.y), on.z * Math.abs(on.z));
+  if (way.lengthSq() < 1e-6) return new THREE.Vector3();
+  return way.normalize().multiplyScalar(2);
+}
+
 export const lampGlareVertex = /* glsl */ `
 attribute vec3 aLamp;      // where the lamp is
 attribute vec4 aGlow;      // its light, and how far across its glare is out at the lamp
-attribute vec3 aOut;       // which way it faces off its hull (nothing at all, for a lamp that is seen from all round)
+attribute vec3 aOut;       // which way it faces off its hull, and (by how long this is) how far round it is seen from: see LAMP_SEEN
 attribute float aHalo;     // 1 for a lamp with a ring round its glare
 uniform float uSheet;      // where the sheet of air is that the glare is drawn on (z, in the room's own measure)
 varying vec2 vUv;
@@ -401,7 +675,13 @@ void main() {
   vUv = uv;
   vHalo = aHalo;
   // a lamp on the far flank of its hull is hidden by the hull from this eye, and its glare goes with it
-  float faces = dot(aOut, aOut) < 0.25 ? 1.0 : smoothstep(-0.04, 0.2, dot(aOut, normalize(cameraPosition - aLamp)));
+  // (and so is any lamp, by the hull it is on: a tail lamp from ahead, a head lamp from astern, one underneath from above)
+  float kind = dot(aOut, aOut);
+  float turned = dot(aOut / max(sqrt(kind), 1e-4), normalize(cameraPosition - aLamp));
+  float faces = kind < 0.25 ? 1.0
+    : kind < 2.25 ? smoothstep(-0.04, 0.2, turned)
+    : kind < 6.25 ? smoothstep(${LAMP_SEEN.set[0].toFixed(2)}, ${LAMP_SEEN.set[1].toFixed(2)}, turned)
+    : smoothstep(${LAMP_SEEN.proud[0].toFixed(2)}, ${LAMP_SEEN.proud[1].toFixed(2)}, turned);
   vGlow = aGlow.rgb * faces;
   // where the line from this eye to the lamp goes through the sheet, and how much nearer that is (as glareVertex)
   float shrink = clamp((cameraPosition.z - uSheet) / max(cameraPosition.z - aLamp.z, 1e-3), 0.0, 1.0);
@@ -416,6 +696,7 @@ precision highp float;
 varying vec2 vUv;
 varying vec3 vGlow;
 varying float vHalo;
+uniform float uMost;       // the most light it may have (see LampGlares)
 void main() {
   vec2 c = vUv * 2.0 - 1.0;
   float r2 = dot(c, c);
@@ -435,9 +716,9 @@ void main() {
     float lum = dot(vGlow, vec3(0.3, 0.5, 0.2));
     col += HALO_STRENGTH * lum * (ring * vec3(1.0, 0.16, 0.10) + 0.35 * within * vec3(0.9, 0.75, 0.6));
     // (and the air inside the ring is a little lit)
-    col += 0.012 * vGlow * smoothstep(HALO_AT, 0.0, r);
+    col += 0.012 * step(0.0001, HALO_STRENGTH) * vGlow * smoothstep(HALO_AT, 0.0, r);
   }
-  gl_FragColor = vec4(col, 1.0);
+  gl_FragColor = vec4(min(col, vec3(uMost)), 1.0);
 }
 `;
 
@@ -456,7 +737,23 @@ const HALO_DEFINES = `
  *   fine      how fine its line is, as a share of its radius
  *   strength  how bright it is, for a lamp as bright as the police's roof light
  */
-export const LENS_HALO = { radius: 0.2, fine: 0.045, strength: 0.05, from: 0.2, whole: 0.75 };
+export const LENS_HALO = {
+  radius: 0.2,
+  fine: 0.045,
+  strength: 0.05,
+  from: 0.2,
+  whole: 0.75,
+  // how much wider than tall the ring is
+  wide: 1.9,
+  // how far beyond the glass the lamp is when its halo begins to go, and when it has gone: it fades as the
+  // flyer goes off into the distance, and is not there one moment and gone the next
+  // (far enough out that one coming in from the distance has it for most of its way)
+  fades: [110, 230] as const,
+  // an end of a flyer's way that is further beyond the glass than this is a far one: the halo comes up or goes there
+  farEnd: 40,
+  // how many lamps can have one at once: each flyer with such a lamp has its own
+  most: 4,
+};
 class LensHalo {
   /** Where the lamp is, and its light (nothing, when it is dark). */
   readonly at = new THREE.Vector3();
@@ -467,11 +764,13 @@ class LensHalo {
    * table. A lens makes a halo round a light it can see. With the lamp behind the machine there is no
    * light in the lens to make one of, and none is drawn.
    */
-  readonly occluders: THREE.Object3D[] = [];
+  readonly occluders: THREE.Object3D[];
   private readonly ray = new THREE.Raycaster();
   private readonly toLamp = new THREE.Vector3();
   private readonly inPicture = new THREE.Vector3();
-  constructor() {
+  /** occluders: given, when there are several halos and what stands in the way is the same for all of them. */
+  constructor(occluders: THREE.Object3D[] = []) {
+    this.occluders = occluders;
     this.mesh = new THREE.Mesh(
       new THREE.PlaneGeometry(2, 2),
       new THREE.ShaderMaterial({
@@ -488,7 +787,8 @@ class LensHalo {
             vC = position.xy;
             vec4 lamp = projectionMatrix * viewMatrix * vec4(uAt, 1.0);
             // (a square about the lamp, a fixed size in the picture whatever the lamp's distance)
-            vec2 half_ = 1.25 * uRadius * 2.0 * vec2(projectionMatrix[0][0] / projectionMatrix[1][1], 1.0);
+            // (wider than it is tall: the lens that makes it squeezes the picture, and its rings are ovals)
+            vec2 half_ = 1.25 * uRadius * 2.0 * vec2(${LENS_HALO.wide.toFixed(2)} * projectionMatrix[0][0] / projectionMatrix[1][1], 1.0);
             gl_Position = vec4(lamp.xy / lamp.w + position.xy * half_, 0.0, 1.0);
             if (lamp.w <= 0.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
           }`,
@@ -619,6 +919,8 @@ class LampGlares {
   private readonly halo = new THREE.InstancedBufferAttribute(new Float32Array(LAMP_GLARE.most), 1);
   /** How many are being drawn. */
   count = 0;
+  /** The camera the table's reflection is drawn with (Table.mirrorCamera), if there is one. */
+  mirrored?: THREE.Camera;
 
   constructor() {
     const geometry = new THREE.InstancedBufferGeometry();
@@ -640,12 +942,19 @@ class LampGlares {
       new THREE.ShaderMaterial({
         vertexShader: HALO_DEFINES + lampGlareVertex,
         fragmentShader: HALO_DEFINES + lampGlareFragment,
-        uniforms: { uSheet: { value: GLARE_SHEET.z } },
+        uniforms: { uSheet: { value: GLARE_SHEET.z }, uMost: { value: 1e6 } },
         transparent: true,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       }),
     );
+    // In the table's varnish a lamp is held down to what a dull mirror can show of it. The table's picture
+    // of the room is blurred, more the further off a thing is, and a lamp is many times brighter than
+    // anything round it: blurred, its light spread into the reflection of whatever stood beside it, and
+    // was seen in the wood under the machine, which is in the way of it.
+    this.mesh.onBeforeRender = (_renderer, _scene, camera) => {
+      this.mesh.material.uniforms.uMost.value = camera === this.mirrored ? LAMP_GLARE.inVarnish : 1e6;
+    };
     // (they are wherever their lamps are, which is not where this stands)
     this.mesh.frustumCulled = false;
     // before the window's own sheet, which has the blind painted on it: the blind is in front of them
@@ -707,10 +1016,19 @@ void main() {
 
 interface Craft {
   root: THREE.Group;
+  /** It is behind one of the city's towers just now, as the examiner sees it: its lamps' glare is not drawn. */
+  behind?: boolean;
+  /** Whether its way begins, and ends, a long way off: where its halo (if it has one) comes up, and goes. */
+  haloEnds?: [boolean, boolean];
+  /** Which of the halos is its own, this frame (see Traffic.halos). */
+  haloIs?: number;
   bodies: THREE.ShaderMaterial[];
   ghosts: THREE.Mesh[];
-  /** faces: which flank a lamp is on (1 or -1 along the craft's width), or 0 for one on the centre line, seen from both sides. */
-  lamps: Array<{ mesh: THREE.Mesh; flash: number; phase: number; faces: number; halo: boolean }>;
+  /**
+   * faces: which flank a lamp is let into (1 or -1 along the craft's width), or 0 for one that is not. out: which
+   * way it faces off the hull, in the craft's own measure, and from how far round it is seen (lampFacing).
+   */
+  lamps: Array<{ mesh: THREE.Mesh; flash: number; phase: number; faces: number; halo: boolean; out: THREE.Vector3 }>;
   path: THREE.CatmullRomCurve3;
   t: number;
   duration: number;
@@ -820,6 +1138,8 @@ export const BETWEEN_CRAFT = {
   bunches: 0.25,
   middle: [12, 40],
   farLanes: 2,
+  // (and down in the city's streets, as the second window has them, one in a minute or so)
+  street: [40, 100],
 };
 
 /** How much the barge moves as it rides the air: how far it heaves (in the scene's units), and how far it rolls and pitches (radians). */
@@ -880,22 +1200,38 @@ function visitPoint(visit: Visit, clock: number, into: THREE.Vector3): THREE.Vec
 const TRIES = { near: 6, middle: 6, far: 40, great: 12, patrol: 10 };
 
 /** How a police flyer goes by: past the window; out of the distance to it; or from it away into the distance. */
-export type PatrolFlight = 'pass' | 'arrive' | 'depart';
+export type PatrolFlight = 'pass' | 'arrive' | 'depart' | 'street';
 /**
  * The police: how long between one and the next (seconds, at the usual density of traffic); how many
  * of them have their roof lamps going; how many go past, and how many come on out of the distance
  * (the rest go away into it); and how long a pass takes from end to end, and a flight to or from far off.
+ * And some go by the window and off down the street of the city, the way the hauler and the barge go
+ * (STREET), or come up it and go by: `street` is how many, `streetStretch` how long one is over each
+ * stretch of that way, and `streetBeyond` how far out from the glass it goes by.
  */
 export const PATROLS = {
   every: [70, 170],
   onCall: 0.45,
-  pass: 0.45,
-  arrives: 0.25,
+  pass: 0.4,
+  arrives: 0.22,
+  street: 0.18,
   passes: [8, 11],
   farFlight: [12, 16],
+  streetStretch: [1.7, 2.2],
+  // where round the corner into the street its way is laid (0 the last of the pass .. 1 the street's second place)
+  streetCorner: [0.2, 0.38, 0.56, 0.76],
+  streetBeyond: [4.2, 6],
 };
 
+/** How far beyond the glass a craft has to be before it is asked whether a building hides it: nothing stands nearer. */
+export const HIDDEN_BEYOND = 60;
+
 export class Traffic {
+  /**
+   * Whether something out there is hidden from an eye by what stands in the city (City.hides): given
+   * by whoever builds both. Without it nothing is.
+   */
+  hidden?: (from: THREE.Vector3, at: THREE.Vector3) => boolean;
   readonly group = new THREE.Group();
   readonly shadow: TrafficShadow = { amount: 0, x: 0, y: 0, dir: 1, size: 1, boxy: 0, cover: 0 };
   /** A searchlight playing on the window: how bright in the room, and from which side. */
@@ -947,12 +1283,26 @@ export class Traffic {
   /** The ring a lens makes round the police's roof light (see LensHalo). Not to be mirrored in anything: it is in the lens. */
   readonly halo = new LensHalo();
   /**
+   * The halos, one for each flyer that has a lamp to make one: `halo` is the first of them. (There was the
+   * one, and it went to the brightest lamp: with two police flyers in sight only one had a halo, and it
+   * jumped to the other when the first had gone.)
+   */
+  readonly halos: LensHalo[] = [
+    this.halo,
+    ...Array.from({ length: LENS_HALO.most - 1 }, () => new LensHalo(this.halo.occluders)),
+  ];
+  /**
    * The police's beams in the room at this moment: their light (red, or blue, or between flashes
    * nothing), and where in the room's measure it is coming from (the flyer it belongs to).
    */
   readonly police = { light: new THREE.Color(0, 0, 0), from: new THREE.Vector3(), open: 1 };
   private policeOpen = 0;
   private policeWeight = 0;
+  /**
+   * Whether the great craft that has been called for is to go off down the street of the city (see
+   * STREET): told so, or told not, or (left unsaid) as it falls out.
+   */
+  private intoTheCity: boolean | undefined;
 
   private serials = 1;
   private readonly sights: Sight[] = [];
@@ -997,7 +1347,7 @@ export class Traffic {
   }
   private readonly sightAt: THREE.Vector3[] = [];
 
-  constructor(private readonly rng: Rng = Math.random) {
+  constructor(private rng: Rng = Math.random) {
     this.nextNear = 4 + 5 * rng();
     this.nextMiddle = 2 + 4 * rng();
     this.nextHauler = HAULER_EVERY * (0.7 + 0.3 * rng());
@@ -1005,6 +1355,9 @@ export class Traffic {
     // (a seeded sky has seeded police; any other has whatever comes)
     this.policeRng = rng === Math.random ? Math.random : seededRng(40991);
     this.nextPatrol = PATROLS.every[0] * (0.3 + 0.7 * this.policeRng());
+    // (and the streets' own traffic has its own numbers too: what goes by this building is as it was without it)
+    this.streetRng = rng === Math.random ? Math.random : seededRng(77213);
+    this.nextStreet = 12 + 40 * this.streetRng();
     this.group.add(this.glares.mesh);
     // the far lanes are never empty
     for (let i = 0; i < BETWEEN_CRAFT.farLanes; i++) this.launchFar(rng());
@@ -1051,6 +1404,9 @@ export class Traffic {
         this.group.add(mesh);
       }
     }
+    // (the hull's own extent: what its lamps are on, and face off)
+    if (!geometry.boundingBox) geometry.computeBoundingBox();
+    const hullBox = geometry.boundingBox!;
     const lamps: Craft['lamps'] = [];
     const lamp = (
       at: [number, number, number],
@@ -1066,12 +1422,14 @@ export class Traffic {
       mesh.scale.setScalar(size);
       root.add(mesh);
       // (each begins its flashing where it likes, unless it has been told when: lamps that take turns have)
+      const faces = !round && Math.abs(at[2]) > 0.02 ? Math.sign(at[2]) : 0;
       lamps.push({
         mesh,
         flash,
         phase: phase ?? this.rng() * 6.283,
-        faces: !round && Math.abs(at[2]) > 0.02 ? Math.sign(at[2]) : 0,
+        faces,
         halo,
+        out: lampFacing(mesh.position, hullBox, faces, round),
       });
     };
     /** The same lamp on both flanks: these are solid craft, and are seen from every side. */
@@ -1245,7 +1603,14 @@ export class Traffic {
     const v = between(-0.3, 0.3);
     const drawn = rng();
     const flight =
-      asked ?? (drawn < PATROLS.pass ? 'pass' : drawn < PATROLS.pass + PATROLS.arrives ? 'arrive' : 'depart');
+      asked ??
+      (drawn < PATROLS.pass
+        ? 'pass'
+        : drawn < PATROLS.pass + PATROLS.arrives
+          ? 'arrive'
+          : drawn < PATROLS.pass + PATROLS.arrives + PATROLS.street
+            ? 'street'
+            : 'depart');
     // (one going away into the distance has its lamps going: that is what is watched of it)
     const design = onCall || flight === 'depart' ? this.patrolOnCall : this.patrolQuiet;
     // Each of these is laid through places that are not evenly spaced, and the craft takes as long
@@ -1265,6 +1630,43 @@ export class Traffic {
           outside(4.8 * dir, v + 0.5, beyond + 8),
         ],
         between(PATROLS.passes[0], PATROLS.passes[1]),
+      );
+    }
+    if (flight === 'street') {
+      // By the first window toward the second, close to, and then out from the building and away down the
+      // street the second window looks along, the way the great craft go: watched from that window, growing
+      // small, until it goes behind the tower. Or (half of them) the same way the other way about: up the
+      // street out of the city, and by. (Laid as the barge's is: short stretches before the window, where
+      // it goes slowly, and longer and longer ones down the street.)
+      const beyond = between(PATROLS.streetBeyond[0], PATROLS.streetBeyond[1]);
+      const street = downTheStreet(between(-3, 3));
+      const last = outside(-1.8, v + 0.05, beyond + 0.6);
+      // The corner, from along the building into the street: half a right angle and more. It is taken wide and
+      // slowly: round a curve from the last of the pass to the second place in the street, by way of the first
+      // (which is the corner itself, and is not gone through), in short stretches; and then it picks up speed
+      // by degrees, the stretches lengthening. (It went straight to the street's first place and turned there,
+      // at the pace it had: fifty degrees in a couple of seconds, which a thing that size does not do.)
+      const round = (t: number) =>
+        last
+          .clone()
+          .multiplyScalar((1 - t) * (1 - t))
+          .addScaledVector(street[0], 2 * t * (1 - t))
+          .addScaledVector(street[1], t * t);
+      const way = [
+        outside(3.6, v - 0.05, beyond + 2.5),
+        outside(1.8, v, beyond + 0.4),
+        outside(0, v + 0.02, beyond),
+        last,
+        ...PATROLS.streetCorner.map(round),
+        street[1],
+        street[1].clone().lerp(street[2], 0.35),
+        ...street.slice(2),
+      ];
+      if (dir > 0) way.reverse();
+      return !!this.launchIfClear(
+        design,
+        way,
+        between(PATROLS.streetStretch[0], PATROLS.streetStretch[1]) * (way.length - 1),
       );
     }
     // out of the distance, head on (all that is seen of it for a long while is its lamps), slowing as it
@@ -1323,6 +1725,41 @@ export class Traffic {
         cross * 4.4,
         { near: true, cross },
       );
+    }
+  }
+
+  // ---------- the city's streets ----------
+  private readonly streetRng: Rng;
+  private nextStreet: number;
+  /** How many craft have been sent along the city's streets, of each kind of trip. */
+  readonly streetTrips: Record<StreetRoute, number> = { street: 0, cross: 0, corner: 0 };
+
+  /**
+   * Send an ordinary craft along one of the city's streets (STREETS), where the second window sees
+   * it: this kind of trip, or whichever falls out. Says whether one went (there may be no room).
+   */
+  sendStreetCar(route?: StreetRoute): boolean {
+    // (everything about it is drawn from the streets' own numbers)
+    const main = this.rng;
+    this.rng = this.streetRng;
+    try {
+      const drawn = this.rng();
+      const kind: StreetRoute =
+        route ??
+        (drawn < STREETS.routes.street
+          ? 'street'
+          : drawn < STREETS.routes.street + STREETS.routes.cross
+            ? 'cross'
+            : 'corner');
+      const points = streetWay(kind, this.rng).way.map(([far, across, high]) => inTheCity(far, across, high));
+      const long = new THREE.CatmullRomCurve3(points, false, 'centripetal').getLength();
+      const craft = this.launchIfClear(this.pick(), points, long / this.between(STREETS.speed[0], STREETS.speed[1]), {
+        asLaid: true,
+      });
+      if (craft) this.streetTrips[kind]++;
+      return !!craft;
+    } finally {
+      this.rng = main;
     }
   }
 
@@ -1407,8 +1844,9 @@ export class Traffic {
    * front of the building, and leaves along another: from the side, from
    * below or out of the murk, and off to either side, up, down or away.
    */
-  sendHauler(): void {
+  sendHauler(intoTheCity?: boolean): void {
     if (this.craft.some((c) => c.hauler)) return; // one great craft at a time
+    this.intoTheCity = intoTheCity;
     this.waiting = 'hauler';
     this.tryAgainAt = this.time;
     this.callWaiting();
@@ -1465,8 +1903,12 @@ export class Traffic {
     const side = this.rng() < 0.5 ? -1 : 1;
     const to = this.rng();
     const away = to >= 0.74;
-    const leave =
-      to < 0.36
+    // (When it leaves for the distance, as often as not the distance is the city: it goes round the
+    // corner of the building and off down the street that the second window looks along.)
+    const street = this.intoTheCity ?? (away && this.rng() < STREET.often);
+    const leave = street
+      ? [rest, ...downTheStreet(this.between(-3, 3))]
+      : to < 0.36
         ? [
             rest,
             outside(u2 + this.between(1.1, 1.6) * side, v2 + this.between(-0.25, 0.3), beyond2 + this.between(0.3, 2)),
@@ -1517,7 +1959,10 @@ export class Traffic {
       sweeps: this.rng() < 0.3 ? 2 : 1,
       arriveFor: (far ? this.between(10, 14) : this.between(6.5, 11)) * (length(arrive) / arriveShort),
       hoverFor: this.between(6.5, 11),
-      leaveFor: (away ? this.between(9, 13) : this.between(6, 10)) * (length(leave) / leaveShort),
+      // (down the street it is a long way, and it is watched going)
+      leaveFor:
+        (street ? this.between(19, 25) : away ? this.between(9, 13) : this.between(6, 10)) *
+        (length(leave) / leaveShort),
       clock: 0,
       phase: this.rng() * 6.283,
       yaw: 0,
@@ -1542,27 +1987,43 @@ export class Traffic {
   }
 
   /** Bring the advertising barge past now. */
-  sendBarge(): void {
+  sendBarge(intoTheCity?: boolean): void {
     if (this.craft.some((c) => c.hauler)) return;
+    this.intoTheCity = intoTheCity;
     this.waiting = 'barge';
     this.tryAgainAt = this.time;
     this.callWaiting();
   }
 
   private tryBarge(): boolean {
-    const dir = this.rng() < 0.5 ? -1 : 1;
+    let dir = this.rng() < 0.5 ? -1 : 1;
     // No two passes are at one height, or quite level: it comes by a little higher or lower,
     // and climbs or sinks a shade on the way across.
     const v = this.between(-0.26, 0.18);
     const slope = this.between(-0.07, 0.07);
+    const from = this.between(10.5, 12),
+      middle = outside(this.between(-0.2, 0.2), v + this.between(-0.04, 0.04), this.between(10, 11)),
+      to = this.between(10.5, 12),
+      takes = this.between(18, 24);
+    // Going by toward the second window, as often as not it does not go on along the building: it
+    // turns out from it and off down the street of the city, and is watched from that window until the
+    // tower with the hoarding hides it.
+    const street = this.intoTheCity ?? (dir < 0 && this.rng() < STREET.often);
+    if (street) {
+      dir = -1;
+      // (A craft is as long over each stretch of its way as over any other. So before the window, where it
+      // goes at its usual pace, the way is laid in short stretches; and down the street in longer and longer.)
+      const middleOut = WINDOW.z - middle.z;
+      const pass = [3.5, 1.75, 0, -1.75].map((u) =>
+        u === 0 ? middle : outside(u, v + (slope * u) / 3.5, THREE.MathUtils.lerp(middleOut, from, Math.abs(u) / 3.5)),
+      );
+      const way = [...pass, ...downTheStreet(this.between(-3, 3))];
+      return !!this.launchIfClear('barge', way, (takes / 4) * (way.length - 1), { heading: dir });
+    }
     return !!this.launchIfClear(
       'barge',
-      [
-        outside(-3.5 * dir, v - slope, this.between(10.5, 12)),
-        outside(this.between(-0.2, 0.2), v + this.between(-0.04, 0.04), this.between(10, 11)),
-        outside(3.5 * dir, v + slope, this.between(10.5, 12)),
-      ],
-      this.between(18, 24),
+      [outside(-3.5 * dir, v - slope, from), middle, outside(3.5 * dir, v + slope, to)],
+      takes,
       {
         heading: dir,
       },
@@ -1626,11 +2087,12 @@ export class Traffic {
     design: Design | 'hauler' | 'barge',
     points: THREE.Vector3[],
     duration: number,
-    opts: { near?: boolean; loops?: boolean; start?: number; cross?: number; heading?: number } = {},
+    opts: { near?: boolean; loops?: boolean; start?: number; cross?: number; heading?: number; asLaid?: boolean } = {},
   ): Craft | undefined {
     // (a way that begins or ends in the second window's view is carried on past it; and since a craft
-    // takes as long over each stretch of its way as over any other, it is given that much longer for it)
-    if (!opts.loops && opts.start === undefined) {
+    // takes as long over each stretch of its way as over any other, it is given that much longer for it.
+    // A way through the city's streets is laid from end to end already, and is left as it is.)
+    if (!opts.loops && opts.start === undefined && !opts.asLaid) {
       const longer = pastBothWindows(points);
       duration *= (longer.length - 1) / (points.length - 1);
       points = longer;
@@ -1691,6 +2153,13 @@ export class Traffic {
         this.nextMiddle =
           this.time +
           (this.launchMiddle() ? this.between(BETWEEN_CRAFT.middle[0], BETWEEN_CRAFT.middle[1]) / busy : 0.7);
+      // (and now and then something goes along one of the city's streets, out of the second window)
+      if (this.time > this.nextStreet)
+        this.nextStreet =
+          this.time +
+          (this.sendStreetCar()
+            ? (BETWEEN_CRAFT.street[0] + (BETWEEN_CRAFT.street[1] - BETWEEN_CRAFT.street[0]) * this.streetRng()) / busy
+            : 2);
       if (this.time > this.nextHauler) {
         if (this.craft.some((c) => c.hauler)) {
           // (a barge is going by: the hauler holds off until it has gone, and does not miss its round for it)
@@ -1724,7 +2193,8 @@ export class Traffic {
     this.beam.level = 0;
     this.glow.setRGB(0, 0, 0);
     this.police.light.setRGB(0, 0, 0);
-    this.halo.light.setRGB(0, 0, 0);
+    for (const halo of this.halos) halo.light.setRGB(0, 0, 0);
+    let haloed = 0;
     this.police.from.set(0, 0, 0);
     this.policeWeight = 0;
     this.policeOpen = 0;
@@ -1763,24 +2233,45 @@ export class Traffic {
         // (far off there is no telling the lit side from the dark: it is all haze)
         (body.uniforms.uGlow.value as THREE.Color).copy(hazed).multiplyScalar(1 - haze * haze);
       }
+      // (A craft that has gone off among the city's towers is behind one of them sooner or later. The
+      // craft itself is hidden by the tower, as anything is; but its lamps' glare is drawn at the window,
+      // over the picture, and has to be told.)
+      c.haloIs = undefined;
+      c.behind = !!this.hidden && c.root.position.z < WINDOW.z - HIDDEN_BEYOND && this.hidden(EYE, c.root.position);
       for (const lamp of c.lamps) {
         lamp.mesh.visible = lamp.flash === 0 || Math.sin(this.time * lamp.flash * 6.283 + lamp.phase) > 0.2;
-        if (!lamp.mesh.visible) continue;
+        if (!lamp.mesh.visible || c.behind) continue;
         // its glare, at the window (see lampGlareVertex)
         this.lampAt.copy(lamp.mesh.position).applyQuaternion(c.root.quaternion).add(c.root.position);
         this.glares.add(
           this.lampAt,
           (lamp.mesh.material as THREE.MeshBasicMaterial).color,
           lamp.mesh.scale.x,
-          lamp.faces === 0 ? undefined : this.lampOut.set(0, 0, lamp.faces).applyQuaternion(c.root.quaternion),
+          this.lampOut.copy(lamp.out).applyQuaternion(c.root.quaternion),
           lamp.halo,
         );
         // (the brightest such lamp that is lit has the lens's halo)
         if (lamp.halo) {
           const light = (lamp.mesh.material as THREE.MeshBasicMaterial).color;
-          if (light.r + light.g + light.b > this.halo.light.r + this.halo.light.g + this.halo.light.b) {
-            this.halo.light.copy(light);
-            this.halo.at.copy(this.lampAt);
+          // (as much of it as this eye sees of the lamp: a lamp that the hull hides has no halo either)
+          c.haloEnds ??= [
+            WINDOW.z - c.path.getPoint(0).z > LENS_HALO.farEnd,
+            WINDOW.z - c.path.getPoint(1).z > LENS_HALO.farEnd,
+          ];
+          const seen =
+            lampSeen(this.lampOut, this.lampAt, EYE) *
+            (1 - THREE.MathUtils.smoothstep(WINDOW.z - this.lampAt.z, LENS_HALO.fades[0], LENS_HALO.fades[1])) *
+            // (And where its way begins or ends a long way off, it comes up over the first of it and goes
+            // over the last: it is not there one moment and gone the next. One that comes in out of the
+            // distance and ends at the building has its halo all the way in.)
+            (c.haloEnds[0] ? THREE.MathUtils.smoothstep(c.t, 0.0, 0.1) : 1) *
+            (c.haloEnds[1] ? 1 - THREE.MathUtils.smoothstep(c.t, 0.88, 0.99) : 1);
+          // (each flyer's own halo: round the brightest of its lamps that make one)
+          const mine = this.halos[c.haloIs ?? haloed];
+          if (mine && (light.r + light.g + light.b) * seen > mine.light.r + mine.light.g + mine.light.b) {
+            if (c.haloIs === undefined) c.haloIs = haloed++;
+            mine.light.copy(light).multiplyScalar(seen);
+            mine.at.copy(this.lampAt);
           }
         }
       }
@@ -1885,7 +2376,7 @@ export class Traffic {
         const hit = Math.exp(-(off * off) / 0.035) * Math.exp(-(tilt * tilt) / 0.12);
         // the glare is the lamp's own (it stands where the lamp is, and is drawn in line with it at the window:
         // see glareVertex), and swells as the beam comes round
-        b.glare.visible = hit > 0.01;
+        b.glare.visible = hit > 0.01 && !c.behind;
         b.glare.position.copy(this.ahead);
         b.glare.scale.setScalar(2.5 + 15.0 * hit);
         b.glare.material.uniforms.uLevel.value = hit;

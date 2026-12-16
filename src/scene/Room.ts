@@ -152,6 +152,78 @@ void main() {
  */
 export const LAMP_OUTSIDE = { beyond: [44, 31, 19], span: 2.7, hides: 0.9, bright: 0.5 };
 
+/**
+ * The bars outside each window, which are round steel. How thick (of WINDOW_FIT.bar); how far into the
+ * wall's thickness their ends are let in (of the wall's depth); how far out from there they stand where
+ * they go straight across; and how long the bend is that takes them out to it.
+ */
+export const WINDOW_BARS = { round: 0.6, seated: 0.22, stands: 0.46, bend: 0.55 };
+/**
+ * What lights them, and how much: the street's glow at the second window; the lights of what flies by; the
+ * police's lamps; and the room's own light, on the side of them that is toward the room.
+ */
+export const BARS_LIT = { street: 5, passing: 1.2, police: 2.4, room: 1.6 };
+/** A bar's way from one side of the opening to the other: out from the lining in a bend, straight across, and in again. */
+export function barWay(from: THREE.Vector3, to: THREE.Vector3): THREE.CurvePath<THREE.Vector3> {
+  const along = to.clone().sub(from).normalize().multiplyScalar(WINDOW_BARS.bend);
+  const out = new THREE.Vector3(0, 0, -WINDOW_BARS.stands);
+  const a = from.clone().add(out),
+    b = to.clone().add(out);
+  const way = new THREE.CurvePath<THREE.Vector3>();
+  way.add(new THREE.QuadraticBezierCurve3(from.clone(), a, a.clone().add(along)));
+  way.add(new THREE.LineCurve3(a.clone().add(along), b.clone().sub(along)));
+  way.add(new THREE.QuadraticBezierCurve3(b.clone().sub(along), b, to.clone()));
+  return way;
+}
+/** The steel they are made of: lit by what applyLight gives it (see there), and by nothing else. city: at the second window. */
+function barSteel(city: boolean): THREE.ShaderMaterial {
+  const steel = new THREE.ShaderMaterial({
+    uniforms: {
+      uOutside: { value: new THREE.Color(0, 0, 0) },
+      uOutsideFrom: { value: new THREE.Vector3(0, 0, -1) },
+      uPolice: { value: new THREE.Color(0, 0, 0) },
+      uPoliceAt: { value: new THREE.Vector3(0, 0, -30) },
+      uRoom: { value: new THREE.Color(0, 0, 0) },
+    },
+    vertexShader: /* glsl */ `
+      varying vec3 vN;
+      varying vec3 vAt;
+      void main() {
+        vN = normalize(mat3(modelMatrix) * normal);
+        vec4 at = modelMatrix * vec4(position, 1.0);
+        vAt = at.xyz;
+        gl_Position = projectionMatrix * viewMatrix * at;
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uOutside;
+      uniform vec3 uOutsideFrom;
+      uniform vec3 uPolice;
+      uniform vec3 uPoliceAt;
+      uniform vec3 uRoom;
+      varying vec3 vN;
+      varying vec3 vAt;
+      const vec3 STEEL = vec3(0.15, 0.16, 0.17);
+      // what one light does to it: dull where it faces the light, and a line of shine along it
+      vec3 litBy(vec3 n, vec3 v, vec3 to, vec3 light) {
+        float facing = max(dot(n, to), 0.0);
+        float shine = pow(max(dot(n, normalize(to + v)), 0.0), 28.0) * step(0.0, dot(n, to));
+        return light * (STEEL * facing + 0.3 * shine);
+      }
+      void main() {
+        vec3 n = normalize(vN);
+        vec3 v = normalize(cameraPosition - vAt);
+        vec3 col = litBy(n, v, normalize(uOutsideFrom), uOutside);
+        col += litBy(n, v, normalize(uPoliceAt - vAt), uPolice);
+        // (the room's light is on the side of it that is toward the room)
+        col += uRoom * STEEL * (0.25 + 0.75 * smoothstep(-0.3, 1.0, n.z));
+        gl_FragColor = vec4(col, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  });
+  steel.userData.city = city;
+  return steel;
+}
 export const WINDOW_FIT = { deep: WALL.deep, frame: 0.34, sill: 0.72, bar: 0.11, upright: 0.08, across: 0.3 };
 
 /**
@@ -244,12 +316,42 @@ const COOL = new THREE.Color(0xdfeaff);
 
 /** How bright the police's beams are in the room beside the window's own light (which is 1). */
 export const POLICE_IN_ROOM = 4.5;
+/** How much of that is left while the flyer is behind the wall, beside a window or between the two. */
+export const POLICE_BEHIND_THE_WALL = 0.2;
 /**
  * The lamp that is the police's beams in the room: what it is turned toward (the middle of the
  * office, at about the height of the table: it is moved across with the flyer), and how wide it
  * throws (the half-angle of its cone, in radians: wide enough to take in the room from just outside).
  */
 export const POLICE_LAMP = { aim: [0, 1.5, 4] as [number, number, number], spread: 1.1 };
+/**
+ * What the police's lamp works its shadows out over, for a lamp so far from the middle of the room: how
+ * wide it throws (no wider than takes in the room: `takesIn` is how far from its middle the room goes),
+ * and from how near to how far (`deep` to either side of the room's middle). A flyer coming out of the
+ * distance has its lamp eighty and more beyond the glass. Its shadows were worked out to ninety from the
+ * lamp, and as wide as for a lamp at the glass: so from far off the machine was past the end of them, or a
+ * few blocks of them across, and threw no shadow. The lamp shone on the table in front of the machine,
+ * straight through it, and its glint lay in the wood at the machine's foot.
+ */
+// (And `slack`: how far behind a thing its shadow begins, in the room's own measure, at the middle of the room.
+// A shadow is told by depths from the lamp, and those are not evenly spread: with the shadows begun a
+// unit from the lamp, as they were, the slack that was allowed came to a unit or two of the room at the
+// table. So the lamp shone that far in under the front of the machine, and of everything else on the table.
+// The shadows begin now as far from the lamp as they can, which is some way short of the wall (toWall: how
+// far the lamp is beyond the wall's outer face), and the slack is reckoned for the depths as they are.)
+export const POLICE_SHADOWS = { takesIn: 26, deep: 34, slack: 0.1 };
+export function policeShadows(far: number, toWall = 0): { spread: number; near: number; far: number; bias: number } {
+  const near = Math.max(0.5, 0.5 * toWall, far - POLICE_SHADOWS.deep);
+  const end = far + POLICE_SHADOWS.deep;
+  const at = Math.max(far, near + 1);
+  return {
+    spread: Math.min(POLICE_LAMP.spread, Math.atan(POLICE_SHADOWS.takesIn / Math.max(far, 1))),
+    near,
+    far: end,
+    // (how much of the whole depth a unit of the room is, at the middle of the room)
+    bias: (-POLICE_SHADOWS.slack * near * end) / ((end - near) * at * at),
+  };
+}
 /** How far out from the second window, toward the first window's lamp, the thing that keeps that lamp out of it stands. */
 const SHUT_OUT = 24;
 
@@ -341,6 +443,7 @@ export function buildRoom(scene: THREE.Scene, renderer: THREE.WebGLRenderer): Ro
   };
   const wallAt = WALL.at;
   const { deep, frame, sill, bar } = WINDOW_FIT;
+  const barSteels: THREE.ShaderMaterial[] = [];
   // (Both windows are made so: the one with the lamp outside it, and the one that looks over the city.)
   for (const at of [WINDOW.x, CITY_WINDOW.x]) {
     const inWall = at === CITY_WINDOW.x ? inTheDark : joinery;
@@ -354,9 +457,23 @@ export function buildRoom(scene: THREE.Scene, renderer: THREE.WebGLRenderer): Ro
     }
     // the sill, out into the room under the blind
     fitted(2 * gap + 2 * frame + 0.5, 0.16, sill, at, WINDOW.y - gap - 0.08, wallAt + sill / 2 - 0.02);
-    // glazing bars, set back in the opening: one upright, one across, above the middle
-    fitted(bar, 2 * gap, 0.1, at + WINDOW_FIT.upright * gap, WINDOW.y, wallAt - deep * 0.55, inWall);
-    fitted(2 * gap, bar, 0.1, at, WINDOW.y + WINDOW_FIT.across * gap, wallAt - deep * 0.55, inWall);
+    // The bars: one upright, one across, above the middle. They are outside the glass (this is a police
+    // station): round steel, let into the opening's lining at each end, coming out from it in a bend and
+    // then going straight across, standing clear of the pane. So the rain on the glass is in front of
+    // them and has nothing to do with them. (They were flat glazing bars, and the drops ran over them.)
+    const steel = barSteel(at === CITY_WINDOW.x);
+    barSteels.push(steel);
+    const seat = wallAt - deep * WINDOW_BARS.seated;
+    const barX = at + WINDOW_FIT.upright * gap,
+      barY = WINDOW.y + WINDOW_FIT.across * gap;
+    for (const [from, to] of [
+      [new THREE.Vector3(barX, WINDOW.y - gap, seat), new THREE.Vector3(barX, WINDOW.y + gap, seat)],
+      [new THREE.Vector3(at - gap, barY, seat), new THREE.Vector3(at + gap, barY, seat)],
+    ]) {
+      const rod = new THREE.Mesh(new THREE.TubeGeometry(barWay(from, to), 72, bar * WINDOW_BARS.round, 10), steel);
+      rod.castShadow = true;
+      scene.add(rod);
+    }
     // the rail the blind hangs from
     fitted(2 * WINDOW.half + 0.25, 0.24, 0.3, at, WINDOW.y + WINDOW.half + 0.04, WINDOW.z);
   }
@@ -550,7 +667,11 @@ export function buildRoom(scene: THREE.Scene, renderer: THREE.WebGLRenderer): Ro
     // rode on the window's own light, which comes always from the one place.)
     const police = light.police;
     const flash = Math.max(police[0], police[1], police[2]);
-    policeLamp.intensity = flash > 1e-3 ? 4.2 * POLICE_IN_ROOM * flash : 0;
+    // (Most of it only while the flyer is before a window. Behind the wall beside one, its lamps can
+    // still find a way in at a slant, on to the frame and across the table: which is how light goes,
+    // and looked like light coming through the wall. A fifth of it is left there.)
+    const inSight = POLICE_BEHIND_THE_WALL + (1 - POLICE_BEHIND_THE_WALL) * light.policeOpen;
+    policeLamp.intensity = flash > 1e-3 ? 4.2 * POLICE_IN_ROOM * flash * inSight : 0;
     // (its shadows are only worked out while it is lit)
     policeLamp.shadow.autoUpdate = flash > 1e-3;
     if (flash > 1e-3) {
@@ -563,6 +684,16 @@ export function buildRoom(scene: THREE.Scene, renderer: THREE.WebGLRenderer): Ro
         POLICE_LAMP.aim[1],
         POLICE_LAMP.aim[2],
       );
+      // (its shadows: over the room and no more, however far off it is. See POLICE_SHADOWS.)
+      const over = policeShadows(
+        policeLamp.position.distanceTo(policeLamp.target.position),
+        WALL.at - WALL.deep - policeLamp.position.z,
+      );
+      policeLamp.shadow.bias = over.bias;
+      policeLamp.angle = over.spread;
+      policeLamp.shadow.camera.near = over.near;
+      policeLamp.shadow.camera.far = over.far;
+      policeLamp.shadow.camera.updateProjectionMatrix();
     }
     // a searchlight is somewhere off to one side out there, and its light comes in from that side
     toLight.set(KEY.across + KEY.swing * light.sweepX * near, KEY.down, -1).normalize();
@@ -573,10 +704,30 @@ export function buildRoom(scene: THREE.Scene, renderer: THREE.WebGLRenderer): Ro
     key.shadow.radius = 6 - 4 * near;
     // (and what they light, lights the rest of the room a little)
     hemi.color.setRGB(
-      light.ambient[0] * 1.6 + 0.5 * police[0],
-      light.ambient[1] * 1.6 + 0.5 * police[1],
-      light.ambient[2] * 1.6 + 0.5 * police[2],
+      light.ambient[0] * 1.6 + 0.5 * police[0] * inSight,
+      light.ambient[1] * 1.6 + 0.5 * police[1] * inSight,
+      light.ambient[2] * 1.6 + 0.5 * police[2] * inSight,
     );
+    // The bars outside the windows stand in all of it: the lamp outside the first (and whatever is going by
+    // with its lights on), the street's glow at the second, the police's lamps from wherever they are (the
+    // wall is not in the way of those, out there), and on their inner side what light the room has.
+    for (const steel of barSteels) {
+      const u = steel.uniforms;
+      const outside = u.uOutside.value as THREE.Color;
+      if (steel.userData.city) {
+        outside.setRGB(light.ambient[0], light.ambient[1], light.ambient[2]).multiplyScalar(BARS_LIT.street);
+        (u.uOutsideFrom.value as THREE.Vector3).set(0.25, 0.3, -1).normalize();
+      } else {
+        outside.copy(key.color).multiplyScalar(key.intensity / Math.PI);
+        (u.uOutsideFrom.value as THREE.Vector3).copy(toLight);
+      }
+      outside.r += BARS_LIT.passing * light.flood * COOL.r;
+      outside.g += BARS_LIT.passing * light.flood * COOL.g;
+      outside.b += BARS_LIT.passing * light.flood * COOL.b;
+      (u.uPolice.value as THREE.Color).setRGB(police[0], police[1], police[2]).multiplyScalar(BARS_LIT.police);
+      (u.uPoliceAt.value as THREE.Vector3).set(light.policeFrom[0], light.policeFrom[1], light.policeFrom[2]);
+      (u.uRoom.value as THREE.Color).copy(hemi.color).multiplyScalar(hemi.intensity * BARS_LIT.room);
+    }
     const wu = (win.material as THREE.ShaderMaterial).uniforms;
     wu.uTime.value = time;
     wu.uSweep.value = light.sweep;

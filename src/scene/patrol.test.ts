@@ -268,3 +268,44 @@ describe('a police flyer', () => {
     expect(lengths(true).slice(0, 2)).toEqual(lengths(false).slice(0, 2));
   });
 });
+
+describe('a police flyer that goes by way of the street', () => {
+  it('goes by the window and off down the street the great craft take, or comes up it', async () => {
+    const { downTheStreet } = await import('./Traffic');
+    const street = downTheStreet();
+    const last = street[street.length - 1];
+    let away = 0,
+      toward = 0;
+    // (the police have a run of chances of their own, the same whatever the rest of the traffic has: so one after another)
+    const traffic = new Traffic(seededRng(3));
+    traffic.density = 0;
+    for (let sent = 0; sent < 8; sent++) {
+      for (let t = 0; t < 50; t += 1 / 10) traffic.update(1 / 10);
+      expect(traffic.sendPatrol(true, 'street')).toBe(true);
+      const craft = (traffic as unknown as { craft: Array<{ path: THREE.CatmullRomCurve3; duration: number }> }).craft;
+      const it = craft[craft.length - 1];
+      const from = it.path.getPoint(0),
+        to = it.path.getPoint(1);
+      let nearest = Infinity;
+      for (let i = 0; i <= 600; i++) nearest = Math.min(nearest, WINDOW.z - it.path.getPoint(i / 600).z);
+      // one end of its way is where the street's way ends, far out in the city; the other is by the building
+      const startsFar = from.distanceTo(last) < 30,
+        endsFar = to.distanceTo(last) < 30;
+      expect(startsFar !== endsFar).toBe(true);
+      if (endsFar) away++;
+      else toward++;
+      expect(WINDOW.z - (startsFar ? to : from).z).toBeLessThan(40);
+      // and it goes close by the glass on the way
+      expect(nearest).toBeLessThan(PATROLS.streetBeyond[1] + 0.5);
+      expect(nearest).toBeGreaterThan(2);
+      // (slowly enough to be watched: a couple of seconds over each stretch of its way)
+      expect(it.duration).toBeGreaterThan(15);
+      expect(it.duration).toBeLessThan(45);
+    }
+    expect(away).toBeGreaterThan(0);
+    expect(toward).toBeGreaterThan(0);
+    // some of the police go this way, and most do not
+    expect(PATROLS.street).toBeGreaterThan(0.05);
+    expect(PATROLS.pass + PATROLS.arrives + PATROLS.street).toBeLessThan(0.95);
+  });
+});

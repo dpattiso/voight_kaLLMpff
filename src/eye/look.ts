@@ -16,6 +16,8 @@ export type FullLook = Required<Omit<EyeLook, 'heritage' | 'sex' | 'glasses'>> &
   Pick<EyeLook, 'heritage' | 'sex' | 'glasses'>;
 
 const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x));
+/** When a man's eyebrows begin to grow bushy, and when they are as bushy as they get: ages as a look has them (0.5 is about fifty). */
+export const BROWS_THICKEN = { from: 0.5, full: 0.9 };
 const mix = (a: number, b: number, k: number) => a + (b - a) * k;
 type Rgb = [number, number, number];
 const blend = (a: Rgb, b: Rgb, k: number): Rgb => [mix(a[0], b[0], k), mix(a[1], b[1], k), mix(a[2], b[2], k)];
@@ -284,6 +286,10 @@ export function individualLook(look: EyeLook, seed: number): FullLook {
     // and those who line the upper lid usually run some along the lower one too
     lowerLiner: look.liner > 0.25 ? clamp(look.liner * spread(0.35, 0.85), 0, 1) : 0,
     linerColor: [0.02, 0.018, 0.02] as Rgb,
+    // A man's eyebrows thicken as he gets on: from his early fifties they are heavier each year, and an old
+    // man's are a thatch. (A woman's do not, as a rule, or are not let.)
+    brows:
+      look.sex === 'm' ? clamp((look.age - BROWS_THICKEN.from) / (BROWS_THICKEN.full - BROWS_THICKEN.from), 0, 1) : 0,
   };
   // The cut of the lids, from the family the file names. (Drawn last of all, so that an eye keeps
   // everything else it had before the families were told apart.)
@@ -362,5 +368,7 @@ export function individualLook(look: EyeLook, seed: number): FullLook {
     if (least !== undefined) whole[key] = Math.max(whole[key], least);
     if (most !== undefined) whole[key] = Math.min(whole[key], most);
   }
+  // (what the file says of the brows is kept; if it says nothing, they are as settled)
+  whole.brows = look.brows ?? settled.brows;
   return whole;
 }

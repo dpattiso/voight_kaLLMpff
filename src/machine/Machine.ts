@@ -1,5 +1,5 @@
 import { LENS, MACHINE, SUBJECT } from '../scene/layout';
-import { ARM, BODY, MAIN_SCREEN, SHOULDER } from './body';
+import { ARM, BODY, MAIN_SCREEN, SENSOR, SHOULDER } from './body';
 import { weather, weathered } from './finish';
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
@@ -210,9 +210,6 @@ class Strand extends THREE.Curve<THREE.Vector3> {
       .addScaledVector(up, 0.028 * Math.sin(angle));
   }
 }
-
-/** The sensor at the end of the arm: a ball lens, so big across (its radius, in the machine's units: a tenth of a metre). */
-export const SENSOR = { ball: 0.3 };
 
 export class Machine {
   readonly group = new THREE.Group();
@@ -733,16 +730,53 @@ export class Machine {
     clamp.position.copy(e).addScaledVector(toHead, 0.06);
     clamp.quaternion.copy(link.quaternion);
     this.group.add(clamp);
-    const join = e.clone().addScaledVector(toHead, 0.5);
+    // (The rod stops at the block that carries the head: see below.)
+    const toHeadWay = toHead.clone().normalize();
+    const block = h.clone().addScaledVector(toHeadWay, -SENSOR.block);
+    const join = e.clone().lerp(block, 0.5);
     this.rod(e, join, ARM.upright, this.chrome);
-    this.rod(join, h, ARM.reach, this.chrome);
+    this.rod(join, block, ARM.reach, this.chrome);
     this.rod(join.clone().addScaledVector(toHead, -0.03), join.clone().addScaledVector(toHead, 0.03), 0.11, this.matte);
-    // Its lead: out of the back of the head, hanging in a slack curve, and in at the side of the bellows' box.
+    // The block: dark, chunky, with a ribbed band round its lower part where the rod goes up into it.
+    {
+      const stands = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), toHeadWay);
+      const body = new THREE.Mesh(new RoundedBoxGeometry(0.46, 0.44, 0.4, 3, 0.05), this.casingDark);
+      body.position.copy(block).addScaledVector(toHeadWay, 0.12);
+      body.quaternion.copy(stands);
+      const cap = new THREE.Mesh(new RoundedBoxGeometry(0.36, 0.14, 0.32, 3, 0.04), this.matte);
+      cap.position.copy(block).addScaledVector(toHeadWay, 0.38);
+      cap.quaternion.copy(stands);
+      const band = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.22, 0.2, 28), this.matte);
+      band.position.copy(block).addScaledVector(toHeadWay, -0.16);
+      band.quaternion.copy(stands);
+      this.group.add(body, cap, band);
+      for (let k = 0; k < 18; k++) {
+        const rib = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.17, 0.05), this.casingDark);
+        const round = (k / 18) * 2 * Math.PI;
+        rib.position
+          .set(Math.cos(round) * 0.24, -0.16, Math.sin(round) * 0.24)
+          .applyQuaternion(stands)
+          .add(block);
+        rib.quaternion
+          .copy(stands)
+          .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -round));
+        this.group.add(rib);
+      }
+      // the sleeve the rod goes into, under the band
+      const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.085, 0.16, 20), this.casingDark);
+      sleeve.position.copy(block).addScaledVector(toHeadWay, -0.32);
+      sleeve.quaternion.copy(stands);
+      this.group.add(sleeve);
+    }
+    // Its lead: out of the underside of the block beside the rod, hanging in a slack curve, and in at the
+    // side of the bellows' box.
     {
       const [w, hh, , bx, by, bz] = BODY.bellows;
       const into = new THREE.Vector3(bx + w / 2, by + hh * 0.2, bz - 0.2);
-      // (out of the stem under the ball)
-      const from = h.clone().add(new THREE.Vector3(0.0, -SENSOR.ball - 0.18, -0.14));
+      const from = block
+        .clone()
+        .addScaledVector(toHeadWay, -0.2)
+        .add(new THREE.Vector3(-0.12, 0, -0.1));
       const hangs = from
         .clone()
         .lerp(into, 0.55)
@@ -763,57 +797,149 @@ export class Machine {
         this.group.add(new THREE.Mesh(new THREE.TubeGeometry(strand, 160, 0.024, 6), this.matte));
       }
     }
-    // The sensor head: a ball lens. A sphere of dark glass that takes in everything round it, held in
-    // a collar on a short stem: it has no front and points nowhere, and wherever the subject is, it
-    // is looking at them. (It was a barrel on a block, aimed at the eye: and aimed up at the eye from
-    // below, as it has to be, it looked like a gun.)
+    // The sensor head. A flat dark plate, face on to the subject, with a round opening through it. One
+    // side of the plate and its top are whole; on the other side it is cut away, and there a ring
+    // carries on round the opening and stops short, open at the lower front. In the opening hangs the
+    // lens: a small ball of dark glass in a pale ring, held by thin spokes. (It was a bare ball on a stem.)
     const head = new THREE.Group();
     head.position.copy(h);
+    {
+      // (its own frame: z at the subject's eye, y up the plate, x across it)
+      const at = this.group.worldToLocal(SUBJECT.clone()).sub(h).normalize();
+      const across = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), at).normalize();
+      const up = new THREE.Vector3().crossVectors(at, across);
+      head.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(across, up, at));
+    }
+    head.scale.setScalar(SENSOR.scale);
     this.group.add(head);
+    head.updateMatrix();
+    // (the whole side of the plate is the side the block is on)
+    const blockInHead = block.clone().applyMatrix4(head.matrix.clone().invert());
+    const plate = new THREE.Group();
+    plate.rotation.y = blockInHead.x > 0 ? Math.PI : 0;
+    head.add(plate);
+    plate.updateMatrix();
+    const { hole, plate: half, thick } = SENSOR;
+    {
+      // the plate's outline (its whole side to the left as it is drawn here): round the opening where it is cut away
+      const leaves = Math.atan2(-Math.sqrt(hole * hole - 0.0025), -0.05); // where the outline comes on to the opening, below
+      const outline = new THREE.Shape()
+        .moveTo(-half, -half)
+        .lineTo(-0.05, -half)
+        .lineTo(-0.05, hole * Math.sin(leaves))
+        .absarc(0, 0, hole, leaves, 0.35, true)
+        .lineTo(half, 0.2)
+        .lineTo(half, half)
+        .lineTo(-half, half)
+        .closePath();
+      const slab = new THREE.Mesh(
+        new THREE.ExtrudeGeometry(outline, {
+          depth: thick,
+          bevelEnabled: true,
+          bevelSize: 0.012,
+          bevelThickness: 0.012,
+          bevelSegments: 2,
+          curveSegments: 48,
+        }),
+        this.casingDark,
+      );
+      slab.position.z = -thick / 2;
+      plate.add(slab);
+      // the ring that carries on round the opening where the plate is cut away: from the plate's corner, down and round
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(hole + 0.05, 0.04, 10, 40, 1.75), this.matte);
+      ring.rotation.z = 0.42 - 1.75;
+      plate.add(ring);
+      const tip = new THREE.Mesh(new RoundedBoxGeometry(0.11, 0.2, 0.1, 2, 0.02), this.matte);
+      tip.position.set(Math.cos(0.42 - 1.75) * (hole + 0.05), Math.sin(0.42 - 1.75) * (hole + 0.05), 0);
+      tip.rotation.z = 0.42 - 1.75;
+      plate.add(tip);
+      // teeth along the opening's edge, on the plate's whole side, low
+      for (let k = 0; k < 16; k++) {
+        const round = 2.55 + (k / 15) * 1.9;
+        const tooth = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.035, thick + 0.03), this.matte);
+        tooth.position.set(Math.cos(round) * (hole - 0.015), Math.sin(round) * (hole - 0.015), 0);
+        tooth.rotation.z = round;
+        plate.add(tooth);
+      }
+      // along its top: blocks, and a small loop of a handle
+      for (const [x, w] of [
+        [-0.46, 0.2],
+        [-0.16, 0.26],
+        [0.2, 0.3],
+      ]) {
+        const tab = new THREE.Mesh(new RoundedBoxGeometry(w, 0.09, thick * 0.9, 2, 0.015), this.matte);
+        tab.position.set(x, half + 0.035, 0);
+        plate.add(tab);
+      }
+      for (const x of [0.1, 0.36]) {
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.16, 0.035), this.matte);
+        post.position.set(x, half + 0.15, 0);
+        plate.add(post);
+      }
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(0.295, 0.035, 0.035), this.matte);
+      bar.position.set(0.23, half + 0.235, 0);
+      plate.add(bar);
+      // a strip let into its face, down the whole side
+      const strip = new THREE.Mesh(new RoundedBoxGeometry(0.1, 0.5, 0.03, 2, 0.01), this.chrome);
+      strip.position.set(-half + 0.1, 0.25, thick / 2);
+      plate.add(strip);
+      // The foot under its whole side, and the short shaft from the block that carries it.
+      const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.075, 0.24, 20), this.casingDark);
+      foot.position.set(-half + 0.2, -half - 0.09, 0);
+      plate.add(foot);
+      const footAt = new THREE.Vector3(-half + 0.2, -half - 0.12, 0)
+        .applyMatrix4(plate.matrix)
+        .applyMatrix4(head.matrix);
+      this.rod(block.clone().addScaledVector(toHeadWay, 0.2), footAt, 0.055, this.chrome);
+    }
     const glass = new THREE.MeshStandardMaterial({
       color: 0x05080a,
       roughness: 0.03,
       metalness: 1,
       envMapIntensity: 1.6,
     });
-    const ball = new THREE.Mesh(new THREE.SphereGeometry(SENSOR.ball, 48, 32), glass);
-    // the collar it sits in, round its middle, and the three claws that hold it there
-    const collar = new THREE.Mesh(new THREE.TorusGeometry(SENSOR.ball + 0.035, 0.04, 12, 48), this.casingDark);
-    collar.rotation.x = Math.PI / 2;
-    collar.position.y = -0.05;
-    const claws = [0, 1, 2].map((k) => {
-      const claw = new THREE.Mesh(new RoundedBoxGeometry(0.07, 0.2, 0.05, 2, 0.02), this.chrome);
-      const round = (k * 2 * Math.PI) / 3 + 0.5;
-      claw.position.set(Math.cos(round) * (SENSOR.ball + 0.02), 0.03, Math.sin(round) * (SENSOR.ball + 0.02));
-      claw.rotation.y = -round + Math.PI / 2;
-      return claw;
-    });
-    // the stem under it, which the arm's rod comes up into, with the works in it
-    const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.15, 0.3, 32), this.casingDark);
-    stem.position.y = -SENSOR.ball - 0.1;
-    const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.05, 32), this.matte);
-    foot.position.y = -SENSOR.ball + 0.04;
+    // The lens, in the middle of the opening: the ball, the pale ring round it, a dark rim, and the housing behind.
+    const ball = new THREE.Mesh(new THREE.SphereGeometry(SENSOR.ball, 40, 28), glass);
+    ball.position.z = 0.05;
+    const pale = new THREE.Mesh(
+      new THREE.TorusGeometry(SENSOR.ball + 0.035, 0.04, 12, 40),
+      new THREE.MeshStandardMaterial({ color: 0xd6cfbc, roughness: 0.55, metalness: 0 }),
+    );
+    pale.position.z = 0.04;
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(SENSOR.ball + 0.09, 0.035, 12, 40), this.casingDark);
+    rim.position.z = 0.02;
+    const housing = new THREE.Mesh(
+      new THREE.CylinderGeometry(SENSOR.ball + 0.1, SENSOR.ball + 0.06, 0.2, 12),
+      this.casingDark,
+    );
+    housing.rotation.x = Math.PI / 2;
+    housing.position.z = -0.06;
+    head.add(ball, pale, rim, housing);
+    // the spokes that hold it: up to the plate, and down to the plate's whole side, and across to the ring
+    {
+      const inPlate = (round: number, far: number) =>
+        new THREE.Vector3(Math.cos(round) * far, Math.sin(round) * far, -0.02).applyMatrix4(plate.matrix);
+      for (const [round, far] of [
+        [Math.PI / 2, hole + 0.03],
+        [3.85, hole + 0.03],
+        [-0.45, hole + 0.05],
+      ]) {
+        const from = inPlate(round, SENSOR.ball + 0.07);
+        const to = inPlate(round, far);
+        const spoke = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, from.distanceTo(to), 8), this.matte);
+        spoke.position.copy(from).add(to).multiplyScalar(0.5);
+        spoke.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), to.clone().sub(from).normalize());
+        head.add(spoke);
+      }
+    }
     const ledMat = this.glow(0xff2412, 3);
     const ledDot = new THREE.Mesh(new THREE.SphereGeometry(0.03, 16, 12), ledMat);
-    // (on the side the examiner sees)
-    const toExaminer = this.group
-      .worldToLocal(new THREE.Vector3(h.x, h.y, h.z + 100))
-      .sub(h)
-      .setY(0)
-      .normalize();
-    ledDot.position
-      .copy(toExaminer)
-      .multiplyScalar(0.19)
-      .setY(-SENSOR.ball - 0.08);
-    // Its lamp: on the collar, on the subject's side and low, where it lights the eye from below and
-    // from the nose's side of the picture.
-    const toSubject = this.group.worldToLocal(SUBJECT.clone()).sub(h).setY(0).normalize();
-    const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.06, 16, 12), this.glow(0xffdca0, 3.5));
-    lamp.position
-      .copy(toSubject)
-      .multiplyScalar(SENSOR.ball + 0.09)
-      .setY(-0.1);
-    head.add(ball, collar, ...claws, stem, foot, ledDot, lamp);
+    // (on the back of the plate, which is the side the examiner sees)
+    ledDot.position.set(0.4, 0.42, -thick / 2 - 0.01).applyMatrix4(plate.matrix);
+    // Its lamp: on the lens's rim, low, where it lights the eye from below.
+    const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.04, 16, 12), this.glow(0xffdca0, 3.5));
+    lamp.position.set(0, -(SENSOR.ball + 0.09), 0.05);
+    head.add(ledDot, lamp);
     return ledMat;
   }
 

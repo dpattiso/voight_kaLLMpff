@@ -230,3 +230,13 @@ export function throughTheWindow(from: THREE.Vector3, point: THREE.Vector3): { u
 
 /** The middle of the window. */
 export const WINDOW_CENTRE = new THREE.Vector3(WINDOW.x, WINDOW.y, WINDOW.z);
+
+/**
+ * The widest the picture is ever drawn, as its width over its height. In a window wider than that for its
+ * height, the picture is this shape and stands in the middle of it.
+ */
+export const WIDEST_PICTURE = 2.2;
+/** How wide the picture is, in a window of this size. */
+export function pictureWide(windowWide: number, windowTall: number): number {
+  return Math.min(windowWide, Math.round(windowTall * WIDEST_PICTURE));
+}

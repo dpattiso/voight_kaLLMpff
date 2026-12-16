@@ -130,7 +130,7 @@ const LIGHTING = /* glsl */ `
 export class Table {
   readonly mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshStandardMaterial>;
   private readonly mirror: THREE.WebGLRenderTarget;
-  private readonly mirrorCamera = new THREE.PerspectiveCamera();
+  readonly mirrorCamera = new THREE.PerspectiveCamera();
   /** Ground beyond the far wall, for the mirror alone: see reflect. */
   private readonly outside = new THREE.Mesh(
     new THREE.PlaneGeometry(800, 400).rotateX(-Math.PI / 2).translate(0, TABLE_TOP + 0.002, WALL.at - 200),

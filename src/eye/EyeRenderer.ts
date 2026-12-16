@@ -137,6 +137,11 @@ const SCOPE_ACROSS = 1.72;
  */
 export const SCOPE_STOPS = -1.81;
 /**
+ * How much further up than its widest view the scope can be moved: far enough to bring the under edge of
+ * the brow into the top of the picture, and no further. (Only up: there is nothing more below, or to either side.)
+ */
+export const SCOPE_UP = 0.5;
+/**
  * The machine's own screen: how much of the eye its picture takes in (1 was the whole opening, lids and all,
  * with a good deal of bare brow over it; 0.77 was the iris with white to either side and the lids over and
  * under it, on a wide screen; now the screen is all but square, and it is the whole iris with a margin of
@@ -200,7 +205,7 @@ export function scopeFraming(
   const roomX = (wide - scale) * aspect,
     roomY = wide - scale;
   const x = THREE.MathUtils.clamp(baseX + pan.x, wideX - roomX, wideX + roomX);
-  const y = THREE.MathUtils.clamp(baseY + pan.y, wideY - roomY, wideY + roomY);
+  const y = THREE.MathUtils.clamp(baseY + pan.y, wideY - roomY, wideY + roomY + SCOPE_UP);
   return { x, y, scale, panX: x - baseX, panY: y - baseY };
 }
 
@@ -309,6 +314,11 @@ export interface EyeLook {
   shadowColor: [number, number, number];
   /** 0 natural .. 1 thick, long, mascaraed lashes. */
   lashes: number;
+  /**
+   * How bushy the eyebrows are: 0 the usual kind .. 1 broad, thick, long in the hair and unruly. Left
+   * out, it goes by the subject: a man's grow so from his middle fifties on (look.ts).
+   */
+  brows?: number;
   /**
    * How far in toward the iris the blood vessels in the white of the eye run:
    * 0 they keep to the corners .. 1 right up to the iris. A reddened eye pushes
@@ -652,6 +662,7 @@ export class EyeRenderer {
       uSmokeRise: { value: 1 },
       uTilt: { value: 0.04 },
       uOpen: { value: 1 },
+      uBrowBush: { value: 0 },
       uLidCut: { value: new THREE.Vector4(0, 1, 1, 1) },
       // the door behind the examiner's left shoulder, where the eye has it (see the shader, and Corridor.ts)
       uDoorAt: {
@@ -979,6 +990,7 @@ export class EyeRenderer {
     u.uBloodshot.value = look.bloodshot;
     u.uTilt.value = look.tilt;
     u.uOpen.value = look.openness * LIDS_OPEN;
+    u.uBrowBush.value = look.brows;
     u.uRound.value = look.roundness;
     u.uHood.value = look.hooded;
     (u.uLidCut.value as THREE.Vector4).set(look.fold, look.crease, look.creaseHeight, look.lowerCurve);
