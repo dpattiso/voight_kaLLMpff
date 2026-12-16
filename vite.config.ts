@@ -1,3 +1,4 @@
+/// <reference types="vitest/config" />
 import { defineConfig, loadEnv, type Connect, type Plugin } from 'vite';
 import { handleApi } from './server/api';
 
@@ -32,5 +33,9 @@ export default defineConfig(({ mode }) => {
   ]) {
     if (env[key] && !process.env[key]) process.env[key] = env[key];
   }
-  return { plugins: [vkApi()] };
+  return {
+    plugins: [vkApi()],
+    // Some tests fly every street route past every tower, which takes several seconds on a slow machine.
+    test: { testTimeout: 60_000 },
+  };
 });
