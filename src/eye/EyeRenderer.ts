@@ -155,8 +155,12 @@ export const MONITOR_AIM_Y = 0;
 /** Where the pupil is across the picture, with the head at rest and the eye on the lens: what the lens is pointed at. */
 export const PUPIL_AT = 0.16;
 export const MONITOR_FOLLOWS = 0.6;
-/** How far in the scope is when it is first put to the eye: closer than its widest, which is there to be backed out to. */
-export const SCOPE_STARTS = 1.7;
+/**
+ * How far in the scope is when it is first put to the eye: at its widest, which shows the eye about as large as the
+ * machine's screen had it, close up. (It began closer in, at 1.7: the picture jumped on the way through from the
+ * screen, and had to be backed out again before the whole eye could be seen.)
+ */
+export const SCOPE_STARTS = 1;
 /** The middle of the eye from corner to corner, across the picture: where the scope looks with its limits off. */
 const EYE_MIDDLE = 0.19;
 /** How high the widest view is aimed, in the eye's units. */
@@ -756,18 +760,33 @@ export class EyeRenderer {
     follows: MONITOR_FOLLOWS,
   };
 
+  /**
+   * How much further up at the eye the lens is looking, and how much further round, than where it was
+   * set (eyeCamera), because the eye has left its place and the arm has gone after it: in degrees.
+   */
+  private readonly after = { up: 0, round: 0 };
+
+  /** The eye has left its place, and the lens looks at it from this much further below and to one side (degrees). */
+  setFollowing(up: number, round: number): void {
+    if (Math.abs(up - this.after.up) < 0.01 && Math.abs(round - this.after.round) < 0.01) return;
+    this.after.up = up;
+    this.after.round = round;
+    this.setEyeCamera();
+  }
+
   /** Put the eye's camera at an angle (and framing): any of eyeCamera's figures. */
   setEyeCamera(to: Partial<EyeRenderer['eyeCamera']> = {}): void {
     Object.assign(this.eyeCamera, to);
     const u = this.uniforms;
+    const looksUp = this.eyeCamera.up + this.after.up;
     // (from below: it looks up. From round to one side: it looks back across.)
     const turn = new THREE.Matrix4()
-      .makeRotationY(THREE.MathUtils.degToRad(this.eyeCamera.round))
-      .multiply(new THREE.Matrix4().makeRotationX(THREE.MathUtils.degToRad(this.eyeCamera.up)));
+      .makeRotationY(THREE.MathUtils.degToRad(this.eyeCamera.round + this.after.round))
+      .multiply(new THREE.Matrix4().makeRotationX(THREE.MathUtils.degToRad(looksUp)));
     (u.uCam.value as THREE.Matrix3).setFromMatrix4(turn);
     // (The upper lashes stand out toward the lens as they climb: about as far out as up. So from below
     // more of their length is seen, and from above less. 1.16 is what it has always been, square on.)
-    const up = THREE.MathUtils.degToRad(this.eyeCamera.up);
+    const up = THREE.MathUtils.degToRad(looksUp);
     (u.FROM_BELOW.value as THREE.Vector2).y = 1.16 * Math.max(0.4, Math.cos(up) + LASHES_STAND_OUT * Math.sin(up));
     // (the machine's lamp is beside the lens, and goes where the lens goes)
     (u.uLampDir.value as THREE.Vector3).copy(MACHINE_LAMP).applyMatrix3(u.uCam.value as THREE.Matrix3);

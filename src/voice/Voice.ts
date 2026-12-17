@@ -1,5 +1,5 @@
 import { BrowserEngine } from './BrowserEngine';
-import { KokoroEngine } from './KokoroEngine';
+import { NeuralEngine } from './NeuralEngine';
 import { SilentEngine } from './SilentEngine';
 import type { Clip, VoiceEngine, VoiceSpec } from './types';
 
@@ -24,7 +24,7 @@ export class Voice implements VoiceEngine {
   onStatus: (status: string) => void = () => {};
   private readonly silent = new SilentEngine();
   private readonly browser = BrowserEngine.supported ? new BrowserEngine() : undefined;
-  private readonly kokoro = new KokoroEngine();
+  private readonly neural = new NeuralEngine();
   private neuralReady = false;
   private neuralFailed = '';
   private activated = false;
@@ -42,7 +42,7 @@ export class Voice implements VoiceEngine {
 
   /** Call from a user gesture: lets audio play and starts loading the neural voice if it is wanted. */
   activate(): void {
-    this.kokoro.unlock();
+    this.neural.unlock();
     if (this.activated) return;
     this.activated = true;
     this.setMode(this.mode);
@@ -61,25 +61,26 @@ export class Voice implements VoiceEngine {
     if (mode === 'off') return this.report('Voice off');
     if (mode === 'browser')
       return this.report(this.browser ? 'Browser voice' : 'No browser voice available', !this.browser);
-    if (this.neuralReady) return this.report('Neural voice');
+    if (this.neuralReady) return this.report(this.named());
     if (this.neuralFailed)
       return this.report(`NOT the neural voice: ${this.neuralFailed}. Using the browser voice.`, true);
     this.report('Neural voice loading; browser voice until then', true);
-    this.kokoro
+    this.neural
       .load((seconds) => {
         if (this.mode !== 'neural' || this.neuralReady) return;
-        const first = seconds > 20 ? ' (first use downloads about 325 MB)' : '';
+        // (only Kokoro fetches itself on first use: Scylla's Band was fetched when it was installed)
+        const first = seconds > 20 && this.neural.voice === 'kokoro' ? ' (first use downloads about 325 MB)' : '';
         this.report(`Neural voice loading, ${Math.round(seconds)} s${first}; browser voice until then`, true);
       })
       .then(() => {
-        if (this.kokoro.realTimeFactor > MAX_REAL_TIME_FACTOR) {
-          this.neuralFailed = `it runs at ${this.kokoro.realTimeFactor.toFixed(1)}x real time here, too slow to converse`;
+        if (this.neural.realTimeFactor > MAX_REAL_TIME_FACTOR) {
+          this.neuralFailed = `it runs at ${this.neural.realTimeFactor.toFixed(1)}x real time here, too slow to converse`;
           if (this.mode === 'neural')
             this.report(`NOT the neural voice: ${this.neuralFailed}. Using the browser voice.`, true);
           return;
         }
         this.neuralReady = true;
-        if (this.mode === 'neural') this.report('Neural voice');
+        if (this.mode === 'neural') this.report(this.named());
       })
       .catch((err: unknown) => {
         this.neuralFailed = err instanceof Error ? err.message : 'it could not be loaded';
@@ -87,6 +88,11 @@ export class Voice implements VoiceEngine {
         if (this.mode === 'neural')
           this.report(`NOT the neural voice: ${this.neuralFailed}. Using the browser voice.`, true);
       });
+  }
+
+  /** The neural voice by name, since there are two and they are not alike. */
+  private named(): string {
+    return this.neural.voice === 'scylla' ? "Neural voice (Scylla's Band)" : 'Neural voice (Kokoro)';
   }
 
   private report(status: string, fallback = false): void {
@@ -97,7 +103,7 @@ export class Voice implements VoiceEngine {
 
   private get engine(): VoiceEngine {
     if (this.mode === 'off') return this.silent;
-    if (this.mode === 'neural' && this.neuralReady) return this.kokoro;
+    if (this.mode === 'neural' && this.neuralReady) return this.neural;
     return this.browser ?? this.silent;
   }
 
@@ -107,6 +113,6 @@ export class Voice implements VoiceEngine {
 
   stop(): void {
     this.browser?.stop();
-    this.kokoro.stop();
+    this.neural.stop();
   }
 }

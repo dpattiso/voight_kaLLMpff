@@ -8,7 +8,8 @@ import { AutoTokenizer, StyleTextToSpeech2Model } from '@huggingface/transformer
 import { KokoroTTS } from 'kokoro-js';
 
 const MODEL = 'onnx-community/Kokoro-82M-v1.0-ONNX';
-const { dtype, threads } = workerData;
+// (device: 'cpu', unless told otherwise: 'dml' is the graphics card, by DirectML, on Windows)
+const { dtype, threads, device = 'cpu' } = workerData;
 
 /** 16-bit mono WAV. */
 function toWav(samples, rate) {
@@ -38,7 +39,7 @@ try {
   const [net, tokenizer] = await Promise.all([
     StyleTextToSpeech2Model.from_pretrained(MODEL, {
       dtype,
-      device: 'cpu',
+      device,
       session_options: { intraOpNumThreads: threads, interOpNumThreads: 1 },
     }),
     AutoTokenizer.from_pretrained(MODEL),

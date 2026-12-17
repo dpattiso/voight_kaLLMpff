@@ -44,3 +44,23 @@ export function pickManner(temperament: Temperament, rng: Rng = Math.random): Ma
 
 /** The chance that a replicant does not know it is one. */
 export const UNAWARE_CHANCE = 0.35;
+
+/**
+ * From this difficulty up, a replicant that knows what it is is a Nexus-6: the most capable make there is,
+ * clever, cold, and set on living. It does not expect the test to save it. What it works on is the examiner:
+ * that the two of them are of one batch, that they have known each other, and that the examiner has only
+ * forgotten (server/prompts.ts). Nothing in the game ever settles whether it is right.
+ */
+export const NEXUS_FROM = 8;
+
+/**
+ * How ready each manner is to pass a remark of their own on what is going on round them, when nobody is
+ * speaking: the chance, each time something happens that could be remarked on.
+ */
+export const REMARKS: Record<Manner, number> = {
+  cooperative: 0.45,
+  combative: 0.6,
+  evasive: 0.15,
+  legalistic: 0.3,
+  frightened: 0.35,
+};

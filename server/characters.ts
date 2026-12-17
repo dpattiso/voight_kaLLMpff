@@ -7,6 +7,10 @@ import type { PublicCharacter } from '../src/game/types';
  * overlay says what changes when they are one.
  */
 export interface Character extends PublicCharacter {
+  /** How they came to be in the room tonight: who came for them, or how they came themselves, and what the wait was like. */
+  arrival: string;
+  /** What they have on them, if they turn out to have anything (see violence): never shown to the examiner. */
+  weapon?: string;
   personality: string;
   speechStyle: string;
   dailyLife: string;
@@ -31,10 +35,18 @@ export const CHARACTERS: Character[] = [
     occupation: 'Noodle-bar cook, Fourth Sector',
     dossier:
       'Flagged after a customer reported she "never blinks at the steam". No prior record. Came in voluntarily, visibly on edge.',
+    arrival:
+      "A notice came to the counter at Hao's two days ago, on police paper, with tonight's date on it. She shut early, came across town on the tram on her own, and waited an hour on a bench downstairs before anybody called her name.",
     temperament: 'nervous',
     iris: 'brown',
     irisSeed: 7.3,
-    voice: { gender: 'f', pitch: 1.15, rate: 1.1, kokoro: 'af_sarah' },
+    voice: {
+      gender: 'f',
+      pitch: 1.15,
+      rate: 1.1,
+      kokoro: 'af_sarah',
+      scylla: { voice: 'thistle', pitch: 1, intensity: 0.3 },
+    },
     look: {
       heritage: 'mediterranean',
       // (how they live, as it shows under the eye)
@@ -57,6 +69,7 @@ export const CHARACTERS: Character[] = [
     },
     smokeChance: 0.2,
     blink: { rate: 1.35, flutter: 0.35, heavy: 0.05 },
+    violence: { volatility: 0.1, armed: 0.1 },
     interview: [
       "You cook at Hao's, under the overpass. What time do you start the broth, and why that early?",
       'Describe the counter for me. Who are your regulars?',
@@ -86,10 +99,18 @@ export const CHARACTERS: Character[] = [
     occupation: 'Off-world shipping clerk',
     dossier:
       'Routine screening ordered by his employer after cargo manifests were altered. Cooperative but gives nothing away.',
+    arrival:
+      "His employer's personnel office gave him a slip with the appointment on it. He came straight from work on the elevated train, signed in at the desk at the time stated, and was kept waiting forty minutes, which he has noted.",
     temperament: 'guarded',
     iris: 'grey',
     irisSeed: 21.8,
-    voice: { gender: 'm', pitch: 0.85, rate: 0.9, kokoro: 'bm_george' },
+    voice: {
+      gender: 'm',
+      pitch: 0.85,
+      rate: 0.9,
+      kokoro: 'bm_george',
+      scylla: { voice: 'stone', pitch: 0.5, intensity: -0.1, sound: 'en_gb' },
+    },
     look: {
       heritage: 'northern-european',
       sex: 'm',
@@ -109,6 +130,8 @@ export const CHARACTERS: Character[] = [
     // (quietly contemptuous of the whole procedure: he blows it at the machine)
     smoking: { atLens: true },
     blink: { rate: 0.7, flutter: 0.03, heavy: 0.3 },
+    violence: { volatility: 0.1, armed: 0.3 },
+    weapon: 'a small flat pistol in an inside pocket, bought years ago and never fired',
     interview: [
       'You take the same train every morning. Which one, and where do you sit?',
       'What exactly does a shipping clerk stamp all day?',
@@ -137,11 +160,24 @@ export const CHARACTERS: Character[] = [
     name: 'Lila Okonkwo-Reyes',
     age: 27,
     occupation: 'Singer, the Blue Orchid lounge',
-    dossier: 'Named by an informant as "too perfect". Performs nightly. Treats the test as an audience.',
+    dossier:
+      'Named by an informant as "too perfect". Performs nightly. Treats the test as an audience. Says she has fifteen minutes before her second set.',
+    deadline: {
+      minutes: 15,
+      why: 'the second set at the Blue Orchid, which starts with or without her, and the band will not cover for a singer twice',
+    },
+    arrival:
+      'Two plain-clothes officers were waiting at the side of the stage at the Blue Orchid when she came off after her first set. They let her fetch her coat and drove her here in an unmarked car. She is still dressed for the stage.',
     temperament: 'calm',
     iris: 'green',
     irisSeed: 3.9,
-    voice: { gender: 'f', pitch: 1.05, rate: 0.88, kokoro: 'af_nicole' },
+    voice: {
+      gender: 'f',
+      pitch: 1.05,
+      rate: 0.88,
+      kokoro: 'af_nicole',
+      scylla: { voice: 'ariadne', pitch: 0, intensity: 0.2 },
+    },
     look: {
       heritage: 'african',
       // (how they live, as it shows under the eye)
@@ -170,6 +206,8 @@ export const CHARACTERS: Character[] = [
     },
     smokeChance: 0.8,
     blink: { rate: 0.75, flutter: 0.08, heavy: 0.45 },
+    violence: { volatility: 0.15, armed: 0.4 },
+    weapon: 'a two-shot pistol the size of a lighter, in the lining of her coat',
     interview: [
       'Two sets a night at the Blue Orchid. What do you open with?',
       'How do you get home afterwards?',
@@ -199,10 +237,18 @@ export const CHARACTERS: Character[] = [
     occupation: 'Artificial-animal repairman',
     dossier:
       'Picked up in a sweep of Animal Row. Loud about his rights. Has a licence for the shop and a complaint file an inch thick.',
+    arrival:
+      'The police shut Animal Row at both ends early this evening and took everybody who could not show papers fast enough. He was put in a van with a dozen others, half of them his neighbours, and held in a room downstairs for three hours. His shop is standing unlocked.',
     temperament: 'calm',
     iris: 'blue',
     irisSeed: 14.2,
-    voice: { gender: 'm', pitch: 0.95, rate: 1.15, kokoro: 'am_puck' },
+    voice: {
+      gender: 'm',
+      pitch: 0.95,
+      rate: 1.15,
+      kokoro: 'am_puck',
+      scylla: { voice: 'rex', pitch: -0.5, intensity: 0.3 },
+    },
     look: {
       heritage: 'northern-european',
       sex: 'm',
@@ -221,6 +267,8 @@ export const CHARACTERS: Character[] = [
     },
     smokeChance: 0.7,
     blink: { rate: 1.15, flutter: 0.15, heavy: 0.05 },
+    violence: { volatility: 0.45, armed: 0.25 },
+    weapon: 'a stubby repair-bench pistol in his coat, the kind kept under a shop counter',
     interview: [
       'You run a stall on Animal Row. What was the last job on your bench?',
       'What time do you open, and who do you argue with first?',
@@ -251,10 +299,18 @@ export const CHARACTERS: Character[] = [
     occupation: 'Retired genetic designer',
     dossier:
       'Former corporate eye-and-tissue designer. Requested the test herself "to see whether you people have improved it".',
+    arrival:
+      'She telephoned the unit herself last week and was given an appointment like anybody else. She came by cab, on time, and was shown straight up.',
     temperament: 'calm',
     iris: 'grey',
     irisSeed: 33.1,
-    voice: { gender: 'f', pitch: 0.9, rate: 0.85, kokoro: 'bf_emma' },
+    voice: {
+      gender: 'f',
+      pitch: 0.9,
+      rate: 0.85,
+      kokoro: 'bf_emma',
+      scylla: { voice: 'tuesday', pitch: -1.5, intensity: -0.2, sound: 'de' },
+    },
     look: {
       // (she had them made: no frame, the lenses cut square at the corners, hung from a bar of dark metal)
       glasses: { kind: 'cut', power: 0.035 },
@@ -278,6 +334,7 @@ export const CHARACTERS: Character[] = [
     // (patronising: she would no more turn her head aside for this machine than for a student)
     smoking: { atLens: true },
     blink: { rate: 0.8, flutter: 0.05, heavy: 0.35 },
+    violence: { volatility: 0.06, armed: 0.1 },
     interview: [
       'You designed ocular tissue for thirty years. What does your day look like now?',
       'Tell me about the greenhouse.',
@@ -306,10 +363,18 @@ export const CHARACTERS: Character[] = [
     age: 22,
     occupation: 'Bicycle courier',
     dossier: 'Stopped at a checkpoint without papers. Says he lost them. Barely speaks above a whisper.',
+    arrival:
+      'He was stopped at the checkpoint under the flyover in the middle of a delivery. They took his bicycle and the parcel, put him in the back of a police flyer, and brought him in over the roofs. Nobody has told him where the bicycle is.',
     temperament: 'nervous',
     iris: 'brown',
     irisSeed: 41.6,
-    voice: { gender: 'm', pitch: 1.1, rate: 0.95, kokoro: 'am_echo' },
+    voice: {
+      gender: 'm',
+      pitch: 1.1,
+      rate: 0.95,
+      kokoro: 'am_echo',
+      scylla: { voice: 'orpheus', pitch: 0.5, intensity: -0.6 },
+    },
     look: {
       heritage: 'middle-eastern',
       // (how they live, as it shows under the eye)
@@ -332,6 +397,8 @@ export const CHARACTERS: Character[] = [
     },
     smokeChance: 0,
     blink: { rate: 1.4, flutter: 0.4, heavy: 0 },
+    violence: { volatility: 0.2, armed: 0.3 },
+    weapon: 'a cheap street pistol pushed down inside his boot',
     interview: [
       'You ride parcels between the towers. What does a normal run look like?',
       'Where do you eat?',
@@ -360,10 +427,18 @@ export const CHARACTERS: Character[] = [
     age: 38,
     occupation: 'Police records archivist',
     dossier: 'Internal referral. Works two floors below this room and knows the procedure better than most examiners.',
+    arrival:
+      'There was a memorandum on her desk this morning with her own name on it. At the end of her shift she took the lift two floors up and knocked. She has filed the forms for this test for other people for years, and has never before been in the room.',
     temperament: 'guarded',
     iris: 'brown',
     irisSeed: 27.4,
-    voice: { gender: 'f', pitch: 1.0, rate: 1.0, kokoro: 'af_kore' },
+    voice: {
+      gender: 'f',
+      pitch: 1.0,
+      rate: 1.0,
+      kokoro: 'af_kore',
+      scylla: { voice: 'priya', pitch: 0, intensity: -0.3 },
+    },
     look: {
       // (steel wire and square lenses: an archivist reads all day)
       glasses: { kind: 'square-wire', power: 0.025 },
@@ -385,6 +460,8 @@ export const CHARACTERS: Character[] = [
     },
     smokeChance: 0.3,
     blink: { rate: 0.65, flutter: 0.02, heavy: 0.15 },
+    violence: { volatility: 0.12, armed: 0.3 },
+    weapon: 'a records-office sidearm she signed out once and never signed back in',
     interview: [
       'You work in Records, two floors down. What time are you at your desk?',
       'What do you file, and who ever asks for it back?',
@@ -413,10 +490,18 @@ export const CHARACTERS: Character[] = [
     occupation: 'Harbour salvage diver',
     dossier:
       'Hospital referral after an accident; staff noted an unusual pain response. Currently on prescribed sedatives.',
+    arrival:
+      "He was brought from the harbour clinic in a police transport, with an orderly who is waiting outside. He still has the clinic's band on his wrist, and the sedatives make the ride hard to remember.",
     temperament: 'sedated',
     iris: 'blue',
     irisSeed: 9.9,
-    voice: { gender: 'm', pitch: 0.8, rate: 0.8, kokoro: 'am_onyx' },
+    voice: {
+      gender: 'm',
+      pitch: 0.8,
+      rate: 0.8,
+      kokoro: 'am_onyx',
+      scylla: { voice: 'stone', pitch: -1.5, intensity: -0.5 },
+    },
     look: {
       heritage: 'northern-european',
       sex: 'm',
@@ -439,6 +524,8 @@ export const CHARACTERS: Character[] = [
     },
     smokeChance: 0.7,
     blink: { rate: 0.6, flutter: 0.02, heavy: 0.7 },
+    violence: { volatility: 0.4, armed: 0.3 },
+    weapon: 'a short-barrelled salvage pistol in his coat, heavy and old',
     interview: [
       'You dive the container yards. What are you bringing up?',
       'How long do you spend in the chamber afterwards, and what do you do in there?',
@@ -467,10 +554,18 @@ export const CHARACTERS: Character[] = [
     age: 57,
     occupation: 'Street preacher',
     dossier: 'Detained for obstructing a retirement. Preaches that replicants have souls. Entirely unafraid.',
+    arrival:
+      'She was arrested this afternoon at the tram stop where she preaches, for standing between two officers and what they had come for. She came in a police flyer with her hands tied, and has been in a holding room downstairs since. They took her book.',
     temperament: 'calm',
     iris: 'hazel',
     irisSeed: 18.5,
-    voice: { gender: 'f', pitch: 0.92, rate: 0.9, kokoro: 'bf_isabella' },
+    voice: {
+      gender: 'f',
+      pitch: 0.92,
+      rate: 0.9,
+      kokoro: 'bf_isabella',
+      scylla: { voice: 'ink', pitch: -1, intensity: 0.5 },
+    },
     look: {
       heritage: 'african',
       sex: 'f',
@@ -488,6 +583,7 @@ export const CHARACTERS: Character[] = [
     },
     smokeChance: 0,
     blink: { rate: 0.6, flutter: 0.03, heavy: 0.3 },
+    violence: { volatility: 0.3, armed: 0.05 },
     interview: [
       'You preach under the Bradbury arcade. What time do you start?',
       'Tell me about the soup line.',
@@ -517,10 +613,18 @@ export const CHARACTERS: Character[] = [
     occupation: 'Arcology security guard',
     dossier:
       'Suspended after injuring a trespasser. Union rep insisted on the test to clear him. Angry about all of it.',
+    arrival:
+      'His union representative arranged it and came with him: she is downstairs now, with a flask and a newspaper. He came in his own car, in his own time, and was made to hand in his pass at the desk like a visitor.',
     temperament: 'nervous',
     iris: 'hazel',
     irisSeed: 48.2,
-    voice: { gender: 'm', pitch: 0.88, rate: 1.2, kokoro: 'am_fenrir' },
+    voice: {
+      gender: 'm',
+      pitch: 0.88,
+      rate: 1.2,
+      kokoro: 'am_fenrir',
+      scylla: { voice: 'felix', pitch: -1, intensity: 0.2 },
+    },
     look: {
       heritage: 'latin-american',
       // (how they live, as it shows under the eye)
@@ -545,6 +649,8 @@ export const CHARACTERS: Character[] = [
     // (hostile, and quick to feel disrespected: at the lens, every time)
     smoking: { atLens: true },
     blink: { rate: 1.25, flutter: 0.3, heavy: 0.05 },
+    violence: { volatility: 0.7, armed: 0.5 },
+    weapon: 'his off-duty sidearm, in an ankle holster the desk did not check',
     interview: [
       'You work the lobby doors at the arcology. How long is a shift?',
       'What do you do before work?',
@@ -573,10 +679,18 @@ export const CHARACTERS: Character[] = [
     age: 29,
     occupation: 'Advertising hologram model',
     dossier: 'Her face is forty storeys high over the harbour. An anonymous tip claims the original is long gone.',
+    arrival:
+      'Two officers came on to the studio floor in the middle of a session and waited, in shot, until the director gave up. She was driven here with a coat over what she was being photographed in. Her agency has been telephoned.',
     temperament: 'calm',
     iris: 'blue',
     irisSeed: 5.1,
-    voice: { gender: 'f', pitch: 1.08, rate: 0.92, kokoro: 'af_bella' },
+    voice: {
+      gender: 'f',
+      pitch: 1.08,
+      rate: 0.92,
+      kokoro: 'af_bella',
+      scylla: { voice: 'scylla', pitch: -1, intensity: -0.4 },
+    },
     look: {
       heritage: 'south-asian',
       // (how they live, as it shows under the eye)
@@ -610,6 +724,7 @@ export const CHARACTERS: Character[] = [
     // (languid about it, as about everything; and never through the nose, which is not how it is done on a set)
     smoking: { manner: 'idle', nose: false },
     blink: { rate: 0.7, flutter: 0.1, heavy: 0.6 },
+    violence: { volatility: 0.1, armed: 0.2 },
     interview: [
       'Your face is on half the harbour. What does a working day involve?',
       'How do you get to the studio?',
@@ -639,10 +754,18 @@ export const CHARACTERS: Character[] = [
     occupation: 'Clockmaker',
     dossier:
       'Neighbours report he has not aged in the years they have known him. Hard of hearing. Brought his own chair cushion.',
+    arrival:
+      'A constable called at the shop yesterday, very civil, and left a card with the time written on it. He came by tram this evening, slowly, with his cushion under his arm, and a young officer carried it up for him.',
     temperament: 'sedated',
     iris: 'grey',
     irisSeed: 36.7,
-    voice: { gender: 'm', pitch: 0.82, rate: 0.78, kokoro: 'bm_lewis' },
+    voice: {
+      gender: 'm',
+      pitch: 0.82,
+      rate: 0.78,
+      kokoro: 'bm_lewis',
+      scylla: { voice: 'max', pitch: 1.5, intensity: -0.5, sound: 'en_gb' },
+    },
     look: {
       // (a clockmaker's: small round lenses in gold wire, for close work, which make things a little larger)
       glasses: { kind: 'round-wire', power: -0.03 },
@@ -668,6 +791,7 @@ export const CHARACTERS: Character[] = [
     },
     smokeChance: 0.3,
     blink: { rate: 0.75, flutter: 0.1, heavy: 0.8 },
+    violence: { volatility: 0.04, armed: 0.1 },
     interview: [
       'You keep a clock shop. What time do you open?',
       'What do people still bring you to mend?',
@@ -696,10 +820,18 @@ export const CHARACTERS: Character[] = [
     occupation: 'Harbour ferry pilot',
     dossier:
       'Pulled a drowning man out of the bay and then would not give her name. Finds the whole business hilarious.',
+    arrival:
+      'The harbour police came aboard at the end of her last run tonight and asked her, laughing themselves, to come along. She rode in on their launch and then in a car, still in her oilskin.',
     temperament: 'calm',
     iris: 'green',
     irisSeed: 12.6,
-    voice: { gender: 'f', pitch: 0.94, rate: 1.05, kokoro: 'af_aoede' },
+    voice: {
+      gender: 'f',
+      pitch: 0.94,
+      rate: 1.05,
+      kokoro: 'af_aoede',
+      scylla: { voice: 'gwen', pitch: -0.5, intensity: 0 },
+    },
     look: {
       heritage: 'mediterranean',
       sex: 'f',
@@ -720,6 +852,8 @@ export const CHARACTERS: Character[] = [
     // (she laughs at authority, and its instruments)
     smoking: { atLens: true },
     blink: { rate: 1.0, flutter: 0.1, heavy: 0.15 },
+    violence: { volatility: 0.3, armed: 0.2 },
+    weapon: 'a flare pistol from the ferry, in the deep pocket of her coat',
     interview: [
       'You pilot the cross-bay ferry. When is your first run?',
       'How do you know your regulars?',
@@ -749,10 +883,18 @@ export const CHARACTERS: Character[] = [
     age: 19,
     occupation: 'Arcade attendant',
     dossier: 'Reported by his landlord for "never sleeping". Thinks this is about an unpaid fine. Will not sit still.',
+    arrival:
+      'Two officers came into the arcade halfway through his shift. He took it to be about the fine, got his jacket and went with them without asking, and only began to wonder in the lift.',
     temperament: 'nervous',
     iris: 'brown',
     irisSeed: 29.3,
-    voice: { gender: 'm', pitch: 1.12, rate: 1.18, kokoro: 'am_liam' },
+    voice: {
+      gender: 'm',
+      pitch: 1.12,
+      rate: 1.18,
+      kokoro: 'am_liam',
+      scylla: { voice: 'felix', pitch: 1.5, intensity: 0.3 },
+    },
     look: {
       heritage: 'east-asian',
       // (how they live, as it shows under the eye)
@@ -779,6 +921,7 @@ export const CHARACTERS: Character[] = [
     },
     smokeChance: 0.3,
     blink: { rate: 1.5, flutter: 0.45, heavy: 0 },
+    violence: { volatility: 0.2, armed: 0.15 },
     interview: [
       'You work the all-night arcade. What does the job actually involve?',
       'What do you eat on a shift?',
@@ -809,10 +952,18 @@ export const CHARACTERS: Character[] = [
     occupation: 'Lecturer in memory ethics',
     dossier:
       'Wrote the standard text on implanted memory. A student filed the report after a lecture that sounded "like a confession".',
+    arrival:
+      'A courteous letter came to the faculty office. He lectured this evening as usual, and a car was waiting for him afterwards. He has brought his briefcase up with him, and it was searched.',
     temperament: 'guarded',
     iris: 'grey',
     irisSeed: 44.4,
-    voice: { gender: 'm', pitch: 0.88, rate: 0.92, kokoro: 'bm_daniel' },
+    voice: {
+      gender: 'm',
+      pitch: 0.88,
+      rate: 0.92,
+      kokoro: 'bm_daniel',
+      scylla: { voice: 'max', pitch: 0, intensity: 0, sound: 'de' },
+    },
     look: {
       // (heavy dark frames, as a lecturer's should be)
       glasses: { kind: 'horn', power: 0.04 },
@@ -832,6 +983,7 @@ export const CHARACTERS: Character[] = [
     },
     smokeChance: 0.5,
     blink: { rate: 0.85, flutter: 0.05, heavy: 0.3 },
+    violence: { volatility: 0.08, armed: 0.15 },
     interview: [
       'You lecture at the polytechnic. How many come to hear you?',
       'Where do you mark your essays?',
@@ -861,10 +1013,18 @@ export const CHARACTERS: Character[] = [
     occupation: 'Off-world emigration recruiter',
     dossier:
       'Sells colony passage from a kiosk on the concourse. Three of her recruits never arrived. Smiled at the arresting officer.',
+    arrival:
+      'She was arrested at her kiosk on the concourse this afternoon, in front of a queue. They let her lock the shutter. She came in a police flyer and has been in a holding room downstairs since, where she did her face again.',
     temperament: 'calm',
     iris: 'blue',
     irisSeed: 16.8,
-    voice: { gender: 'f', pitch: 1.1, rate: 1.08, kokoro: 'af_nova' },
+    voice: {
+      gender: 'f',
+      pitch: 1.1,
+      rate: 1.08,
+      kokoro: 'af_nova',
+      scylla: { voice: 'poppy', pitch: 0.5, intensity: 0.4 },
+    },
     look: {
       heritage: 'northern-european',
       // (how they live, as it shows under the eye)
@@ -887,6 +1047,8 @@ export const CHARACTERS: Character[] = [
     },
     smokeChance: 0.1,
     blink: { rate: 1.2, flutter: 0.25, heavy: 0.05 },
+    violence: { volatility: 0.3, armed: 0.5 },
+    weapon: 'a neat little pistol in her coat pocket, which nobody thought to pat down',
     interview: [
       'You sell colony passage from a kiosk. How long is your day?',
       'How do you travel in?',
@@ -917,10 +1079,18 @@ export const CHARACTERS: Character[] = [
     occupation: 'Protein-vat foreman',
     dossier:
       'Thirty years growing synthetic meat. A co-worker says he was seen holding his hand in a scalding line "to see". Unbothered.',
+    arrival:
+      "The foreman's office called him off the line in the middle of the shift, and two officers were standing there with plant security. He rode here in a police van, still in his work coat.",
     temperament: 'calm',
     iris: 'hazel',
     irisSeed: 38.9,
-    voice: { gender: 'm', pitch: 0.84, rate: 0.95, kokoro: 'am_eric' },
+    voice: {
+      gender: 'm',
+      pitch: 0.84,
+      rate: 0.95,
+      kokoro: 'am_eric',
+      scylla: { voice: 'max', pitch: -1.5, intensity: 0.1 },
+    },
     look: {
       heritage: 'northern-european',
       sex: 'm',
@@ -939,6 +1109,8 @@ export const CHARACTERS: Character[] = [
     },
     smokeChance: 0.4,
     blink: { rate: 0.7, flutter: 0.02, heavy: 0.35 },
+    violence: { volatility: 0.5, armed: 0.35 },
+    weapon: 'a heavy old pistol in his work coat',
     interview: [
       'You run the vat floor. What do you do before the shift starts?',
       'What do you eat for lunch?',
@@ -968,10 +1140,18 @@ export const CHARACTERS: Character[] = [
     occupation: 'Night-shift nurse, free clinic',
     dossier:
       'Worked nineteen nights without a day off; the clinic director asked for the test "as a formality". On prescribed stimulants and little sleep.',
+    arrival:
+      "The clinic's director asked her, as a favour, as she came in for another night on the ward. She came straight here by bus instead, on no sleep to speak of. She still has her clinic shoes on.",
     temperament: 'sedated',
     iris: 'brown',
     irisSeed: 23.7,
-    voice: { gender: 'f', pitch: 0.96, rate: 0.9, kokoro: 'af_jessica' },
+    voice: {
+      gender: 'f',
+      pitch: 0.96,
+      rate: 0.9,
+      kokoro: 'af_jessica',
+      scylla: { voice: 'thistle', pitch: -1.5, intensity: -0.2 },
+    },
     look: {
       heritage: 'african',
       // (how they live, as it shows under the eye)
@@ -994,6 +1174,7 @@ export const CHARACTERS: Character[] = [
     },
     smokeChance: 0.3,
     blink: { rate: 0.9, flutter: 0.15, heavy: 0.65 },
+    violence: { volatility: 0.05, armed: 0.1 },
     interview: [
       'You work nights at the free clinic. When does your shift start?',
       'Where do you sleep between shifts?',
@@ -1031,7 +1212,10 @@ export function toPublic(c: Character): PublicCharacter {
     voice,
     look,
     smokeChance,
+    smoking,
     blink,
+    violence,
+    deadline,
     interview,
   } = c;
   return {
@@ -1046,7 +1230,10 @@ export function toPublic(c: Character): PublicCharacter {
     voice,
     look,
     smokeChance,
+    smoking,
     blink,
+    violence,
+    deadline,
     interview,
   };
 }

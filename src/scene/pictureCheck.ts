@@ -34,8 +34,16 @@ export interface Finding {
   readings: Array<{ without: string; lit: number }>;
 }
 
-/** Frames between one look at the picture and the next. */
+/** Frames between one look at the picture and the next... */
 const EVERY = 30;
+/**
+ * ...until it has been looked at this many times and found sound, and after that this many frames. (To read
+ * the picture back, the page has to stop and wait for the graphics card to finish it. Every second, for the
+ * whole of an interview, that was a hitch every second: and a picture that has been sound for half a minute
+ * is in no hurry to be looked at again.)
+ */
+const SOUND_AFTER = 20;
+const EVERY_ONCE_SOUND = 450;
 /** How many looks are kept. */
 const KEPT = 12;
 /** What a look at the picture finds: shares of the points looked at, 0..1, and a level 0..255. */
@@ -64,6 +72,8 @@ export class PictureCheck {
   private readonly looks: number[] = [];
   private readonly out = new Set<Part>();
   private frames = 0;
+  /** Looks running that have found the picture sound. */
+  private sound = 0;
   private tries = 0;
   private worst: Look | undefined;
   /** The search, while one is going on: which part is out (-1: none yet), how far into its frames, and the least seen lit. */
@@ -106,8 +116,9 @@ export class PictureCheck {
       this.step(look);
       return;
     }
-    if (++this.frames % EVERY !== 0) return;
+    if (++this.frames % (this.sound >= SOUND_AFTER ? EVERY_ONCE_SOUND : EVERY) !== 0) return;
     const seen = look();
+    this.sound = seen.lit < GONE ? 0 : this.sound + 1;
     this.worst = this.worst
       ? {
           lit: Math.min(this.worst.lit, seen.lit),

@@ -9,6 +9,9 @@ import {
   buildDesk,
   creaseAt,
   paperTopAt,
+  paperUnder,
+  PAPER_BENDS,
+  PAPER_GAP,
   PEN_SINKS,
 } from './Desk';
 import { EXAMINER, MACHINE, TABLE } from './layout';
@@ -64,8 +67,7 @@ describe('what lies on the table beside the machine', () => {
     };
     const shapes = sheets.map(heights);
     for (const ys of shapes) {
-      // it stands up along its creases: a few millimetres, no more, and never below what it lies on
-      expect(Math.min(...ys)).toBeGreaterThanOrEqual(0);
+      // it stands up along its creases: a few millimetres, no more, above where it would lie if all were flat
       expect(Math.max(...ys) - Math.min(...ys)).toBeGreaterThan(0.012);
       expect(Math.max(...ys)).toBeLessThanOrEqual(DESK.sheet.creased + 1e-6);
     }
@@ -73,6 +75,54 @@ describe('what lies on the table beside the machine', () => {
     for (let i = 1; i < shapes.length; i++)
       expect(shapes[i].some((y, k) => Math.abs(y - shapes[0][k]) > 0.004)).toBe(true);
     expect(creaseAt(0.5, 0.34, 0)).toBeGreaterThan(creaseAt(0.5, 0.5, 0));
+  });
+
+  it('lies as paper lies: on what is under it, and bent down to the table where it has run out past the edge', () => {
+    desk.updateMatrixWorld(true);
+    const places = (mesh: THREE.Mesh) => {
+      const at = mesh.geometry.getAttribute('position') as THREE.BufferAttribute;
+      return Array.from({ length: at.count }, (_, k) =>
+        new THREE.Vector3().fromBufferAttribute(at, k).applyMatrix4(mesh.matrixWorld),
+      );
+    };
+    sheets.forEach((sheet, i) => {
+      const all = places(sheet);
+      // nowhere is it under the table, or under what it lies on; and nowhere does it stand off that by more
+      // than its own creases, except where it is on its way down from an edge
+      for (const p of all) {
+        const high = p.y - TABLE_TOP;
+        expect(high).toBeGreaterThanOrEqual(paperUnder(i, p.x, p.z) + PAPER_GAP - 1e-5);
+        expect(high).toBeLessThanOrEqual(DESK.folder.size[1] + (i + 1) * (PAPER_GAP + DESK.sheet.creased) + 1e-5);
+      }
+      const heights = all.map((p) => p.y - TABLE_TOP);
+      // every one of them has run out past the folder somewhere, and there it has come down to the table
+      // (it was a board: the whole of it hung at one height, the top one a centimetre up with light under it)
+      const lowest = Math.min(...heights);
+      expect(lowest).toBeLessThan(PAPER_GAP + DESK.sheet.creased);
+      expect(lowest).toBeLessThan(DESK.folder.size[1]);
+      // and it is still up on the folder where the folder is
+      expect(Math.max(...heights)).toBeGreaterThan(DESK.folder.size[1] + PAPER_GAP);
+    });
+    // it comes down over a few centimetres, as paper does: no step in it
+    const top = sheets[sheets.length - 1];
+    const at = top.geometry.getAttribute('position') as THREE.BufferAttribute;
+    let steepest = 0;
+    for (let k = 0; k + 1 < at.count; k++) {
+      if ((k + 1) % 21 === 0) continue;
+      steepest = Math.max(steepest, Math.abs(at.getY(k + 1) - at.getY(k)) / Math.abs(at.getX(k + 1) - at.getX(k)));
+    }
+    expect(steepest).toBeLessThan(0.6);
+    expect(PAPER_BENDS).toBeGreaterThan(0.3);
+    expect(PAPER_BENDS).toBeLessThan(1.2);
+    // their shadows lie on what is there too: none stands in the air over a sheet that has come down
+    const shades = desk.children.filter((o) => o.name === 'paper-shadow') as THREE.Mesh[];
+    shades.forEach((shade, i) => {
+      for (const p of places(shade)) {
+        const high = p.y - TABLE_TOP;
+        expect(high).toBeGreaterThan(paperUnder(i, p.x, p.z));
+        expect(high - paperUnder(i, p.x, p.z)).toBeLessThan(PAPER_GAP);
+      }
+    });
   });
 
   it('has the pen resting on the paper under it, not above it; and a pen with its parts', () => {

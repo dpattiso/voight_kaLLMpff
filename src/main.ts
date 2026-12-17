@@ -1,4 +1,4 @@
-import type { SubjectState } from './sim/state';
+import { formatState, type Smoke, type SubjectState } from './sim/state';
 import {
   ASHTRAY,
   EXAMINER,
@@ -7,6 +7,8 @@ import {
   SUBJECT,
   SUBJECT_BACK,
   gazeAcross,
+  gazeToward,
+  monitorDown,
   pictureWide,
   throughTheWindow,
 } from './scene/layout';
@@ -26,6 +28,9 @@ import { ThreadFluid } from './scene/Thread';
 import { type Aim, BELLOWS, BREATH, BreathFluid, PUFF_KINDS, type Puff } from './scene/Breath';
 import { OcclusionEffect } from './scene/Occlusion';
 import { loadGraphics, saveGraphics, type Graphics } from './scene/graphics';
+import { FramePacer, loadFrameCap, saveFrameCap } from './scene/frameRate';
+import { GpuTimer } from './scene/GpuTimer';
+import { compileMaterials, materialsOf } from './scene/warmUp';
 import { Connection } from './game/connection';
 import { Corridor } from './scene/Corridor';
 import { PictureCheck, lookAtPicture } from './scene/pictureCheck';
@@ -67,6 +72,7 @@ import { WindowView } from './scene/WindowView';
 import { AdaptiveResolution } from './scene/AdaptiveResolution';
 import { POLICE_BEHIND_THE_WALL, buildRoom } from './scene/Room';
 import { Cigarette, DRAG_SECONDS, mannerOf } from './scene/Cigarette';
+import { voiceUnder } from './voice/strain';
 import { EyeSmoke } from './eye/EyeSmoke';
 import { wait } from './voice/types';
 import type { Cue } from './game/cues';
@@ -85,10 +91,15 @@ import { SCRIPTED_SUBJECTS, STANDARD_SCRIPT, ScriptRunner, summarize } from './s
 import { CONVERSATIONS } from './sim/conversations';
 import { SubjectSim } from './sim/SubjectSim';
 import { Interview } from './game/Interview';
+import { LIMITS, type Limit, type Stance } from './game/escalation';
+import { SCENARIOS, playScenario, type Scenario, type ScenarioResult } from './game/scenarios';
+import { ARM_LAGS, LEFT_BEHIND, POSTURE_TAKES, viewOf } from './scene/following';
 import { Hud, type View } from './game/ui';
-import { applyResult, loadCareer, saveCareer } from './game/scoring';
+import { applyResult, emptyCareer, loadCareer, saveCareer } from './game/scoring';
 import { Voice } from './voice/Voice';
 import { Ambience } from './audio/Ambience';
+import { ADVERTS } from './audio/adverts';
+import { Witness } from './game/outside';
 import { loadTubeStyle, saveTubeStyle } from './crt/crtMaterial';
 import { Music } from './audio/Music';
 import { Telemetry } from './telemetry';
@@ -110,6 +121,8 @@ renderer.localClippingEnabled = true;
 // take' means running it flat out, and on a laptop that is heat. On battery
 // the ceiling drops further.
 const MAX_RATIO = Math.min(window.devicePixelRatio, 1.5);
+/** How sharp the scope is drawn: always the sharpest there is, and not what the room has been brought down to. */
+const SCOPE_RATIO = MAX_RATIO;
 const BATTERY_RATIO = Math.min(MAX_RATIO, 1);
 const resolution = new AdaptiveResolution(MAX_RATIO, () => resize());
 renderer.setPixelRatio(resolution.ratio);
@@ -135,8 +148,6 @@ const city = new City();
 scene.add(city.group, city.highway, city.strays);
 const desk = buildDesk();
 scene.add(desk);
-room.table.unreflected.push(city.group, city.highway, city.strays);
-room.table.unreflected.push(...furniture.unreflected);
 const lights = new LightRig();
 // everything that flies past outside the window
 const traffic = new Traffic();
@@ -145,9 +156,7 @@ traffic.hidden = (from, at) => city.hides(from, at);
 // (the halo a lens makes round the police's roof light is in the examiner's lens, not in the table)
 for (const halo of traffic.halos) {
   scene.add(halo.mesh);
-  room.table.unreflected.push(halo.mesh);
 }
-traffic.glares.mirrored = room.table.mirrorCamera;
 // the door in the wall behind the examiner, and whoever walks past it (Corridor.ts)
 const corridor = new Corridor(Math.random);
 scene.add(traffic.group);
@@ -250,8 +259,9 @@ scene.add(ashtray.group);
 // (they drift about where the first window's light comes in)
 const dust = new Dust([-18 + 0.66 * 36, 3.5 - 8.5 + 0.5 * 17, -5, 17]);
 scene.add(dust.points);
-room.table.unreflected.push(dust.points);
 
+/** How much brighter under the face the flame a cigarette is lit with is than its ember at full draw. */
+const FLAME_LIGHTS = 1.6;
 // The subject's cigarette: its smoke rises from their side of the table, behind the machine.
 const cigarette = new Cigarette();
 // (The breath is a fluid, worked out and lit as one where the light in the air is traced: Breath.ts.)
@@ -387,8 +397,16 @@ const pictureCheck = new PictureCheck(
   },
 );
 
-/** How finely the eye's own picture is drawn, as a sharpness: one of two steps (see resize). */
-let eyeDetail = MAX_RATIO;
+/** How finely the eye's own picture is drawn, as a sharpness: one of three steps (see resize). */
+let eyeDetail = 1;
+/** How much larger than it is shown the eye's picture is drawn, each way: enough to keep its fine lines from crawling. */
+const EYE_OVERSAMPLED = 1.15;
+/**
+ * The most lines the eye's picture is ever drawn with for the machine's screen. The screen is a tube with
+ * 575 lines to it: a picture finer than that is finer than it can show. (The scope does not go by this.
+ * It draws the eye for itself, straight to the screen, at the screen's own sharpness: see resize.)
+ */
+const EYE_ON_TUBE = 576;
 function resize(): void {
   // (The picture is never wider for its height than WIDEST_PICTURE: in a window that is, it stands in the
   // middle with the window's own dark to either side. A long shallow window showed more and more of the room
@@ -398,10 +416,12 @@ function resize(): void {
   canvas.style.width = `${w}px`;
   canvas.style.left = `${(window.innerWidth - w) / 2}px`;
   canvas.style.right = 'auto';
-  renderer.setPixelRatio(resolution.ratio);
+  // (The scope is drawn as sharp as the screen allows, whatever the room is being drawn at. It is the eye and
+  // nothing else, it is what the examiner looks closest at, and it is not what the graphics card is short of
+  // time for: so the room's sharpness, which goes up and down with how busy the card is, is not the scope's.)
+  renderer.setPixelRatio(view === 'scope' ? SCOPE_RATIO : resolution.ratio);
   renderer.setSize(w, h, false);
   composer.setSize(w, h);
-  room.table.setSize(w * resolution.ratio, h * resolution.ratio);
   camera.aspect = w / h;
   // keep the whole machine in frame on narrow windows
   const minHalfWidth = 4.6;
@@ -423,9 +443,13 @@ function resize(): void {
   // (Not by the sharpness of the moment. That is adjusted every second or so on a machine that is struggling,
   // and the eye's picture was remade at a new size each time: on the monitor its outline was seen to flutter.
   // The eye is drawn at one of two sizes, and changes between them only when the sharpness has moved a long way.)
-  if (resolution.ratio < 0.7) eyeDetail = 0.75;
-  else if (resolution.ratio > 0.9) eyeDetail = MAX_RATIO;
-  eye.setHeight(Math.min(1152, (view === 'monitor' ? screenPixels : h * 0.34) * eyeDetail * 1.5));
+  // (And it is drawn at about the size it is shown, a little over. It was drawn at more than twice that each
+  // way, five times the points, and the eye is the costliest thing there is to draw: on the screen in the room
+  // it took the graphics card as long as the whole of the room did, for detail the tube's stripes cannot show.)
+  if (resolution.ratio < 0.7) eyeDetail = 0.7;
+  else if (resolution.ratio > 1.25) eyeDetail = 1.3;
+  else if (resolution.ratio > 0.8 && resolution.ratio < 1.15) eyeDetail = 1;
+  eye.setHeight(Math.min(EYE_ON_TUBE, (view === 'monitor' ? screenPixels : h * 0.34) * eyeDetail * EYE_OVERSAMPLED));
 }
 window.addEventListener('resize', resize);
 resize();
@@ -506,8 +530,12 @@ const ui = {
   difficulty: 1,
   nature: 'random' as 'random' | Nature,
   temperament: 'auto' as 'auto' | Temperament,
+  /** How far the next subject goes if they are pressed too far (game/escalation.ts): as their file has it, or fixed. */
+  limit: 'by their file' as 'by their file' | Limit,
   preset: 'none',
   identity: 'hidden',
+  /** What whoever is in the chair last said of their own state (sim/state.ts), as they wrote it. */
+  says: 'nothing yet',
   intensity: 0.7,
   newSubject: () => newCase(),
   reveal: () => {
@@ -517,6 +545,11 @@ const ui = {
   stimulate: () => stimulate(ui.intensity),
   runScript: () => script.start(),
   conversation: 'none',
+  // Interviews that go wrong, written out (game/scenarios.ts): which is being played, and what came of the last of them.
+  scenario: 'none',
+  scenarioSays: 'none played yet',
+  runScenarios: () => void runScenarios(),
+  stopScenario: () => stopScenarios(),
   // derived model, read-only
   latency: 0,
   blushGain: 0,
@@ -538,6 +571,7 @@ function rollProfile(): SubjectProfile {
 /** Put a new subject in the chair: new response model, new eye, cleared instruments. */
 function seatSubject(profile: SubjectProfile, character?: PublicCharacter, smoker = false): void {
   subjectGone = false;
+  sitAgain();
   machine.setSignal(true);
   asked = [];
   // (everything about the eye that the subject's file leaves unsaid is settled from their own number)
@@ -564,6 +598,7 @@ function seatSubject(profile: SubjectProfile, character?: PublicCharacter, smoke
   eye.setPreset(ui.iris);
   eye.setSeed(ui.seed);
   ui.identity = 'hidden';
+  ui.says = 'nothing yet';
   ui.latency = sim.model.latency;
   ui.blushGain = sim.model.blushGain;
   ui.flutter = sim.model.flutter;
@@ -571,6 +606,30 @@ function seatSubject(profile: SubjectProfile, character?: PublicCharacter, smoke
   menus.refresh();
 }
 
+// A scenario is being played from the console (game/scenarios.ts): what comes of it is put on nobody's file.
+let rehearsing = false;
+/** Which playing of a scenario is going on, and which run of all of them: another, once these have moved on. */
+let scenarioNow = 0;
+let scenariosNow = 0;
+/** How many pictures a second are drawn: the player's choice, kept from one visit to the next. */
+const pacer = new FramePacer(loadFrameCap());
+/**
+ * How much of the time between one picture and the next the graphics card may spend drawing: under half.
+ * A card kept busier than that runs hot, and on a laptop a hot card costs the processor its speed.
+ */
+const CARD_SHARE = 0.45;
+const cardTimer = new GpuTimer(renderer.getContext() as WebGL2RenderingContext);
+// (where things stand is worked out once a picture, in frame: not by each drawing of the room for itself)
+scene.matrixWorldAutoUpdate = false;
+// How things stand across the table (game/escalation.ts): see stanceChanged and standAbout, further down.
+/** Where the subject is to be: on their feet, a hand under the table, a weapon out (each 0 or 1); and where they have got to. */
+const posture = { stand: 0, reach: 0, draw: 0 };
+const postureNow = { stand: 0, reach: 0, draw: 0 };
+/** How far the machine's arm has gone after them (it lags), and where that has put the lens. */
+let armAt = 0;
+const lensNow = LENS.clone();
+/** What the scope makes of the eye from there (scene/following.ts). */
+let followed = { up: 0, round: 0, near: 1 };
 // What was asked this interview, with what the machine measured for each.
 // The subject has walked out: the chair is empty and the lens sees nothing.
 let subjectGone = false;
@@ -638,13 +697,33 @@ mFile
     const conversation = CONVERSATIONS.find((c) => c.name === name);
     interview.stopPlaying();
     if (!conversation) return;
-    newCase({ ...conversation.subject });
+    newCase({ ...conversation.subject }, conversation.smokes ?? false, conversation.limit ?? 'leave');
     void interview.play(conversation.turns).then(() => {
       ui.conversation = 'none';
       menus.refresh();
     });
   });
 mFile.add(ui, 'runScript').name('run stimuli only (silent)');
+
+// Interviews that go wrong, each written out from its first question to the last thing the examiner does
+// (game/scenarios.ts): they take the right subject and the right luck to bring about by hand. Played, each
+// puts a note in the transcript at every step of what there is to see, looks from where it is best seen,
+// and says at the end whether it came out as it was written. Nothing that comes of one goes on anybody's file.
+{
+  const mScenarios = menus.menu('Scenarios');
+  mScenarios
+    .add(ui, 'scenario', ['none', ...SCENARIOS.map((s) => s.name)])
+    .name('play')
+    .listen()
+    .onChange((name: string) => {
+      const scenario = SCENARIOS.find((s) => s.name === name);
+      if (scenario) void runScenario(scenario);
+      else stopScenarios();
+    });
+  mScenarios.add(ui, 'runScenarios').name('play every one in turn');
+  mScenarios.add(ui, 'stopScenario').name('stop');
+  mScenarios.add(ui, 'scenarioSays').name('the last one').disable().listen();
+}
 
 const mView = menus.menu('View');
 const bare = document.createElement('style');
@@ -695,8 +774,10 @@ const mSubject = menus.menu('Subject');
 mSubject.add(ui, 'difficulty', MIN_DIFFICULTY, MAX_DIFFICULTY, 1);
 mSubject.add(ui, 'nature', ['random', 'human', 'replicant']);
 mSubject.add(ui, 'temperament', ['auto', ...TEMPERAMENTS]);
+mSubject.add(ui, 'limit', ['by their file', ...LIMITS]).name('pressed too far, they');
 mSubject.add(ui, 'newSubject').name('send in a new subject');
 mSubject.add(ui, 'identity').name('in the chair').disable();
+mSubject.add(ui, 'says').name('their state line').disable().listen();
 mSubject.add(ui, 'reveal').name('say what they are');
 {
   const fTest = mSubject.addFolder('Question');
@@ -1135,6 +1216,13 @@ if (EYE_ONLY) {
 // ---------- interview ----------
 let career = loadCareer();
 const voice = new Voice();
+/**
+ * What goes on round the interview that the subject would notice too: kept as it happens, and sent with each
+ * question to whoever plays them (game/outside.ts).
+ */
+const witness = new Witness(() => performance.now() / 1000);
+/** How much of the police's red and blue has to be in the room before anybody would call it noticed. */
+const POLICE_NOTICED = 0.08;
 const ambience = new Ambience();
 // (the score: optional, and off until asked for)
 const music = new Music();
@@ -1142,6 +1230,19 @@ const hud = new Hud({
   // (with no connection the panel's controls are shut; this is for anything that gets past them)
   askPreset: (id) => void (connection.online && interview.askPreset(id)),
   askFree: (text, spoken) => void (connection.online && interview.ask(text, undefined, spoken)),
+  // (to say nothing, to order them to sit, to give it up and let them go: none of them a question)
+  act: (act) => void (connection.online && interview.do(act)),
+  // (the last examiner was shot: another takes the desk, with nothing on file)
+  startOver: () => {
+    // (unless it was only a scenario being played: nobody's file ends with one of those)
+    if (!rehearsing) {
+      career = emptyCareer();
+      saveCareer(career);
+      hud.setCareer(career);
+    }
+    document.body.classList.remove('shot');
+    hud.showStart(career);
+  },
   setVoiceMode: (mode) => voice.setMode(mode, true),
   activateAudio: () => {
     voice.activate();
@@ -1160,6 +1261,11 @@ const hud = new Hud({
     saveGraphics(level);
     telemetry.event('graphics', { level });
   },
+  setFrames: (cap) => {
+    pacer.cap = cap;
+    saveFrameCap(cap);
+    telemetry.event('frames', { cap });
+  },
   setTubeStyle: (style) => {
     machine.setTubeStyle(style);
     saveTubeStyle(style);
@@ -1172,14 +1278,26 @@ const hud = new Hud({
   // a close-up is fitted to the part of the window the panels leave clear
   layoutChanged: () => resize(),
 });
-const interview = new Interview(
+const interview: Interview = new Interview(
   {
     seat: (profile, character, smoker) => seatSubject(profile, character, smoker),
     perform,
     onAnswerStart: () => ambience.breath('in'),
     stimulate,
-    // (how wound up and how angry they say they are: the body comes to it over the next few seconds)
-    onState: (state) => sim.setMood(state),
+    // (how wound up and how angry they say they are: the body comes to it over the next few seconds;
+    // and how much they are at the cigarette, which is theirs to say and is done as they say)
+    onState: (state) => {
+      sim.setMood(state);
+      if (state.urge !== undefined) cigarette.setUrge(state.urge);
+      ui.says = formatState(state);
+    },
+    smoke: smokes,
+    // (their voice goes by what the body has come to, as far as this body shows such things: voice/strain.ts)
+    voiced: (spec) => voiceUnder(spec, sim.moodNow, sim.model.strain, interview.stateNow),
+    // (and what has gone past the windows while they sat there, which they saw as well as the examiner did)
+    noticed: () => witness.report(),
+    // (and what of it they might pass a remark on unasked, in a quiet moment)
+    overheard: () => witness.offer(),
     onRound: (round) => hud.setRound(round),
     onQuestion: (text) => {
       lastQuestion = text;
@@ -1188,6 +1306,12 @@ const interview = new Interview(
     onAnswer: (text, done) => hud.showAnswer(text, done),
     onBusy: (busy) => hud.setBusy(busy),
     onNotice: (message) => hud.showNotice(message),
+    onStance: stanceChanged,
+    onShot: (end) => {
+      telemetry.event('shot', { asked: end.asked, difficulty: end.difficulty });
+      // (a moment of nothing, before anybody is told anything)
+      setTimeout(() => hud.showShot(end, career), 2600);
+    },
     onWalkout: () => {
       subjectGone = true;
       Object.assign(stilled, sim.bio, { heartPhase: 0 });
@@ -1198,9 +1322,12 @@ const interview = new Interview(
       telemetry.event('walkout', { asked: asked.length });
     },
     onVerdict: (verdict) => {
-      career = applyResult(career, verdict.score);
-      saveCareer(career);
-      hud.setCareer(career);
+      // (a scenario played from the console is on nobody's file)
+      if (!rehearsing) {
+        career = applyResult(career, verdict.score);
+        saveCareer(career);
+        hud.setCareer(career);
+      }
       ambience.verdictCue(verdict.score.correct);
       const review = reviewInterview(
         asked,
@@ -1226,6 +1353,7 @@ const connection = new Connection((online) => {
   telemetry.event('connection', { online });
 });
 hud.setGraphics(graphics);
+hud.setFrames(pacer.cap);
 hud.setView(view);
 clearArea = () => hud.clearArea;
 resize();
@@ -1337,7 +1465,7 @@ canvas.addEventListener(
   { passive: false },
 );
 /** How far the monitor view can be moved off centre at this zoom, and how many screen pixels a unit of the room is there. */
-function monitorRoom(): { x: number; left: number; y: number; pixelsPerUnit: number } {
+function monitorRoom(): { x: number; left: number; y: number; down: number; pixelsPerUnit: number } {
   const vHalf = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
   const half = (closeCamera.z - SCREEN.z) * vHalf; // half the height seen at the screen, with no zoom
   return {
@@ -1345,13 +1473,15 @@ function monitorRoom(): { x: number; left: number; y: number; pixelsPerUnit: num
     // (to the left there are the two small screens: zoomed in, the picture can be taken over as far as the machine's left edge)
     left: Math.max(half * camera.aspect * (1 - 1 / monitorZoom), MACHINE_LEFT - (half * camera.aspect) / monitorZoom),
     y: half * (1 - 1 / monitorZoom),
+    // (and down, no further than keeps the camera itself well clear of the table and what lies on it)
+    down: monitorDown(closeCamera.y, half, monitorZoom),
     pixelsPerUnit: (window.innerHeight * monitorZoom) / (2 * half),
   };
 }
 function boundMonitorPan(): void {
   const room = monitorRoom();
   monitorPan.x = THREE.MathUtils.clamp(monitorPan.x, -room.left, room.x);
-  monitorPan.y = THREE.MathUtils.clamp(monitorPan.y, -room.y, room.y);
+  monitorPan.y = THREE.MathUtils.clamp(monitorPan.y, -room.down, room.y);
 }
 // Dragging moves the picture with the pointer.
 let dragging: { x: number; y: number } | undefined;
@@ -1439,9 +1569,98 @@ renderer.debug.onShaderError = (gl, _program, _vertex, fragment) => {
 lights.onFlyby = (duration, from) => ambience.flyby(duration, from);
 traffic.onPass = (seconds, from) => ambience.speeder(seconds, from);
 // the hauler is heard as a flyer is, only for far longer
-traffic.onHauler = (seconds, from) => ambience.flyby(seconds * 0.8, from);
-traffic.onBarge = (seconds, from, showing, untilNext) =>
+traffic.onHauler = (seconds, from) => {
+  ambience.flyby(seconds * 0.8, from);
+  witness.saw('hauler', seconds);
+};
+traffic.onBarge = (seconds, from, showing, untilNext) => {
   ambience.barge(seconds, from, showing, untilNext, ADVERT_SECONDS);
+  // (what its screen runs while it is in sight: the one showing, and each that follows it)
+  const shown = [showing];
+  for (let at = untilNext, i = showing + 1; at < seconds && shown.length < ADVERTS.length; at += ADVERT_SECONDS, i++)
+    shown.push(i % ADVERTS.length);
+  witness.saw('barge', seconds, shown);
+};
+ambience.onBlimp = (which, seconds) => witness.saw('blimp', seconds, [which]);
+// ---------- how things stand across the table (game/escalation.ts) ----------
+// (what the picture is put out with when the examiner is shot: see ui.css)
+document.body.append(Object.assign(document.createElement('div'), { id: 'blackout' }));
+/** Where somebody on their feet rests their eyes: on the examiner, who is round to their left and below them. */
+const AT_EXAMINER = (() => {
+  const g = gazeToward(EXAMINER);
+  return { x: g.x, y: g.y + 0.1 };
+})();
+/**
+ * How things stand has changed: the figure in the room does it, and it is heard. Resolves when it has
+ * been done far enough for them to speak. (A hand going under the table takes no time, and is not
+ * waited for: it is there to be seen by an examiner who looks up from the lens, and is otherwise missed.)
+ */
+function stanceChanged(to: Stance, was: Stance, signal: AbortSignal): Promise<void> | void {
+  if (to !== 'gone') {
+    // (one who brings it out while on their feet stays on them; one who does it from the chair stays in it)
+    posture.stand = to === 'standing' || ((to === 'drawn' || to === 'fired') && posture.stand === 1) ? 1 : 0;
+    posture.reach = to === 'reaching' ? 1 : 0;
+    posture.draw = to === 'drawn' || to === 'fired' ? 1 : 0;
+  }
+  if (to === 'standing' || to === 'drawn') sim.regard(AT_EXAMINER.x, AT_EXAMINER.y);
+  else sim.regard();
+  telemetry.event('stance', { to, was });
+  switch (to) {
+    case 'standing':
+      ambience.scrape();
+      sim.stare(2.5);
+      return wait(POSTURE_TAKES.stand * 1000 + 250, signal);
+    case 'reaching':
+      ambience.rustle();
+      return;
+    case 'drawn':
+      ambience.cock();
+      sim.stare(4);
+      return wait(POSTURE_TAKES.hand * 1000 + 200, signal);
+    case 'seated':
+      if (was !== 'standing') return;
+      ambience.creak();
+      return wait(POSTURE_TAKES.stand * 1000, signal);
+    case 'fired':
+      // nothing is shown of it: the picture goes, and it is heard
+      document.body.classList.add('shot');
+      ambience.shot();
+      return;
+  }
+}
+/** Bring the figure, the arm and the scope's view of the eye up to where the subject has got to. */
+function standAbout(dt: number): void {
+  const before = postureNow.stand + postureNow.reach + postureNow.draw;
+  const toward = (now: number, to: number, takes: number) =>
+    now < to ? Math.min(to, now + dt / takes) : Math.max(to, now - dt / takes);
+  postureNow.stand = toward(postureNow.stand, posture.stand, POSTURE_TAKES.stand);
+  postureNow.reach = toward(postureNow.reach, posture.reach, POSTURE_TAKES.hand);
+  postureNow.draw = toward(postureNow.draw, posture.draw, POSTURE_TAKES.hand);
+  const moved = before !== postureNow.stand + postureNow.reach + postureNow.draw;
+  if (moved) furniture.pose(postureNow.stand, postureNow.reach, postureNow.draw);
+  // the arm goes after the head, a little behind it
+  const up = postureNow.stand * postureNow.stand * (3 - 2 * postureNow.stand);
+  const armWas = armAt;
+  armAt += (up - armAt) * (1 - Math.exp(-dt / ARM_LAGS));
+  if (Math.abs(up - armAt) < 1e-4) armAt = up;
+  if (moved || armAt !== armWas) {
+    machine.follow(armAt, furniture.eye, lensNow);
+    followed = viewOf(furniture.eye, lensNow);
+    eye.setFollowing(followed.up, followed.round);
+  }
+}
+/** Put whoever is in the chair back in it, as they were brought in: at once, with nothing to be seen of the change. */
+function sitAgain(): void {
+  posture.stand = posture.reach = posture.draw = 0;
+  postureNow.stand = postureNow.reach = postureNow.draw = 0;
+  armAt = 0;
+  furniture.pose(0, 0, 0);
+  machine.follow(0, furniture.eye, lensNow);
+  followed = { up: 0, round: 0, near: 1 };
+  eye.setFollowing(0, 0);
+  sim.regard();
+  document.body.classList.remove('shot');
+}
 /** Act out a stage cue from the subject's answer. Resolves when speech may go on. */
 async function perform(cue: Cue, signal: AbortSignal): Promise<void> {
   switch (cue) {
@@ -1454,6 +1673,8 @@ async function perform(cue: Cue, signal: AbortSignal): Promise<void> {
       return wait(800, signal);
     case 'sigh':
       ambience.breath('out');
+      // (a sigh goes across the table, from the examiner's right, and the smoke of the cigarette in the ashtray leans away from it)
+      ashtray.blow();
       return wait(1100, signal);
     case 'look away':
       sim.glance('away', 1.3);
@@ -1482,12 +1703,41 @@ async function perform(cue: Cue, signal: AbortSignal): Promise<void> {
       ambience.creak();
       return wait(2200, signal);
     case 'drag':
-      // the pull, a held moment, then the words come out with the smoke
-      cigarette.drag();
-      ambience.breath('drag');
-      return wait(DRAG_SECONDS * 1000 + 350, signal);
+      // the pull (in the way they are smoking just now), a held moment, then the words come out with the smoke
+      return smokes(cigarette.way, signal);
   }
 }
+/**
+ * What one who has cigarettes does with one, as whoever plays them says (sim/state.ts): a pull of one kind
+ * or another, the smoke sent at the lens, one put out, one lit. Resolves when they are ready to speak.
+ */
+async function smokes(what: Smoke, signal: AbortSignal): Promise<void> {
+  if (what === 'no') return;
+  if (what === 'stub') {
+    if (!cigarette.lit) return;
+    cigarette.stub();
+    return wait(900, signal);
+  }
+  if (what === 'light') {
+    // (one who has one going already has no need to)
+    if (cigarette.lit) return;
+    return wait(cigarette.strike() * 1000 + 350, signal);
+  }
+  let takes: number;
+  if (what === 'lens') {
+    // (meant for the machine: an ordinary pull, and the smoke sent where it will be noticed)
+    forcedAim = 'lens';
+    takes = cigarette.lit ? DRAG_SECONDS : cigarette.strike();
+    cigarette.drag(undefined, DRAG_SECONDS);
+  } else takes = cigarette.pull(what);
+  ambience.breath('drag');
+  return wait(takes * 1000 + 350, signal);
+}
+// (one lit across the table is heard, and one ground out: one that burns down goes out without a sound)
+cigarette.onLight = () => ambience.strike();
+cigarette.onOut = (putOut) => {
+  if (putOut) ambience.stub();
+};
 // (a smoker takes a pull now and then without being asked anything: it is heard, as any other is)
 cigarette.onDrag = () => ambience.breath('drag');
 cigarette.onExhale = (kind) => {
@@ -1532,21 +1782,99 @@ function forcePuff(kind?: Puff, aim?: Aim): void {
  * full (one of the scripted ones); otherwise the console's own nature and
  * temperament settings apply.
  */
-function newCase(forced?: SubjectProfile): void {
+function newCase(forced?: SubjectProfile, smokes?: boolean, limit?: Limit, who?: string): void {
+  // (whatever scenario was being played is over: this is somebody else)
+  scenarioNow++;
+  rehearsing = false;
+  // (whoever is brought in now saw nothing of what went past before)
+  witness.clear();
   const given: Partial<SubjectProfile> = forced ?? {
     ...(ui.nature === 'random' ? {} : { nature: ui.nature }),
     ...(ui.temperament === 'auto' ? {} : { temperament: ui.temperament }),
   };
   // (before the cast has arrived there is nobody to bring in: the chair gets an unnamed subject)
-  if (!interview.newRound(ui.difficulty, given)) seatSubject(forced ?? rollProfile());
+  // (and how far they will go if they are pressed too far, where the console or a written conversation has fixed that)
+  const goes = limit ?? (LIMITS.includes(ui.limit as Limit) ? (ui.limit as Limit) : undefined);
+  if (!interview.newRound(ui.difficulty, given, smokes, goes, who))
+    seatSubject(forced ?? rollProfile(), undefined, smokes);
   telemetry.event('round', { difficulty: ui.difficulty, console: true });
 }
 
+/**
+ * Play a scenario (game/scenarios.ts): a subject of the kind it was written for is brought in, and it is
+ * played to them as any written conversation is, with a note in the transcript at each step of what there
+ * is to see, looked at from where that is best seen. At the end it says whether it came out as written.
+ * Nothing if it was cut short (another subject brought in, or another scenario begun).
+ */
+async function runScenario(scenario: Scenario): Promise<ScenarioResult | undefined> {
+  interview.stopPlaying();
+  newCase({ ...scenario.subject }, false, scenario.limit, scenario.who);
+  const mine = scenarioNow;
+  rehearsing = true;
+  ui.scenario = scenario.name;
+  ui.scenarioSays = 'playing';
+  hud.showNotice(`Scenario: ${scenario.name}. ${scenario.shows}`);
+  // (it is watched from wherever the examiner is looking: nothing here moves the camera or changes the view)
+  const result = await playScenario(interview, scenario, (step, index) => {
+    ui.scenarioSays = `playing: step ${index + 1} of ${scenario.steps.length}`;
+    if (step.watch) hud.showNotice(`Watch (step ${index + 1} of ${scenario.steps.length}): ${step.watch}`);
+  });
+  if (mine !== scenarioNow) return undefined;
+  ui.scenario = 'none';
+  ui.scenarioSays = result.ok ? 'came out as written' : `NOT as written: ${result.problems.join('; ')}`;
+  hud.showNotice(
+    result.ok
+      ? `Scenario over: it came out as written (${result.ended}).`
+      : `Scenario over: it did NOT come out as written. ${result.problems.join('; ')}.`,
+  );
+  console.info('[vk] scenario', result);
+  telemetry.event('scenario', { name: scenario.name, ok: result.ok, ended: result.ended });
+  menus.refresh();
+  return result;
+}
+/** Play every scenario, one after another, leaving what each came to on the screen for a moment; and say how many came out as written. */
+async function runScenarios(): Promise<ScenarioResult[]> {
+  const mine = ++scenariosNow;
+  const results: ScenarioResult[] = [];
+  for (const scenario of SCENARIOS) {
+    const result = await runScenario(scenario);
+    if (!result || mine !== scenariosNow) return results;
+    results.push(result);
+    // (a shot is a while in being told of: the picture goes first, and the file comes up after)
+    await wait(scenario.ends === 'shot' ? 8000 : 5000);
+    if (mine !== scenariosNow) return results;
+  }
+  const wrong = results.filter((r) => !r.ok);
+  ui.scenarioSays = wrong.length
+    ? `${results.length - wrong.length} of ${results.length} as written. Not: ${wrong.map((r) => r.name).join('; ')}`
+    : `all ${results.length} came out as written`;
+  hud.showNotice(`Scenarios: ${ui.scenarioSays}.`);
+  console.info('[vk] scenarios', results);
+  return results;
+}
+/** Stop whatever scenario is being played: what is being said is finished, and nothing more is done. */
+function stopScenarios(): void {
+  scenariosNow++;
+  scenarioNow++;
+  interview.stopPlaying();
+  ui.scenario = 'none';
+  if (ui.scenarioSays.startsWith('playing')) ui.scenarioSays = 'stopped';
+  menus.refresh();
+}
+
 function startRound(difficulty: number): void {
+  // (whatever scenario was being played is over, and this one counts)
+  scenarioNow++;
+  rehearsing = false;
   ui.difficulty = difficulty;
   interview.newRound(difficulty);
   telemetry.event('round', { difficulty });
 }
+// In a quiet moment the subject may speak without being asked; and one with somewhere to be watches the
+// clock (Interview.tick). Not while the examiner is at the microphone, and not with nobody to ask anything of.
+setInterval(() => {
+  if (connection.online && !document.hidden) interview.tick(hud.micLive);
+}, 1000);
 hud.setCareer(career);
 interview
   .init()
@@ -1565,6 +1893,9 @@ const telemetry = new Telemetry(() => ({
   ratio: Number(resolution.ratio.toFixed(2)),
   canvas: `${canvas.width}x${canvas.height}`,
   picture: graphics,
+  frames: pacer.cap,
+  // how much of what the graphics card is allowed it is using (1: all of it; -1: it will not say)
+  card: resolution.load === undefined ? -1 : Number(resolution.load.toFixed(2)),
   view,
   // the picture's own check of itself: the worst seen since the last report, and what it is being drawn without
   ...pictureSeen(),
@@ -1580,10 +1911,11 @@ const telemetry = new Telemetry(() => ({
   stalls: resolution.stalls,
 }));
 // When the computer overheats it slows its own processor to a crawl, and the
-// voice with it. The game then eases off (half the frame rate, a softer
-// picture) until the machine has cooled, and says what it is doing.
+// voice with it. The game then eases off (thirty pictures a second at most, and
+// a softer picture) until the machine has cooled, and says what it is doing.
 const thermal = new ThermalGuard();
-let skipFrame = false;
+/** What a machine that is overheating is held to, in pictures a second, until it has cooled. */
+const HOT_FRAMES = 30;
 const maxRatio = () => (thermal.hot || telemetry.onBattery ? BATTERY_RATIO : MAX_RATIO);
 telemetry.onPowerChange = () => resolution.setMax(maxRatio());
 telemetry.onClock = (speed) => {
@@ -1593,7 +1925,7 @@ telemetry.onClock = (speed) => {
   telemetry.event('thermal', { state: change, clock: speed });
   hud.showNotice(
     change === 'hot'
-      ? 'This computer is overheating and has slowed its processor to protect itself. The picture will run at half rate until it cools; the voice will lag until then.'
+      ? 'This computer is overheating and has slowed its processor to protect itself. The picture is drawn less often, and less sharply, until it cools; the voice will lag until then.'
       : 'The computer has cooled. Back to full rate.',
   );
 };
@@ -1626,13 +1958,25 @@ const ACROSS_THE_ROOM = gazeAcross();
 const stilled = { ...sim.bio };
 const aim = new THREE.Vector3();
 function frame(): void {
-  // easing off for an overheating machine: draw every other frame
-  if (thermal.hot && (skipFrame = !skipFrame)) {
+  const frameStarted = performance.now();
+  // (Every refresh of the screen is counted here, drawn or not. How sharp the picture is drawn goes by
+  // whether a picture is ready in time for the next refresh: counted only at the ones drawn, a picture that
+  // took nearly two refreshes to draw would pass for one on time, the sharpness would climb to fill the
+  // time the cap had freed, and the card would be as busy as before.)
+  // (Not at the scope, which is drawn at its own sharpness and is no guide to what the room costs.)
+  if (view !== 'scope') resolution.frame();
+  // Not every refresh of the screen is drawn (scene/frameRate.ts): thirty a second, unless more are asked
+  // for; and no more than that, whatever is asked for, while the machine is overheating.
+  const atMost = thermal.hot ? HOT_FRAMES : undefined;
+  if (!pacer.due(frameStarted, atMost)) {
     requestAnimationFrame(frame);
     return;
   }
-  const frameStarted = performance.now();
-  resolution.frame();
+  // What the graphics card says it spent on the pictures before this one governs how sharp this one is
+  // (scene/GpuTimer.ts): it is allowed a share of the time between pictures, and no more.
+  const between = 1000 / Math.min(pacer.cap || 60, atMost ?? Infinity);
+  for (const took of cardTimer.take()) if (view !== 'scope') resolution.card(took, CARD_SHARE * between);
+  cardTimer.begin();
   telemetry.frame();
   const dt = Math.min(clock.getDelta(), 0.05);
   const t = clock.elapsedTime;
@@ -1642,8 +1986,13 @@ function frame(): void {
   // the corridor behind the examiner's left shoulder: who is passing the door, for the eye to mirror, and what is heard of them
   for (const heard of corridor.update(dt)) {
     if (heard.kind === 'step') ambience.footstep(heard.loud, heard.pan, heard.heavy);
-    else ambience.murmur(heard.seconds, heard.loud, heard.pan, heard.voices);
+    else {
+      ambience.murmur(heard.seconds, heard.loud, heard.pan, heard.voices);
+      witness.saw('voices', heard.seconds);
+    }
   }
+  // (the police's lamps in the room: anybody in it has seen them)
+  if (traffic.police.light.r + traffic.police.light.b > POLICE_NOTICED) witness.saw('police', 1.5);
   eye.setPassing(corridor.inThePane());
   lights.setTraffic(traffic.shadow, traffic.beam, traffic.glow);
   lights.update(dt);
@@ -1668,7 +2017,7 @@ function frame(): void {
   if (frameIndex % (lights.state.sweep > 0.02 || lights.state.occlude > 0 ? 2 : 4) === 0)
     renderer.shadowMap.needsUpdate = true;
   // the pupil answers to all the light on the eye: the room's, and the flare of a cigarette close to the face
-  sim.setLight(lights.state.level + 0.1 * cigarette.ember);
+  sim.setLight(lights.state.level + 0.1 * (cigarette.ember + FLAME_LIGHTS * cigarette.flame));
   script.update(dt);
   // what is going past outside the window
   passing.length = 0;
@@ -1683,6 +2032,16 @@ function frame(): void {
   sim.see(passing, ACROSS_THE_ROOM);
   sim.update(dt);
   const bio = sim.bio;
+  // One who has got up has taken the eye out of where the lens was set to look. The arm goes after it;
+  // until it has caught up the eye is out toward the top of the lens's picture, and when it has, the
+  // eye is further off than it was and seen from further below.
+  standAbout(dt);
+  if (postureNow.stand > 0 || armAt > 0) {
+    const up = postureNow.stand * postureNow.stand * (3 - 2 * postureNow.stand);
+    bio.headY += LEFT_BEHIND.up * (up - armAt);
+    bio.headX += LEFT_BEHIND.across * (up - armAt);
+    bio.headScale *= 1 + (followed.near - 1) * up;
+  }
 
   // (they smoke of their own accord while they wait, and not across the middle of an answer)
   cigarette.update(dt, !subjectGone && !interview.isBusy);
@@ -1726,7 +2085,8 @@ function frame(): void {
     time: t,
     bio,
     lights: lights.state,
-    ember: cigarette.ember,
+    // (the ember, and the flame it was lit with while that lasts: which is the brighter of the two)
+    ember: cigarette.ember + FLAME_LIGHTS * cigarette.flame,
     smoke: cigarette.smoke,
     smokeRise: cigarette.smokeRise,
   };
@@ -1819,12 +2179,16 @@ function frame(): void {
     );
   }
 
+  // Where everything in the room stands is worked out once for the picture, here. (Left to itself it was worked
+  // out afresh for every drawing of the room: for the table's polish, for the picture itself, and for the room
+  // as the eye mirrors it. Nothing moves between those, and it is several hundred things each time.)
+  scene.updateMatrixWorld();
+
   // ?debug&eye shows the eye texture alone, full screen
   if (EYE_ONLY) eye.renderToScreen(renderer, EYE_TAKES_IN, EYE_AT);
   else if (view !== 'scope') {
-    // the table is lit by the machine and mirrors the room, so both are brought up to date first
+    // the table is lit by the machine's lamps, and takes their glow
     room.table.setLamps(machine.lamps);
-    room.table.reflect(renderer, scene, camera);
     holdBackground();
     composer.render(dt);
     // (Only from the examiner's seat. The check takes a picture that is mostly black for a broken one, and
@@ -1848,8 +2212,34 @@ function frame(): void {
   windowView.render(renderer, scene);
   // (a pan the scope could not use is not kept, so the picture answers at once when dragged back)
   if (view === 'scope') Object.assign(scopePan, eye.scopePan);
+  cardTimer.end();
+  // (once there is a picture up, and before anybody is asked anything: every shader made ready)
+  if (frameIndex === 2) warmUp();
   telemetry.frameWork(performance.now() - frameStarted);
   requestAnimationFrame(frame);
+}
+
+/**
+ * Make every shader ready now, behind the opening screen, that would otherwise be made ready the first
+ * time it was wanted (scene/warmUp.ts): the craft that have not yet come to the window, the smoke that
+ * nobody has yet breathed out, the scope that has not yet been put to the eye.
+ */
+function warmUp(): void {
+  const started = performance.now();
+  const before = renderer.info.programs?.length ?? 0;
+  const previous = renderer.getRenderTarget();
+  // (as they are drawn in the room: into the picture's own buffer, and not straight to the screen)
+  renderer.setRenderTarget(composer.inputBuffer);
+  renderer.compile(scene, camera);
+  compileMaterials(renderer, [breath, threadSmoke, eyeSmoke, eye, readouts].flatMap(materialsOf));
+  // (and the eye's own drawing, which at the scope goes to the screen)
+  renderer.setRenderTarget(null);
+  compileMaterials(renderer, materialsOf(eye));
+  renderer.setRenderTarget(previous);
+  telemetry.event('warm-up', {
+    ms: Math.round(performance.now() - started),
+    shaders: (renderer.info.programs?.length ?? 0) - before,
+  });
 }
 requestAnimationFrame(frame);
 
@@ -1880,8 +2270,14 @@ Object.assign(window, {
     dust,
     music,
     windowView,
+    witness,
     room,
     scene,
+    furniture,
+    // (for building: draw one frame now, where the browser is not drawing them of its own accord)
+    frame,
+    // (and the interviews that go wrong, written out: to be played by name, or all of them in turn)
+    scenarios: { list: SCENARIOS, run: runScenario, runAll: runScenarios, stop: stopScenarios },
     film: {
       shafts,
       shaftsPass,

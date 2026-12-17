@@ -109,7 +109,7 @@ export const REPORTS: readonly Report[] = [
  */
 export const DESK = {
   folder: { at: [-2.35, 4.05], turn: 0.3, size: [2.5, 0.035, 3.3] },
-  sheet: { size: [2.1, 2.97], creased: 0.022, apart: 0.028 },
+  sheet: { size: [2.1, 2.97], creased: 0.022, apart: 0.03 },
   // (Not fanned: dropped. One has slid half off the folder to the left, one lies nearly square, one is
   // askew across the others, and the last was put down on top of them the other way.)
   sheets: [
@@ -291,32 +291,115 @@ function softShadow(sheet = false): THREE.Texture | null {
   return new THREE.CanvasTexture(canvas);
 }
 
+// How the sheets lie. A sheet of paper is not a board. Where it has something under it (the folder, a
+// sheet that was dropped before it) it lies on that; where it has run out past the edge of what holds it
+// up, it bends, and comes down to whatever is next beneath: another sheet, the folder, the table. (They
+// were boards: each lay dead flat at its own height, and the last of them, which is mostly off the
+// folder, hung in the air a centimetre above the table with light under it.)
+
+/** How far out from the edge of what holds it up a sheet takes to come down: paper is stiff, a little way. */
+export const PAPER_BENDS = 0.6;
+/** How far a sheet lies above what is under it, where it lies on it. */
+export const PAPER_GAP = 0.008;
+/** How finely a sheet is cut: so many across, and along. */
+const CUT = { across: 20, along: 28 };
+
+/** Where a place on the table is on something lying turned on it: 0..1 across and along (outside that: off it). */
+const within = (x: number, z: number, cx: number, cz: number, turn: number, wide: number, deep: number) => {
+  const dx = x - cx,
+    dz = z - cz;
+  const lx = dx * Math.cos(turn) - dz * Math.sin(turn),
+    lz = dx * Math.sin(turn) + dz * Math.cos(turn);
+  return { u: lx / wide + 0.5, v: 0.5 - lz / deep };
+};
+const onIt = (at: { u: number; v: number }) => at.u >= 0 && at.u <= 1 && at.v >= 0 && at.v <= 1;
+const sheetAt = (i: number) => {
+  const f = DESK.folder,
+    sheet = DESK.sheets[i];
+  return { x: f.at[0] + sheet.off[0], z: f.at[1] + sheet.off[1], turn: f.turn + sheet.turn };
+};
+
+/** How high each sheet stands above the table's top at each place it is cut (creases and all), worked out once. */
+let lies: Float32Array[] | undefined;
+
+/** How high a sheet stands at a place on the table, if it is there: between the places it is cut at. */
+function sheetTopAt(i: number, x: number, z: number, heights: Float32Array[]): number {
+  const s = sheetAt(i);
+  const on = within(x, z, s.x, s.z, s.turn, ...DESK.sheet.size);
+  if (!onIt(on)) return -Infinity;
+  const gu = on.u * CUT.across,
+    gv = (1 - on.v) * CUT.along;
+  const u0 = Math.min(CUT.across - 1, Math.floor(gu)),
+    v0 = Math.min(CUT.along - 1, Math.floor(gv));
+  const fu = gu - u0,
+    fv = gv - v0;
+  const h = heights[i];
+  const at = (u: number, v: number) => h[v * (CUT.across + 1) + u];
+  return (
+    (at(u0, v0) * (1 - fu) + at(u0 + 1, v0) * fu) * (1 - fv) +
+    (at(u0, v0 + 1) * (1 - fu) + at(u0 + 1, v0 + 1) * fu) * fv
+  );
+}
+
+/** What is under sheet i at a place on the table, and how high: the folder, a sheet dropped before it, or the bare top. */
+function underSheet(i: number, x: number, z: number, heights: Float32Array[]): number {
+  const f = DESK.folder;
+  let top = onIt(within(x, z, f.at[0], f.at[1], f.turn, f.size[0], f.size[2])) ? f.size[1] : 0;
+  for (let j = 0; j < i; j++) top = Math.max(top, sheetTopAt(j, x, z, heights));
+  return top;
+}
+
+/** Lay the sheets, the first undermost: each on what is under it, bending down off its edges. */
+function laySheets(): Float32Array[] {
+  if (lies) return lies;
+  const heights: Float32Array[] = [];
+  // (where a sheet is looked at round about, for what might be holding it up: out to as far as it bends)
+  const round: Array<[number, number, number]> = [[0, 0, 1]];
+  for (let ring = 1; ring <= 6; ring++)
+    for (let k = 0; k < 16; k++) {
+      const far = ring / 6,
+        way = (k / 16) * 2 * Math.PI + ring;
+      // (as stiff as paper: level where it leaves the edge, and level again where it lands)
+      round.push([Math.cos(way) * far * PAPER_BENDS, Math.sin(way) * far * PAPER_BENDS, 1 - far * far * (3 - 2 * far)]);
+    }
+  DESK.sheets.forEach((_, i) => {
+    const s = sheetAt(i);
+    const [wide, deep] = DESK.sheet.size;
+    const h = new Float32Array((CUT.across + 1) * (CUT.along + 1));
+    for (let gv = 0; gv <= CUT.along; gv++)
+      for (let gu = 0; gu <= CUT.across; gu++) {
+        const u = gu / CUT.across,
+          v = 1 - gv / CUT.along;
+        const lx = (u - 0.5) * wide,
+          lz = (0.5 - v) * deep;
+        const x = s.x + lx * Math.cos(s.turn) + lz * Math.sin(s.turn),
+          z = s.z - lx * Math.sin(s.turn) + lz * Math.cos(s.turn);
+        let held = 0;
+        for (const [ox, oz, stiff] of round) held = Math.max(held, underSheet(i, x + ox, z + oz, heights) * stiff);
+        h[gv * (CUT.across + 1) + gu] = held + PAPER_GAP + creaseAt(u, v, i);
+      }
+    heights.push(h);
+  });
+  return (lies = heights);
+}
+
 /**
  * How high the paper stands at a place on the table (across, and toward the examiner), above the
  * table's top: the topmost sheet that is there, with its creases; or the folder; or nothing. What
  * is put down on the papers rests on this.
  */
 export function paperTopAt(x: number, z: number): number {
-  const f = DESK.folder;
-  let top = 0;
-  const within = (cx: number, cz: number, turn: number, wide: number, deep: number) => {
-    const dx = x - cx,
-      dz = z - cz;
-    const lx = dx * Math.cos(turn) - dz * Math.sin(turn),
-      lz = dx * Math.sin(turn) + dz * Math.cos(turn);
-    return { u: lx / wide + 0.5, v: 0.5 - lz / deep };
-  };
-  const onFolder = within(f.at[0], f.at[1], f.turn, f.size[0], f.size[2]);
-  if (onFolder.u >= 0 && onFolder.u <= 1 && onFolder.v >= 0 && onFolder.v <= 1) top = f.size[1];
-  DESK.sheets.forEach((sheet, i) => {
-    const on = within(f.at[0] + sheet.off[0], f.at[1] + sheet.off[1], f.turn + sheet.turn, ...DESK.sheet.size);
-    if (on.u < 0 || on.u > 1 || on.v < 0 || on.v > 1) return;
-    top = Math.max(top, sheetLies(i) + creaseAt(on.u, on.v, i));
-  });
-  return top;
+  return underSheet(DESK.sheets.length, x, z, laySheets());
 }
-/** How high a sheet's flat lies above the table's top: each a little above the one under it. */
-const sheetLies = (i: number) => DESK.folder.size[1] + 0.004 + DESK.sheet.apart * i;
+/** What sheet i lies on at a place on the table, and how high that is above the table's top. */
+export function paperUnder(i: number, x: number, z: number): number {
+  return underSheet(i, x, z, laySheets());
+}
+/**
+ * The height a sheet is hung at, as a thing in the room: where it would lie if every sheet under it lay
+ * flat. (Where it lies, place by place, is in its own shape: at this height or below.)
+ */
+const sheetLies = (i: number) => DESK.folder.size[1] + PAPER_GAP + DESK.sheet.apart * i;
 
 /** The things on the table, as one group to put in the room. */
 export function buildDesk(): THREE.Group {
@@ -354,11 +437,12 @@ export function buildDesk(): THREE.Group {
   const sheetShadow = softShadow(true);
   DESK.sheets.forEach((sheet, i) => {
     const map = typedReport(REPORTS[i % REPORTS.length], i);
-    const geometry = new THREE.PlaneGeometry(DESK.sheet.size[0], DESK.sheet.size[1], 20, 28);
+    const geometry = new THREE.PlaneGeometry(DESK.sheet.size[0], DESK.sheet.size[1], CUT.across, CUT.along);
     geometry.rotateX(-Math.PI / 2);
     const at = geometry.getAttribute('position') as THREE.BufferAttribute;
-    const uv = geometry.getAttribute('uv') as THREE.BufferAttribute;
-    for (let k = 0; k < at.count; k++) at.setY(k, creaseAt(uv.getX(k), uv.getY(k), i));
+    // (as it lies: on what is under it, and bent down off the edges of that. Its places are in the order it is cut in.)
+    const high = laySheets()[i];
+    for (let k = 0; k < at.count; k++) at.setY(k, high[k] - sheetLies(i));
     geometry.computeVertexNormals();
     const mesh = new THREE.Mesh(
       geometry,
@@ -377,8 +461,24 @@ export function buildDesk(): THREE.Group {
     // Its shadow on what it lies on: the sheet under it, the folder, the table. It stands a little off
     // them on its creases, so there is a soft dark edge all round it, wider on the side away from the
     // screens. (Laid there, as the pen's is: see below.)
+    // (It lies on whatever is there, place by place, as the sheet does: a flat one would stand in the air
+    // over a sheet that had bent down to the table, and darken the sheet it was the shadow of.)
+    const lower = sheetLies(i) - 0.012;
+    const turn = f.turn + sheet.turn;
+    const cast = new THREE.PlaneGeometry(DESK.sheet.size[0] + 0.34, DESK.sheet.size[1] + 0.34, CUT.across, CUT.along);
+    cast.rotateX(-Math.PI / 2);
+    const on = cast.getAttribute('position') as THREE.BufferAttribute;
+    const cx = f.at[0] + sheet.off[0] + 0.03,
+      cz = f.at[1] + sheet.off[1] + 0.07;
+    for (let k = 0; k < on.count; k++) {
+      const lx = on.getX(k),
+        lz = on.getZ(k);
+      const x = cx + lx * Math.cos(turn) + lz * Math.sin(turn),
+        z = cz - lx * Math.sin(turn) + lz * Math.cos(turn);
+      on.setY(k, paperUnder(i, x, z) + PAPER_GAP / 2 - lower);
+    }
     const shade = new THREE.Mesh(
-      new THREE.PlaneGeometry(DESK.sheet.size[0] + 0.34, DESK.sheet.size[1] + 0.34),
+      cast,
       new THREE.MeshBasicMaterial({
         color: 0x000000,
         alphaMap: sheetShadow,
@@ -388,8 +488,8 @@ export function buildDesk(): THREE.Group {
       }),
     );
     shade.name = 'paper-shadow';
-    shade.rotation.set(-Math.PI / 2, 0, f.turn + sheet.turn);
-    shade.position.set(f.at[0] + sheet.off[0] + 0.03, sheetLies(i) - 0.012, f.at[1] + sheet.off[1] + 0.07);
+    shade.rotation.y = turn;
+    shade.position.set(cx, lower, cz);
     // (drawn in the order they lie: each over the sheet beneath it and under its own)
     shade.renderOrder = 1 + i;
     desk.add(shade);

@@ -1,6 +1,10 @@
 const STORAGE_KEY = 'vk-pixel-ratio';
 const WINDOW = 20; // frames per measurement
 const MIN_RATIO = 0.6;
+/** How many pictures the card has to have timed before its word is gone by. */
+const CARD_WINDOW = 20;
+/** Where the card's load is brought to when the sharpness is changed, as a share of what it is allowed. */
+const CARD_AIM = 0.88;
 
 /**
  * Chooses the sharpest pixel ratio the GPU can hold at the display's full
@@ -17,6 +21,12 @@ const MIN_RATIO = 0.6;
  * the browser stalling on something else, or the display path itself. Lowering
  * the resolution then only blurs the picture. So if two steps down have not
  * reduced the misses, the ratio is put back and left alone for a while.
+ *
+ * Where the card will say how long it spends on each picture (GpuTimer.ts), that is gone by instead
+ * (card). Pictures arriving on time says only that the card can keep up: it can keep up and still be
+ * working flat out, which on a laptop is heat, and a hot laptop slows its processor to a crawl. So the
+ * card is given a budget, a share of the time between one picture and the next, and the sharpness is
+ * whatever keeps it inside that.
  */
 export class AdaptiveResolution {
   enabled = true;
@@ -38,6 +48,11 @@ export class AdaptiveResolution {
   private stallHoldMs = 120_000;
   /** Times the misses turned out not to be about resolution. For the log. */
   stalls = 0;
+  /** How long the card has taken over each of the last pictures it has timed (ms), and what it is allowed. */
+  private timed: number[] = [];
+  private allowed = Infinity;
+  /** What the card last came to, as a share of what it is allowed (1: all of it). For the log. Nothing, where it will not say. */
+  load: number | undefined;
 
   /** now: the clock to use, in milliseconds. Tests pass their own. */
   constructor(
@@ -79,6 +94,52 @@ export class AdaptiveResolution {
     this.apply(ratio);
   }
 
+  /**
+   * The card has said how long it took over a picture (ms). budget: how long it is allowed for one, which
+   * is a share of the time between pictures (so: less, for more pictures a second).
+   */
+  card(ms: number, budget: number): void {
+    this.allowed = budget;
+    if (ms > 0 && Number.isFinite(ms)) this.timed.push(ms);
+    if (this.timed.length > 4 * CARD_WINDOW) this.timed.shift();
+  }
+
+  /**
+   * Go by what the card says it is spending. Over what it is allowed: less sharp, by as much as should
+   * bring it back inside (the work goes with the number of points drawn, which is the square of the
+   * sharpness). Well under: a little sharper, toward most of what it is allowed and no closer, so that
+   * it does not hunt. True if the card's word was enough to go on.
+   */
+  private byCard(now: number): boolean {
+    if (this.timed.length < CARD_WINDOW) return this.load !== undefined;
+    const took = this.timed.splice(0).sort((a, b) => a - b);
+    const typical = took[Math.floor(took.length / 2)];
+    const load = (this.load = typical / this.allowed);
+    if (now > this.ceilingUntil) this.ceiling = this.maxRatio;
+    const limit = Math.min(this.maxRatio, this.ceiling);
+    let next = this.ratio;
+    if (load > 1.02) next = Math.max(MIN_RATIO, this.ratio * Math.min(0.97, Math.max(0.8, Math.sqrt(CARD_AIM / load))));
+    else if (load < 0.72 && this.ratio < limit - 0.01)
+      next = Math.min(limit, this.ratio * Math.min(1.1, Math.sqrt(CARD_AIM / Math.max(load, 0.2))));
+    else if (++this.clean >= 6) {
+      this.clean = 0;
+      try {
+        localStorage.setItem(STORAGE_KEY, this.ratio.toFixed(2));
+      } catch {
+        /* not persisted */
+      }
+    }
+    // (the last step down goes all the way down)
+    if (next < MIN_RATIO + 0.02) next = MIN_RATIO;
+    if (Math.abs(next - this.ratio) > 0.005) {
+      this.clean = 0;
+      this.ratio = next;
+      this.settle = 2;
+      this.apply(next);
+    }
+    return true;
+  }
+
   /** Call once per frame. */
   frame(): void {
     const now = this.now();
@@ -86,11 +147,17 @@ export class AdaptiveResolution {
     this.last = now;
     if (this.gaps.length < WINDOW) return;
     const gaps = this.gaps.splice(0).sort((a, b) => a - b);
-    if (!this.enabled || (typeof document !== 'undefined' && document.hidden)) return;
-    if (this.settle > 0) {
-      this.settle--;
+    if (!this.enabled || (typeof document !== 'undefined' && document.hidden)) {
+      this.timed.length = 0;
       return;
     }
+    if (this.settle > 0) {
+      this.settle--;
+      // (what the card took over pictures of the old size says nothing of the new)
+      this.timed.length = 0;
+      return;
+    }
+    if (this.byCard(now)) return;
 
     // the display's pace: the quickest frames we have managed (ignoring flukes)
     const quick = gaps[Math.floor(gaps.length * 0.2)];

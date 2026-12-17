@@ -221,6 +221,39 @@
 #ask [hidden] {
   display: none;
 }
+/* The examiner has been shot: the picture goes, and the desk with it. Only what is then said is left. */
+#blackout {
+  position: fixed;
+  inset: 0;
+  background: #000;
+  z-index: 4;
+  display: none;
+}
+body.shot #blackout {
+  display: block;
+}
+body.shot #hud > :not(#modal) {
+  visibility: hidden;
+}
+/* what there is to do other than ask */
+#acts {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+#acts [hidden] {
+  display: none;
+}
+#acts button {
+  padding: 5px 10px;
+  font-size: 12px;
+}
+#hud #acts button.urgent {
+  background: var(--amber);
+  border-color: var(--amber);
+  color: #1a0f00;
+  font-weight: 700;
+}
 #hud button.mic.live {
   background: #ff5a46;
   border-color: #ff5a46;

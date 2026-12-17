@@ -408,8 +408,8 @@ describe('the scope with its limits off', () => {
     expect(scopeFraming(0.25, 16 / 9, iris)).toEqual(scopeFraming(1, 16 / 9, iris));
   });
 
-  it('starts well closer in than its widest: on the iris, with no bare brow over it', () => {
-    expect(SCOPE_STARTS).toBeCloseTo(1.7, 9);
+  it('starts at its widest, so that coming through from the screen is no jump and nothing has to be backed out of', () => {
+    expect(SCOPE_STARTS).toBe(1);
     // and the machine's own screen has the whole iris in it with a margin of white round it, on a screen that is all
     // but square; and it goes most of the way after the iris so as not to lose it
     expect(MONITOR_TAKES_IN).toBeGreaterThan(0.62);
@@ -433,5 +433,32 @@ describe('the picture in a long shallow window', () => {
     const halfAcross = Math.tan((15 * Math.PI) / 180) * WIDEST_PICTURE;
     const edge = EXAMINER.x + halfAcross * (EXAMINER.z - SUBJECT.z);
     expect(SUBJECT.x - 1.4).toBeGreaterThan(edge);
+  });
+
+  it("keeps the camera at the machine's screen above the table and all that lies on it, however far down the picture is moved", async () => {
+    const { MONITOR_LOWEST, monitorDown } = await import('./layout');
+    const { TABLE_TOP } = await import('./Table');
+    const { DESK } = await import('./Desk');
+    // the tallest thing on the table before the machine is the binder: the camera stays well over it, and over the pen on its papers
+    const tallest =
+      TABLE_TOP + Math.max(DESK.binder.size[1], DESK.folder.size[1] + 5 * DESK.sheet.apart + DESK.pen.thick);
+    expect(MONITOR_LOWEST).toBeGreaterThan(tallest + 0.4);
+    // (the main screen's middle is at 1.38, and the camera before it, as it is before it is moved, about as high)
+    const high = 1.38;
+    for (const half of [0.95, 1.5, 2.4])
+      for (const zoom of [1, 1.5, 2, 3, 4]) {
+        const down = monitorDown(high, half, zoom);
+        expect(high - down).toBeGreaterThanOrEqual(MONITOR_LOWEST - 1e-9);
+        // never further than the plain view shows, either
+        expect(down).toBeLessThanOrEqual(half * (1 - 1 / zoom) + 1e-9);
+        expect(down).toBeGreaterThanOrEqual(0);
+      }
+    // not zoomed in, it does not move at all; zoomed right in, it is the table that stops it
+    expect(monitorDown(high, 1.5, 1)).toBe(0);
+    expect(monitorDown(high, 1.5, 4)).toBeCloseTo(high - MONITOR_LOWEST);
+    // and the foot of the main screen can still be brought into the picture (its lower edge is at about 0.52)
+    expect(MONITOR_LOWEST - 0.95 / 4).toBeLessThan(0.66);
+    // (a camera that starts below that height, on some odd window, is simply not taken lower)
+    expect(monitorDown(0.5, 1.5, 4)).toBe(0);
   });
 });

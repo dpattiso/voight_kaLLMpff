@@ -1,7 +1,9 @@
 // Measure how fast the neural voice runs on this machine, right now, with a
 // given number of processor threads:
 //
-//   node scripts/voice-bench.mjs [threads] [seconds]
+//   node scripts/voice-bench.mjs [threads] [seconds] [device] [dtype]
+//
+// device is cpu (the default) or dml (the graphics card, on Windows); dtype is fp32 (the default), fp16, q8...
 //
 // It speaks sentences back to back for the given time and prints, for each,
 // how long it took against how long the speech lasts. Below 1 is faster than
@@ -13,6 +15,8 @@ import { Worker } from 'node:worker_threads';
 
 const threads = Number(process.argv[2]) || 4;
 const seconds = Number(process.argv[3]) || 30;
+const device = process.argv[4] || 'cpu';
+const dtype = process.argv[5] || 'fp32';
 const lines = [
   'I remember the smell of the harbour that morning, and the gulls over the water.',
   'No. I would not say that. I would say the dog was mine, and that I looked after it.',
@@ -20,7 +24,7 @@ const lines = [
   'It was raining, I think. It is always raining in the things I remember.',
 ];
 
-const worker = new Worker(path.resolve('server/tts-worker.mjs'), { workerData: { dtype: 'fp32', threads } });
+const worker = new Worker(path.resolve('server/tts-worker.mjs'), { workerData: { dtype, threads, device } });
 const once = (type) =>
   new Promise((resolve, reject) => {
     const on = (m) => {
@@ -33,7 +37,9 @@ const once = (type) =>
     worker.on('message', on);
   });
 
+const loading = Date.now();
 await once('ready');
+console.log(`${device} ${dtype}: ready in ${((Date.now() - loading) / 1000).toFixed(1)} s`);
 const started = Date.now();
 const ratios = [];
 for (let i = 0; Date.now() - started < seconds * 1000; i++) {

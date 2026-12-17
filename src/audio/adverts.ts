@@ -32,6 +32,13 @@ export interface Advert {
   file: string;
   /** What is said, for the record. */
   says: string;
+  /** Whose advert it is and what they sell, as somebody who saw the screen would put it: for the subject, who did (game/outside.ts). */
+  brand?: string;
+  sells?: string;
+  /** Its line, in English. */
+  slogan?: string;
+  /** The language it is announced in, if not English. */
+  tongue?: string;
   muffle: Muffle;
 }
 
@@ -40,18 +47,28 @@ export const ADVERTS: Advert[] = [
     // a sleep aid: slowed, soft, a long way off, with a long echo behind it
     file: 'somna.wav',
     says: 'Somna. Sleep is a place. Tonight, go there.',
+    brand: 'Somna',
+    sells: 'a sleep aid',
+    slogan: 'Sleep is a place. Tonight, go there.',
     muffle: { lowpass: 620, rate: 0.92, echo: [0.42, 0.5], gain: 1.5 },
   },
   {
     // an optician, in Mandarin: a small loudspeaker, tinny, the tape running a little unsteadily
     file: 'vera-lux.wav',
     says: '维拉光学，看见你想看见的。 (Vera Optics: see what you want to see.)',
+    brand: 'Vera Optics',
+    sells: 'an optician',
+    slogan: 'See what you want to see.',
+    tongue: 'Mandarin',
     muffle: { lowpass: 1500, band: [950, 1.6], rate: 1.0, wow: 0.35, echo: [0.17, 0.3], gain: 2.2 },
   },
   {
     // a carrier: a big voice through concrete, all chest, with a slap off the wall
     file: 'kestrel-freight.wav',
     says: 'Kestrel Freight. Anything, anywhere, by morning.',
+    brand: 'Kestrel Freight',
+    sells: 'a carrier',
+    slogan: 'Anything, anywhere, by morning.',
     muffle: { lowpass: 390, boom: [170, 7], rate: 0.97, echo: [0.09, 0.4], gain: 1.9 },
   },
 ];

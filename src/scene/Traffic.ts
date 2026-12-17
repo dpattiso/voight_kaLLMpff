@@ -1127,6 +1127,12 @@ interface Visit {
 /** The hauler calls at the building about this often, in seconds: once in five minutes. */
 export const HAULER_EVERY = 300;
 /**
+ * How far beyond the glass the hauler hangs: where it comes to rest (least and most), and the nearest it
+ * may have drifted by the time it goes. It swings right round where it hangs, and it is nearly ten long:
+ * any nearer than this and its tail, coming round, went into the wall of the building, lamps and all.
+ */
+export const HAULER_STANDS = { off: [9.2, 13], least: 8.8 };
+/**
  * How long between one craft and the next, in seconds, when the air is as busy as it usually is.
  * It is a back street's air, not a highway's: a speeder most of a minute after the last (though
  * one time in four another comes hard behind it), something in the middle air every half minute
@@ -1856,15 +1862,15 @@ export class Traffic {
     const dir = this.rng() < 0.5 ? -1 : 1;
     // No two calls are alike: where it stops, how far out, the way it comes and the way it
     // goes, and every bend on the way are drawn afresh.
-    // Where it stops: somewhere in front of the window, two to four lengths out.
+    // Where it stops: somewhere in front of the window, a length or so out (HAULER_STANDS).
     const u = this.between(-0.45, 0.45),
       v = this.between(-0.3, 0.2),
-      beyond = this.between(6.5, 11);
+      beyond = this.between(HAULER_STANDS.off[0], HAULER_STANDS.off[1]);
     const stop = outside(u, v, beyond);
     // and where it has drifted to by the time it leaves
     const u2 = u + this.between(-0.3, 0.3),
       v2 = v + this.between(-0.15, 0.15),
-      beyond2 = Math.max(6, beyond + this.between(-1.2, 1.6));
+      beyond2 = Math.max(HAULER_STANDS.least, beyond + this.between(-1.2, 1.6));
     const rest = outside(u2, v2, beyond2);
 
     const from = this.rng();

@@ -40,13 +40,29 @@ export const MANUAL: ManualSection[] = [
       'Empathy answers that land on the wrong detail (the cost, the mess, the schedule) are worth a second question.',
       'Keep notes. Pin an answer (or select part of it first) and it stays under the transcript. Ask again has the subject retell it; Quote puts their words into your next question. A person retells a memory with the gist the same and the words different, and adds something. An implant comes back nearly word for word, with nothing new.',
       'Hostility, flirting and evasion prove nothing. Humans do all three. So does asking for a lawyer, turning the question on you, going quiet, or starting to get up: how a subject takes being questioned is their manner, not their nature.',
-      'Mind how hard you press. Hard questions one after another wear a subject down, and the dossier shows it: settled, restless, on edge. A plain question lets them settle, and is not wasted. Push an on-edge subject once more and they get up and go: the screen shows snow, you call it on what you have, and it costs you points whatever you call. How long someone lasts is their manner and temperament. A replicant walks out no sooner than a person.',
+      'Mind how hard you press. Hard questions one after another wear a subject down, and the dossier shows it: settled, restless, on edge. A plain question lets them settle, and is not wasted. Push an on-edge subject once more and most get up and go: the screen shows snow, you call it on what you have, and it costs you points whatever you call. How long someone lasts is their manner and temperament. A replicant walks out no sooner than a person. Not all of them only go: see the next section.',
+      'A subject may speak without being asked. In a pause, when you are neither talking nor at the microphone, one who is the sort will pass a remark on a police flyer going by, an advert, the searchlight. It is not counted as a question and it is not a tell: it is who they are. You can go on typing while they talk; your question cannot be sent until they have finished.',
+      'They know the time, and how long you have kept them. Now and then one has somewhere to be, and the file says so. With five minutes left it is on their mind and in their answers; with none, they tell you every half minute that they have to go; kept a little longer, they go, and it costs you as any walkout does.',
+      'Ask about ordinary things. Everybody carries a sense of the years (what the fare used to be, what stood on the corner before), a body with a history, somebody who would miss them tonight, a rent, an opinion. A crude replicant has the facts of these and none of the years behind them.',
       'Not every replicant knows what it is. One that believes its own memories has nothing to hide and will not act guilty. Its eye and its thin memories still give it away.',
+      "Listen to the voice as well as the words. A person's quickens and climbs as they are wound up, and near the end of their rope it shakes. A voice that stays level while its owner tells you how frightened they are is worth a second question. A raised voice is not: anybody can be angry.",
       'Watch the blinking. Everyone has their own rhythm, but a person blinks more, and less evenly, when pressed. Lids that keep perfect time through a hard question belong to something imitating a blink.',
     ],
   },
   {
-    title: '5. Use the scope',
+    title: '5. When it goes wrong',
+    points: [
+      'Most subjects who have had enough say so and go. Some say they will answer nothing more, and can be talked round with an easier question. Some get to their feet and come over the table at you. A few of those have something on them that the desk downstairs missed.',
+      'Which of these somebody is comes from who they are, and their file is the place to look: a suspended guard is not a clockmaker. It does not come from what they are. A person is as ready to turn on you as a replicant with the same file. The one exception is a crude replicant that knows what it is, which has more to lose than you do and is a little readier to fight for it; the advanced ones are not. A weapon on the table proves nothing.',
+      'You can do three things besides ask. Say nothing: let the silence sit. It is not counted as a question, some subjects fill it, and most are a little calmer for it, the first time. Sit down: an order to one who is on their feet. Most sit; one who came in spoiling for a fight takes it as one more push. Back off: take your hands off the machine and let them go. You lose the subject and call it on what you have.',
+      'A subject on their feet is hanging by a thread. One more hard question and they do the next thing: go, or bring out what they have. An easy question, or an order they are willing to take, puts them back in the chair.',
+      'The arm goes after an eye that has left its place, but it is a short arm. For a second the eye is out of the top of the picture; after that you are looking up at it from further below and further off, and it is not looking at you.',
+      'Before a weapon comes out, a hand goes under the table to it. Nothing in the transcript says so. It is there to be seen in the room, and to be heard, by an examiner who looks up from the lens.',
+      'With a weapon on you there are ten seconds, and two things to do: give your verdict, or back off. Do neither and you are shot, and that is the end of your file: the next examiner starts with nothing.',
+    ],
+  },
+  {
+    title: '6. Use the scope',
     points: [
       "The View setting has three positions. Monitor (F3) brings the machine's main screen up close. Scope (F2) sets the screen aside and puts you at the lens itself; scroll to close in. The screen is too coarse for what follows.",
       'The flicker. A fraction of a second after a hard question lands, a person flinches: the lower lid jumps, or the brow flashes, and it is gone in a fifth of a second. They cannot stop it and do not know they did it.',
@@ -58,17 +74,17 @@ export const MANUAL: ManualSection[] = [
     ],
   },
   {
-    title: '6. Cross-reference',
+    title: '7. Cross-reference',
     points: [
       'One odd reading means nothing. The same sign across several kinds of question is a finding.',
       'Sedated subjects respond slowly and weakly whatever they are, and their faces give little away. Nervous ones spike, twitch and sweat without being asked. Allow for it.',
       "Mind the light. The pupil answers to light before it answers to anything else, and far more strongly: a searchlight through the blind closes it by a third in half a second, and it takes several seconds to open again; a hauler standing in front of the window, or anything else that darkens the room, lets it creep wider. That is a reflex, not a feeling. Everyone has it, and a replicant's is exactly a person's. A subject will also half close the eye against a beam, and often blink as it arrives: that is the light too, and not a flinch at your question.",
       "So do not ask while something is at the window. A response that arrives under a beam can be hidden altogether, which looks like no response; a pupil opening because the room went dark looks like one. The machine has a light sensor: it throws away a pupil reading the light has spoiled and the case file says so, but the question is spent. With aids on, those moments are shaded on the strip charts. A speeder's passing shadow is too brief to matter.",
-      'A subject who smokes will blink, squint and water as the smoke drifts past, and a drag buys them a second before answering. Note who reaches for it, and when.',
+      'A subject who smokes will blink, squint and water as the smoke drifts past, and a drag buys them a second before answering. Some smoke harder as you press them, some forget the thing is alight, some put it out and light another. That is habit, and tells you how they are bearing up, not what they are.',
     ],
   },
   {
-    title: '7. Verdict',
+    title: '8. Verdict',
     points: [
       'Call it when you are sure, or when the question budget runs out. Fewer questions score higher.',
       'A wrong call costs more than a right one earns. Retiring a human costs the most.',
@@ -90,6 +106,7 @@ export const MANUAL: ManualSection[] = [
       'Low: crude replicants, and the machine reads out latency and response deltas for you.',
       'Middle: better replicants, latency readout only.',
       'High: the most advanced models, more difficult subjects, fewer questions, and raw traces only. The red display shows just the question count.',
+      'From level 8 a replicant that knows what it is is a Nexus-6: quick, cold, and set on living. It does not expect to pass. It works on you instead: that you look familiar, that the two of you have met, that you might ask yourself how far back you can really remember. It never says anything that could be read back off the record. An angry person may throw the test back at you too, once, and mean nothing by it. Whether the Nexus-6 is right about you is not something this manual can tell you.',
     ],
   },
 ];

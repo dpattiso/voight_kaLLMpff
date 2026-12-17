@@ -30,12 +30,17 @@ export default defineConfig(({ mode }) => {
     'VK_OFFLINE',
     'VK_VOICE_DTYPE',
     'VK_VOICE_THREADS',
+    'VK_VOICE_ENGINE',
+    'VK_SCYLLA_PYTHON',
+    'VK_SCYLLA_BUNDLE',
   ]) {
     if (env[key] && !process.env[key]) process.env[key] = env[key];
   }
   return {
     plugins: [vkApi()],
+    // (.voice holds a Python environment of some thousands of files: nothing in it is the game's to watch)
+    server: { watch: { ignored: ['**/.voice/**'] } },
     // Some tests fly every street route past every tower, which takes several seconds on a slow machine.
-    test: { testTimeout: 60_000 },
+    test: { testTimeout: 60_000, exclude: ['**/node_modules/**', '**/dist/**', '**/.voice/**'] },
   };
 });

@@ -4,7 +4,7 @@ import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
-  { ignores: ['dist/', 'node_modules/', 'logs/', 'voice-cache/', 'voice-samples/'] },
+  { ignores: ['dist/', 'node_modules/', 'logs/', 'voice-cache/', 'voice-samples/', '.voice/'] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {

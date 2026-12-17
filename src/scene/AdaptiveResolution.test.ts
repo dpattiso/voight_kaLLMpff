@@ -71,3 +71,83 @@ describe('AdaptiveResolution', () => {
     expect(res.max).toBe(1);
   });
 });
+
+describe('governed by what the graphics card says it spends', () => {
+  /**
+   * A card that takes `at1` milliseconds over a picture at a sharpness of 1, and more or less as the
+   * square of the sharpness, with a part that does not change (the smoke, the eye) of `fixed`. It is
+   * allowed `budget` a picture. Pictures all arrive on time: it is keeping up, whatever it costs it.
+   */
+  function governed(at1: number, fixed: number, budget: number, seconds: number, maxRatio = 1.5) {
+    let clock = 0;
+    const history: number[] = [];
+    const res = new AdaptiveResolution(
+      maxRatio,
+      () => {},
+      () => clock,
+    );
+    while (clock < seconds * 1000) {
+      clock += REFRESH;
+      res.frame();
+      // (every other refresh is drawn, and timed)
+      if (Math.round(clock / REFRESH) % 2 === 0) res.card(fixed + at1 * res.ratio * res.ratio, budget);
+      history.push(res.ratio);
+    }
+    return { res, history };
+  }
+
+  it('brings a card that is over what it is allowed back inside it, though every picture was on time', () => {
+    const { res } = governed(20, 4, 15, 60);
+    // (15 allowed, 4 of it fixed: there is room for a sharpness of about 0.74, and it settles a little under)
+    expect(res.ratio).toBeLessThan(0.76);
+    expect(res.ratio).toBeGreaterThan(0.6);
+    expect(res.load).toBeLessThanOrEqual(1.02);
+    expect(res.load).toBeGreaterThan(0.7);
+  });
+
+  it('gives a card with time to spare the sharpest picture there is', () => {
+    const { res } = governed(4, 2, 15, 40);
+    expect(res.ratio).toBeCloseTo(1.5, 1);
+    expect(res.load).toBeLessThan(1);
+  });
+
+  it('settles, and does not hunt', () => {
+    const { history } = governed(12, 3, 15, 120);
+    const late = history.slice(-60 * 60);
+    expect(Math.max(...late) - Math.min(...late)).toBeLessThan(0.08);
+  });
+
+  it('goes no lower than the least sharpness, for a card that cannot manage even that', () => {
+    const { res } = governed(60, 20, 15, 60);
+    expect(res.ratio).toBeCloseTo(0.6, 2);
+    expect(res.load).toBeGreaterThan(1);
+  });
+
+  it('follows the card when what it is allowed changes: more pictures a second is less time for each', () => {
+    let clock = 0;
+    const res = new AdaptiveResolution(
+      1.5,
+      () => {},
+      () => clock,
+    );
+    const run = (seconds: number, budget: number) => {
+      const until = clock + seconds * 1000;
+      while (clock < until) {
+        clock += REFRESH;
+        res.frame();
+        res.card(2 + 8 * res.ratio * res.ratio, budget);
+      }
+      return res.ratio;
+    };
+    const thirty = run(60, 15);
+    const sixty = run(60, 7.5);
+    expect(sixty).toBeLessThan(thirty - 0.2);
+    expect(run(60, 15)).toBeGreaterThan(sixty + 0.2);
+  });
+
+  it('is not used where the card will not say: then it goes by whether pictures arrive on time, as before', () => {
+    const { res } = simulate(() => 0, 20);
+    expect(res.load).toBeUndefined();
+    expect(res.ratio).toBeCloseTo(1.5, 1);
+  });
+});

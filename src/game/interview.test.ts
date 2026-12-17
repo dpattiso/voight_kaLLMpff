@@ -88,3 +88,33 @@ describe('calling for the next subject', () => {
     expect(last.profile.temperament).toBe(last.character.temperament);
   });
 });
+
+describe('a Nexus-6', () => {
+  it('is what a replicant that knows what it is turns out to be from level eight up, and nobody else', async () => {
+    const { interview } = setUp();
+    await interview.init();
+    const chance = vi.spyOn(Math, 'random');
+    try {
+      // (chance comes out high: it knows what it is)
+      chance.mockReturnValue(0.9);
+      for (const level of [8, 9, 10]) {
+        interview.newRound(level, { nature: 'replicant', sophistication: 1 });
+        expect(interview.familiarNow, `${level}`).toBe(true);
+      }
+      // below that it is some lesser make, however it was set up
+      for (const level of [1, 5, 7]) {
+        interview.newRound(level, { nature: 'replicant', sophistication: 1 });
+        expect(interview.familiarNow, `${level}`).toBe(false);
+      }
+      // a person never is
+      interview.newRound(10, { nature: 'human', sophistication: 0 });
+      expect(interview.familiarNow).toBe(false);
+      // nor one that does not know what it is: that one came in believing it was a person
+      chance.mockReturnValue(0.1);
+      interview.newRound(10, { nature: 'replicant', sophistication: 1 });
+      expect(interview.familiarNow).toBe(false);
+    } finally {
+      chance.mockRestore();
+    }
+  });
+});

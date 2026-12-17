@@ -34,11 +34,19 @@ export const WEARING = 0.3;
 const RELIEF = 0.15;
 /** Each hard question straight after another costs this much more, up to four in a row. */
 const NO_LET_UP = 0.25;
+/** What is left of somebody's patience once they have been brought to the end of it and have done something about it. */
+const A_THREAD = 0.05;
+/** What it gives back to be left alone for a moment, with nothing asked: once. */
+export const LEFT_ALONE = 0.09;
 
 export class Patience {
   private level: number;
   private streak = 0;
   private readonly rate: number;
+  /** They are at the very end of it (see brace): the next hard question is one too many, whatever it is. */
+  private hanging = false;
+  /** They have been left a silence since the last question, and a second one gives nothing. */
+  private waited = false;
 
   constructor(manner: Manner, temperament: Temperament, difficulty: number, rng: Rng = Math.random) {
     const t = Math.min(1, Math.max(0, (difficulty - MIN_DIFFICULTY) / (MAX_DIFFICULTY - MIN_DIFFICULTY)));
@@ -50,15 +58,59 @@ export class Patience {
 
   /** A question has been put and answered. Returns how the subject is bearing up now. */
   take(intensity: number): Composure {
+    this.waited = false;
     if (intensity < SETTLING) {
       this.level = Math.min(1.1, this.level + RELIEF);
       this.streak = 0;
+      this.hanging = false;
     } else if (intensity >= WEARING) {
       const weight = (Math.min(1, intensity) - 0.25) / 0.75;
       this.level -= this.rate * weight * (1 + NO_LET_UP * Math.min(this.streak, 4));
+      if (this.hanging) this.level = Math.min(this.level, 0);
       this.streak++;
     }
     return this.composure;
+  }
+
+  /**
+   * The examiner has said nothing, and let it sit. It gives a little back, and breaks a run of hard
+   * questions: but only the once. A second silence on top of the first gives nothing: they have seen
+   * what is being done.
+   */
+  leave(): Composure {
+    if (!this.waited) {
+      this.level = Math.min(1.1, this.level + LEFT_ALONE);
+      this.streak = 0;
+    }
+    this.waited = true;
+    return this.composure;
+  }
+
+  /**
+   * They were brought to the end of it, and have done something other than go (got to their feet,
+   * say). They are still there, by a thread: one more hard question and it breaks. An easy one, or
+   * being let alone, mends it a little, as it does at any time.
+   */
+  brace(): Composure {
+    this.level = A_THREAD;
+    this.hanging = true;
+    return this.composure;
+  }
+
+  /**
+   * They have somewhere to be, and the time is running out (Interview.tick). Whatever else has been
+   * asked of them, they are no easier in their mind than this: cap is the most patience they can have
+   * left (1: all of it). With none of the time left they are hanging by a thread, as in brace.
+   */
+  hurry(cap: number): Composure {
+    this.level = Math.min(this.level, Math.max(A_THREAD, cap));
+    if (cap <= A_THREAD) this.hanging = true;
+    return this.composure;
+  }
+
+  /** At the very end of it: the next hard question is one too many. */
+  get braced(): boolean {
+    return this.hanging;
   }
 
   /** Hard questions put one after another with nothing easier between them. */

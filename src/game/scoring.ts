@@ -10,6 +10,8 @@ export interface ScoreInput {
   budget: number;
   /** The subject got up and left before the examiner was done. */
   walkedOut?: boolean;
+  /** The subject brought out a weapon before it was over. */
+  drew?: boolean;
 }
 
 export interface ScoreResult {
@@ -26,13 +28,15 @@ export const difficultyMultiplier = (difficulty: number) =>
 
 /** What it costs, before the difficulty multiplier, to press a subject until they leave. */
 export const WALKOUT_PENALTY = 40;
+/** And to press one until they bring out a weapon, whether or not they then go. */
+export const DREW_PENALTY = 20;
 
 /**
  * Score a verdict. A correct call earns more the fewer questions it took; a
  * wrong call costs more than a right one earns, so guessing loses on average.
  * Retiring a human is the worst outcome.
  */
-export function scoreVerdict({ truth, call, difficulty, asked, budget, walkedOut }: ScoreInput): ScoreResult {
+export function scoreVerdict({ truth, call, difficulty, asked, budget, walkedOut, drew }: ScoreInput): ScoreResult {
   const mult = difficultyMultiplier(difficulty);
   const correct = truth === call;
   const outcome: Outcome =
@@ -56,6 +60,8 @@ export function scoreVerdict({ truth, call, difficulty, asked, budget, walkedOut
   }
   // losing the subject is the examiner's failure, whatever the call
   if (walkedOut) breakdown.push({ label: 'Subject walked out', points: -Math.round(WALKOUT_PENALTY * mult) });
+  // and so is an interview that ends with a weapon on the table
+  if (drew) breakdown.push({ label: 'Subject drew a weapon', points: -Math.round(DREW_PENALTY * mult) });
   return { outcome, correct, points: breakdown.reduce((sum, b) => sum + b.points, 0), breakdown };
 }
 

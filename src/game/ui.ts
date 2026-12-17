@@ -2,7 +2,8 @@ import './ui.css';
 import { MAX_DIFFICULTY, MIN_DIFFICULTY, type Nature } from '../sim/model';
 import { HUMAN_NORM } from '../sim/examiner';
 import type { ResponseSummary } from '../sim/scripted';
-import type { RoundState, Verdict } from './Interview';
+import type { RoundState, Shot, Verdict } from './Interview';
+import { open, STANCE_READS, type Act } from './escalation';
 import { cueLabel, CUES } from './cues';
 import { shorten, type InterviewReview, type Sign } from './debrief';
 import { MANUAL, MANUAL_INTRO } from './manual';
@@ -14,16 +15,23 @@ import type { VoiceMode } from '../voice/Voice';
 import type { MusicLevel } from '../audio/Music';
 import type { TubeStyle } from '../crt/crtMaterial';
 import type { Graphics } from '../scene/graphics';
+import type { FrameCap } from '../scene/frameRate';
 
 export interface HudActions {
   askPreset(id: string): void;
   /** spoken: the question was dictated, so it should not be read out again. */
   askFree(text: string, spoken?: boolean): void;
+  /** Something other than a question: say nothing and wait, order them to sit down, or give it up and let them go. */
+  act(act: Act): void;
+  /** The examiner was shot, and another takes the desk: nothing on file. */
+  startOver(): void;
   setVoiceMode(mode: VoiceMode): void;
   setSound(on: boolean): void;
   setMusic(level: MusicLevel): void;
   setTubeStyle(style: TubeStyle): void;
   setGraphics(level: Graphics): void;
+  /** How many pictures a second are drawn (scene/frameRate.ts). */
+  setFrames(cap: FrameCap): void;
   setView(view: View): void;
   /** Take the whole screen, or give it back. */
   toggleFullscreen(): void;
@@ -84,6 +92,34 @@ export class Hud {
     ariaLabel: 'Your question',
   });
   private readonly askButton = el('button', { type: 'submit' }, 'Ask');
+  // what there is to do other than ask
+  private readonly waitButton = el(
+    'button',
+    {
+      type: 'button',
+      title:
+        'Ask nothing, and let the silence sit. It is not counted as a question. Some subjects fill a silence; most are the calmer for it, once.',
+    },
+    'Say nothing',
+  );
+  private readonly sitButton = el(
+    'button',
+    {
+      type: 'button',
+      hidden: true,
+      title: 'Order them back into the chair. Some sit. Some take it badly.',
+    },
+    'Sit down',
+  );
+  private readonly releaseButton = el(
+    'button',
+    {
+      type: 'button',
+      hidden: true,
+      title: 'Take your hands off the machine and let them go. You lose the subject, and call it on what you have.',
+    },
+    'Back off',
+  );
   private readonly humanButton = el('button', { type: 'button', className: 'verdict human' }, 'Human');
   private readonly replicantButton = el('button', { type: 'button', className: 'verdict replicant' }, 'Replicant');
   private readonly micButton = el(
@@ -135,6 +171,17 @@ export class Hud {
     },
     el('option', { value: 'film' }, 'Picture: film'),
     el('option', { value: 'plain' }, 'Picture: plain'),
+  );
+  private readonly framesSelect = el(
+    'select',
+    {
+      ariaLabel: 'Frames',
+      title:
+        'How many pictures a second are drawn. Thirty is easy on a laptop, which slows its processor when the graphics card runs hot. Sixty, or every one the screen offers, is smoother and costs more.',
+    },
+    el('option', { value: '30' }, 'Frames: 30'),
+    el('option', { value: '60' }, 'Frames: 60'),
+    el('option', { value: '0' }, 'Frames: all'),
   );
   private readonly tubeSelect = el(
     'select',
@@ -201,6 +248,7 @@ export class Hud {
       el('div', { className: 'row spaced' }, this.voiceSelect, this.soundSelect),
       el('div', { className: 'row spaced' }, this.musicSelect),
       el('div', { className: 'row spaced' }, this.graphicsSelect, this.tubeSelect),
+      el('div', { className: 'row spaced' }, this.framesSelect),
       el('div', { className: 'count keys' }, '1 room · 2 monitor · 3 scope · scroll to zoom through · F full screen'),
     );
     this.optionsButton.setAttribute('aria-expanded', 'false');
@@ -217,6 +265,10 @@ export class Hud {
       this.fullscreenButton.blur();
     });
     const cards = this.panel('cards', 'Questions', undefined, this.cards);
+    this.framesSelect.addEventListener('change', () => {
+      this.actions.setFrames(Number(this.framesSelect.value) as FrameCap);
+      this.framesSelect.blur();
+    });
     this.graphicsSelect.addEventListener('change', () => {
       this.actions.setGraphics(this.graphicsSelect.value as Graphics);
       this.graphicsSelect.blur();
@@ -246,6 +298,16 @@ export class Hud {
     this.micButton.addEventListener('click', () => this.toggleMic());
 
     const form = el('form', { id: 'ask' }, this.input, this.micButton, this.askButton);
+    for (const [button, act] of [
+      [this.waitButton, 'wait'],
+      [this.sitButton, 'sit'],
+      [this.releaseButton, 'release'],
+    ] as const)
+      button.addEventListener('click', () => {
+        button.blur(); // so the keys go back to the game
+        this.actions.act(act);
+      });
+    const acts = el('div', { id: 'acts' }, this.waitButton, this.sitButton, this.releaseButton);
     form.addEventListener('submit', (e) => {
       e.preventDefault();
       const text = this.input.value.trim();
@@ -255,7 +317,7 @@ export class Hud {
     });
     // (the line for asking stays when the transcript is folded away, so the interview can go on)
     const talk = this.panel('talk', 'Interview', undefined, this.transcript, this.notesBox);
-    talk.append(form);
+    talk.append(acts, form);
     this.root = el('div', { id: 'hud' }, dossier, el('div', { id: 'console' }, cards, talk), this.modal);
     document.body.append(this.root);
     window.addEventListener('keydown', (e) => {
@@ -304,12 +366,14 @@ export class Hud {
     const left = round.budget - round.count;
     this.count.textContent = `Questions ${String(round.count).padStart(2, '0')} / ${round.budget}`;
     this.count.classList.toggle('warn', left <= 3);
-    this.composure.textContent = round.walkedOut ? 'Subject: walked out' : `Subject: ${round.composure}`;
-    this.composure.classList.toggle('warn', round.walkedOut || round.composure === 'on edge');
-    this.brief.textContent = `${c.name} · ${round.count}/${round.budget}${round.walkedOut ? ' · walked out' : round.composure === 'settled' ? '' : ` · ${round.composure}`}`;
+    // (what anyone across the table could see: how they are bearing up, or what they have done about it)
+    const reads = STANCE_READS[round.stance] || (round.walkedOut ? 'walked out' : '');
+    this.composure.textContent = `Subject: ${reads || round.composure}`;
+    this.composure.classList.toggle('warn', !!reads || round.composure === 'on edge');
+    this.brief.textContent = `${c.name} · ${round.count}/${round.budget}${reads ? ` · ${reads}` : round.composure === 'settled' ? '' : ` · ${round.composure}`}`;
     if (fresh) {
       // (a new case can begin while the last one's result is still up: it does not stay up)
-      if (this.modal.dataset.kind === 'result') this.closeModal();
+      if (this.modal.dataset.kind === 'result' || this.modal.dataset.kind === 'shot') this.closeModal();
       this.transcript.replaceChildren();
       this.answerLine = undefined;
       this.notes = [];
@@ -330,9 +394,25 @@ export class Hud {
     const spent = gone || (!!this.round && this.round.count >= this.round.budget);
     // (with no connection a question would go nowhere: the box, the button and the microphone are shut)
     const cut = !this.online;
-    this.input.disabled = this.busy || over || spent || cut;
-    this.askButton.disabled = this.busy || over || spent || cut;
-    this.micButton.disabled = this.busy || over || spent || cut;
+    // (and with a weapon on the examiner there is nothing more to be asked)
+    const held = this.round?.stance === 'drawn';
+    // (While the subject is speaking the examiner can go on writing the next question: it cannot be sent
+    // until they have finished, which is the Ask button's and the microphone's to say.)
+    this.input.disabled = over || spent || cut || held;
+    this.askButton.disabled = this.busy || over || spent || cut || held;
+    this.micButton.disabled = this.busy || over || spent || cut || held;
+    const stance = this.round?.stance ?? 'gone';
+    for (const [button, act] of [
+      [this.waitButton, 'wait'],
+      [this.sitButton, 'sit'],
+      [this.releaseButton, 'release'],
+    ] as const) {
+      const can = !over && open(act, stance);
+      // (to say nothing is always there to be done; the others only when there is something to do them about)
+      if (act !== 'wait') button.hidden = !can;
+      button.disabled = this.busy || cut || !can;
+    }
+    this.releaseButton.classList.toggle('urgent', held && !over);
     this.humanButton.disabled = over;
     this.replicantButton.disabled = over;
     this.nextButton.hidden = !this.round?.over;
@@ -341,15 +421,23 @@ export class Hud {
         ? 'No connection. Questions are off until it is back.'
         : gone && !over
           ? 'The chair is empty. Give your verdict.'
-          : spent && !over
-            ? 'No questions left. Give your verdict.'
-            : 'Ask anything…';
+          : held && !over
+            ? 'They have a weapon on you. Call it, or back off.'
+            : spent && !over
+              ? 'No questions left. Give your verdict.'
+              : 'Ask anything…';
   }
 
   private renderCards(): void {
     const round = this.round;
     if (!round) return;
-    const locked = this.busy || round.over || round.walkedOut || round.count >= round.budget || !this.online;
+    const locked =
+      this.busy ||
+      round.over ||
+      round.walkedOut ||
+      round.stance === 'drawn' ||
+      round.count >= round.budget ||
+      !this.online;
     // the cards follow the order of an interview: settle the subject and take a baseline, then press
     const nodes: Node[] = [];
     let section = '';
@@ -434,7 +522,8 @@ export class Hud {
       this.busy ||
       !this.online ||
       (this.round?.over ?? true) ||
-      (!!this.round && (this.round.walkedOut || this.round.count >= this.round.budget));
+      (!!this.round &&
+        (this.round.walkedOut || this.round.stance === 'drawn' || this.round.count >= this.round.budget));
     this.notesBox.replaceChildren(
       el('div', { className: 'label' }, 'Pinned'),
       ...this.notes.map((note) => {
@@ -510,6 +599,10 @@ export class Hud {
     );
   }
 
+  setFrames(cap: FrameCap): void {
+    this.framesSelect.value = String(cap);
+  }
+
   setGraphics(level: Graphics): void {
     this.graphicsSelect.value = level;
   }
@@ -549,6 +642,11 @@ export class Hud {
 
   get modalOpen(): boolean {
     return !this.modal.hidden;
+  }
+
+  /** The examiner is speaking into the microphone. */
+  get micLive(): boolean {
+    return this.dictation.listening;
   }
 
   private toggleMic(): void {
@@ -797,10 +895,11 @@ export class Hud {
         ? [
             `Sophistication ${Math.round(v.truth.sophistication * 100)}%`,
             v.unaware ? 'did not know what it was' : 'knew what it was',
+            ...(v.familiar ? ['a Nexus-6, which worked on you as one of its own'] : []),
           ]
         : []),
       v.truth.temperament,
-      v.walkedOut ? `${v.manner}, walked out` : v.manner,
+      `${v.manner}${v.drew ? ', drew a weapon' : ''}${v.walkedOut ? ', walked out' : ''}`,
       `difficulty ${v.difficulty}`,
     ].join(' · ');
 
@@ -829,5 +928,64 @@ export class Hud {
       el('div', { className: 'row actions' }, review, next),
     );
     this.modal.dataset.kind = 'result';
+  }
+
+  /**
+   * The examiner sat too long with a weapon on them. There is no verdict and no score for it: what is
+   * shown is who it was, what the career came to, and a way to begin again with nothing on file.
+   */
+  showShot(end: Shot, career: Career): void {
+    const again = el('button', { type: 'button', className: 'primary' }, 'A new examiner');
+    again.dataset.primary = '';
+    again.addEventListener('click', () => {
+      this.closeModal();
+      this.actions.startOver();
+    });
+    const truth = [
+      ...(end.truth.nature === 'replicant'
+        ? [
+            `Sophistication ${Math.round(end.truth.sophistication * 100)}%`,
+            end.unaware ? 'did not know what it was' : 'knew what it was',
+            ...(end.familiar ? ['a Nexus-6, which worked on you as one of its own'] : []),
+          ]
+        : []),
+      end.truth.temperament,
+      `${end.manner}, drew a weapon`,
+      `difficulty ${end.difficulty}`,
+    ].join(' · ');
+    this.openModal(
+      false,
+      el('div', { className: 'label' }, 'Case not closed'),
+      el('h2', { className: 'bad' }, 'You were shot.'),
+      el(
+        'p',
+        {},
+        `${end.character.name} had a weapon on you, and you sat there. The officers on the door were in the room four seconds later, which was three too many.`,
+      ),
+      el('p', { className: 'headline' }, end.debrief.headline),
+      el('p', {}, end.debrief.detail),
+      el('p', { className: 'hint' }, truth),
+      el('div', { className: 'label' }, 'Your file'),
+      el(
+        'ul',
+        { className: 'points' },
+        el('li', {}, el('span', {}, 'Cases'), el('strong', {}, String(career.cases))),
+        el('li', {}, el('span', {}, 'Called correctly'), el('strong', {}, String(career.correct))),
+        el('li', {}, el('span', {}, 'Best streak'), el('strong', {}, String(career.bestStreak))),
+        el(
+          'li',
+          { className: 'total' },
+          el('span', {}, rankFor(career.score)),
+          el('strong', {}, `${career.score} pts`),
+        ),
+      ),
+      el(
+        'p',
+        { className: 'hint' },
+        'A subject who is on edge has told you so. One who is on their feet has told you again. With a weapon out there are two things left to do: call it, or back off.',
+      ),
+      el('div', { className: 'row actions' }, again),
+    );
+    this.modal.dataset.kind = 'shot';
   }
 }

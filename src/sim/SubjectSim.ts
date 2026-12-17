@@ -367,6 +367,11 @@ export class SubjectSim {
     this.motion.stare(seconds);
   }
 
+  /** Rest the eyes somewhere other than on the lens (where, in its picture), or on it again (nothing): see EyeMotion.regard. */
+  regard(x?: number, y?: number): void {
+    this.motion.regard(x, y);
+  }
+
   /** Come toward the lens (or away), lifting by rise, and hold for a while. */
   lean(toward: number, rise: number, seconds?: number): void {
     this.motion.lean(toward, rise, seconds);

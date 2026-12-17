@@ -4,18 +4,19 @@ import { WORN, makeWear } from './wear';
 import { TABLE } from './layout';
 import { WALL } from './windowPattern';
 
-// The table top: dark polished mahogany, lit the way a polished top is.
+// The table top: dark mahogany with a dull finish, lit the way a dull top is.
 //
-//   It is a mirror, dimly. Everything standing on it and behind it (the
-//   machine, its screens and lamps, the window) is reflected in the varnish,
-//   faintly when looked at from above and strongly at a low angle, sharp where
-//   the varnish is smooth and blurred where the grain's open pores break it up.
-//   The reflection is the real room, drawn a second time from beneath the
-//   table, so a lamp that flashes on the machine flashes in the table too.
+//   It mirrors nothing. (It was polished, and mirrored the room: the room drawn a second time from
+//   beneath the table, for every picture. That was half of all the work the page did for a picture, and
+//   on a laptop that was already too warm it was what made everything stutter.) What a dull finish does
+//   with a bright thing standing on it is lay a soft glow of that thing's colour along the wood toward
+//   whoever is looking: not its shape, only its light. That is worked out for each of the machine's lamps
+//   and screens, from where it is and where the eye is, and costs next to nothing.
 //
 //   The machine's lamps and screens also light the wood itself: each throws a
 //   pool of its own colour onto the top in front of it, as bright as the lamp
-//   is at that moment.
+//   is at that moment. The window's light and the lamps of what goes past it reach the
+//   table as they reach everything else in the room, with their shadows.
 
 /** Something on the machine that gives off light. */
 export interface Lamp {
@@ -39,10 +40,19 @@ export const TABLE_TOP = 0.06;
 /** How many lamps the table can be lit by. */
 export const MAX_LAMPS = 8;
 
+/**
+ * The glow a lamp lays in the finish (lampGlow). tight: how narrow the patch is (a mirror's would be
+ * endlessly so; 1 is no patch at all, only an even wash). bright: how strong it is, against the pool of
+ * light the same lamp throws on the wood. least: how much of it there is seen from straight above, where
+ * a dull finish shows least; it rises to all of it seen along the wood.
+ */
+export const GLOW = { tight: 10, bright: 1.3, least: 0.2 };
+/** The finish is never smoother than this, however smooth the wood under it: it is dull, not polished. */
+export const DULLEST_SMOOTH = 0.58;
+
 const DECLARATIONS = /* glsl */ `
 const float WALL_AT = ${WALL.at.toFixed(2)};
-uniform sampler2D tMirror;
-uniform mat4 uMirrorMatrix;
+const float GLOW_TIGHT = ${GLOW.tight.toFixed(1)};
 uniform vec3 uLampPos[${MAX_LAMPS}];
 uniform vec3 uLampLight[${MAX_LAMPS}];
 uniform float uLampSize[${MAX_LAMPS}];
@@ -72,14 +82,32 @@ vec3 lampLight(vec3 at) {
   }
   return sum;
 }
+// The glow those same lamps lay in the finish, toward the eye. A dull finish scatters what a polished one
+// would mirror: so in place of the lamp's picture there is a soft patch of its colour, about where the
+// picture would have been and a good deal wider, strongest seen at a low angle. to: from the point to the eye.
+vec3 lampGlow(vec3 at, vec3 toEye) {
+  // (the way a ray from the eye leaves a level surface)
+  vec3 bounce = vec3(-toEye.x, toEye.y, -toEye.z);
+  vec3 sum = vec3(0.0);
+  for (int i = 0; i < ${MAX_LAMPS}; i++) {
+    vec3 to = uLampPos[i] - at;
+    float d2 = dot(to, to);
+    vec3 dir = to * inversesqrt(max(d2, 1e-4));
+    float lobe = pow(max(dot(bounce, dir), 0.0), GLOW_TIGHT);
+    sum += uLampLight[i] * lobe / (d2 + uLampSize[i] * uLampSize[i]);
+  }
+  return sum;
+}
 `;
 
 // The marks of use (wear.ts). A scratch has cut the varnish: it is pale and does not shine. Dust
 // and smears are a dull film over it. A ring is where the varnish bloomed under something wet.
-// All of them show mostly as places where the room is no longer mirrored.
+// All of them show mostly as places where the finish takes the light differently.
 const WEAR = /* glsl */ `
   {
     vec3 worn = uWear * texture2D(tWear, (vTablePos.xz - uWearFrame.xy) / uWearFrame.zw).rgb;
+    // (a dull finish: the wood's own smoothness shows through it only as a little more or less of a sheen)
+    roughnessFactor = mix(${DULLEST_SMOOTH.toFixed(2)}, 1.0, roughnessFactor);
     roughnessFactor = clamp(roughnessFactor + 0.45 * worn.r + 0.42 * worn.g + 0.3 * worn.b, 0.03, 1.0);
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.50, 0.47, 0.42), clamp(0.28 * worn.r + 0.2 * worn.g + 0.22 * worn.b, 0.0, 0.7));
   }
@@ -87,12 +115,8 @@ const WEAR = /* glsl */ `
 
 const LIGHTING = /* glsl */ `
   {
-    // (what the varnish mirrors is the room as drawn, below: not the rough picture of it that
-    // the other shiny things in the room make do with, which would be the same thing twice)
+    // (nothing of the room's rough picture, which the shiny things in the room make do with: this is not one of them)
     reflectedLight.indirectSpecular = vec3(0.0);
-    // (and the window's light, glancing off the varnish toward the lens, is the glare of a source
-    // the mirror already shows as the window: left whole it burns a hole in the picture)
-    reflectedLight.directSpecular *= 0.3;
     // No light from outside reaches the foot of the window's wall: what comes in by the window
     // comes down as it comes forward and lands well out on the table. But the wall has no thickness
     // to the light, and a line of it got in under the wall, all along it: a bright strip at the
@@ -108,38 +132,20 @@ const LIGHTING = /* glsl */ `
     float open = mix(0.3, 1.0, smoothstep(0.0, 0.55, away));
     reflectedLight.directDiffuse *= open;
     reflectedLight.indirectDiffuse *= open;
-    // The room, mirrored in the varnish: strongest at a glancing angle, and blurred where the
-    // surface is rough. But a reflection blurs with distance: what stands on the table is
-    // mirrored sharp where it touches, and only softens further out. (Blurred all alike, the
-    // bright room beside the machine smears in under its edge, and the machine seems to float
-    // on a line of light.)
-    vec4 seen = uMirrorMatrix * vec4(vTablePos, 1.0);
-    float blur = mix(0.4, 0.8 + material.roughness * 8.0, smoothstep(0.0, 1.6, away));
-    // (a searchlight flooding the window is many times brighter than anything else in the room:
-    // its picture in the varnish is held down, as varnish that is not a true mirror holds it)
-    // (So is the glint off anything polished that stands on the table. Seen from beneath, as the
-    // mirror sees it, a chrome switch throws the window's light straight down: a white spark in the
-    // wood under the machine, brighter than the switch itself, which reads as light getting in under it.)
-    vec3 mirrored = min(textureLod(tMirror, seen.xy / seen.w, blur).rgb, vec3(mix(1.3, 4.0, smoothstep(0.4, 2.2, away))));
-    float smoothness = 1.0 - material.roughness;
-    float glance = 0.045 + 0.955 * pow(1.0 - saturate(dot(geometryNormal, geometryViewDir)), 5.0);
-    reflectedLight.indirectSpecular += mirrored * glance * smoothness * smoothness * 1.2;
+    // And their glow in the finish: a soft patch of each lamp's colour laid along the wood toward the eye,
+    // more of it the lower the eye is, and less where the finish is scratched or dusty. It begins a little
+    // way out from the machine's foot, as its pool of light does.
+    vec3 toEye = normalize(cameraPosition - vTablePos);
+    float glance = mix(${GLOW.least.toFixed(2)}, 1.0, pow(1.0 - saturate(toEye.y), 3.0));
+    float sheen = 1.0 - smoothstep(${DULLEST_SMOOTH.toFixed(2)}, 1.0, material.roughness);
+    reflectedLight.indirectSpecular +=
+      lampGlow(vTablePos, toEye) * ${GLOW.bright.toFixed(2)} * glance * mix(0.35, 1.0, sheen) * smoothstep(0.0, 0.35, away);
   }
 `;
 
 export class Table {
   readonly mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshStandardMaterial>;
-  private readonly mirror: THREE.WebGLRenderTarget;
-  readonly mirrorCamera = new THREE.PerspectiveCamera();
-  /** Ground beyond the far wall, for the mirror alone: see reflect. */
-  private readonly outside = new THREE.Mesh(
-    new THREE.PlaneGeometry(800, 400).rotateX(-Math.PI / 2).translate(0, TABLE_TOP + 0.002, WALL.at - 200),
-    // (the mirror looks up at it from underneath)
-    new THREE.MeshBasicMaterial({ color: 0x000000, side: THREE.DoubleSide }),
-  );
   private readonly uniforms = {
-    tMirror: { value: null as THREE.Texture | null },
-    uMirrorMatrix: { value: new THREE.Matrix4() },
     uLampPos: { value: Array.from({ length: MAX_LAMPS }, () => new THREE.Vector3()) },
     uLampLight: { value: Array.from({ length: MAX_LAMPS }, () => new THREE.Vector3()) },
     uLampSize: { value: new Array<number>(MAX_LAMPS).fill(1) },
@@ -149,23 +155,9 @@ export class Table {
     uWearFrame: { value: new THREE.Vector4(WORN.x, WORN.z, WORN.span, WORN.span) },
     uWear: { value: 1 },
   };
-  private readonly looking = new THREE.Vector3();
-  private readonly cut = new THREE.Vector4();
-  private readonly corner = new THREE.Vector4();
-  private readonly toView = new THREE.Matrix4();
-  /** Things that must not appear in the reflection (a lens effect, smoke in front of the lens). */
-  readonly unreflected: THREE.Object3D[] = [];
-
   constructor(renderer: THREE.WebGLRenderer) {
     const wood = makeMahogany(renderer);
     for (const t of [wood.map, wood.roughnessMap]) t.repeat.set(60 / WOOD_TILE.along, 40 / WOOD_TILE.across);
-    this.mirror = new THREE.WebGLRenderTarget(16, 16, {
-      type: THREE.HalfFloatType,
-      minFilter: THREE.LinearMipmapLinearFilter,
-      magFilter: THREE.LinearFilter,
-      generateMipmaps: true,
-    });
-    this.uniforms.tMirror.value = this.mirror.texture;
     const wear = makeWear();
     // (the table is seen at a low angle: its marks have to hold up seen nearly edge-on)
     wear.anisotropy = renderer.capabilities.getMaxAnisotropy();
@@ -173,11 +165,11 @@ export class Table {
     const material = new THREE.MeshStandardMaterial({
       map: wood.map,
       roughnessMap: wood.roughnessMap,
-      // a dark top: most of what is seen in it is reflection, not the wood's own colour
+      // a dark top
       color: new THREE.Color(0.36, 0.36, 0.36),
       metalness: 0,
       roughness: 1,
-      envMapIntensity: 0, // the mirror below replaces the stock reflection
+      envMapIntensity: 0, // (it mirrors nothing: see above)
     });
     material.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, this.uniforms);
@@ -209,11 +201,6 @@ export class Table {
     this.mesh.receiveShadow = true;
   }
 
-  /** Match the reflection to the size of the picture. It is soft, so half size is plenty. */
-  setSize(width: number, height: number): void {
-    this.mirror.setSize(Math.max(16, Math.round(width / 2)), Math.max(16, Math.round(height / 2)));
-  }
-
   /** Tell the table where the machine stands on it: the least and greatest x and z of its foot. */
   setFoot(minX: number, minZ: number, maxX: number, maxZ: number, turn = 0, pivotX = 0, pivotZ = 0): void {
     this.uniforms.uFoot.value.set(minX, minZ, maxX, maxZ);
@@ -238,59 +225,5 @@ export class Table {
         u.uLampLight.value[i].set(0, 0, 0);
       }
     }
-  }
-
-  /**
-   * Draw the room as the table reflects it: from where the camera would be if
-   * it were as far below the table top as it is above it, looking up.
-   */
-  reflect(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera): void {
-    const m = this.mirrorCamera;
-    camera.getWorldDirection(this.looking);
-    m.position.set(camera.position.x, 2 * TABLE_TOP - camera.position.y, camera.position.z);
-    m.up.set(0, -1, 0);
-    m.lookAt(m.position.x + this.looking.x, m.position.y - this.looking.y, m.position.z + this.looking.z);
-    m.projectionMatrix.copy(camera.projectionMatrix);
-    m.projectionMatrixInverse.copy(camera.projectionMatrixInverse);
-    m.updateMatrixWorld();
-    // from a point in the room to where it falls in the reflected picture
-    this.uniforms.uMirrorMatrix.value
-      .set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1)
-      .multiply(m.projectionMatrix)
-      .multiply(m.matrixWorldInverse);
-
-    // Nothing below the table top belongs in the reflection. Things stand a little way into
-    // the table, and without this the mirror would look up at their undersides and show those
-    // where they meet it, which makes them seem to hover. The view is cut off at the table top
-    // itself (by slanting its near limit to lie along it), so each thing's reflection starts
-    // exactly where the thing meets the wood.
-    this.cut.set(0, 1, 0, -TABLE_TOP).applyMatrix4(this.toView.copy(m.matrixWorldInverse).invert().transpose());
-    const e = m.projectionMatrix.elements;
-    this.corner.set(
-      (Math.sign(this.cut.x) + e[8]) / e[0],
-      (Math.sign(this.cut.y) + e[9]) / e[5],
-      -1,
-      (1 + e[10]) / e[14],
-    );
-    this.cut.multiplyScalar(2 / this.cut.dot(this.corner));
-    e[2] = this.cut.x;
-    e[6] = this.cut.y;
-    e[10] = this.cut.z + 1;
-    e[14] = this.cut.w;
-
-    const hidden = [this.mesh, ...this.unreflected].filter((o) => o.visible);
-    for (const o of hidden) o.visible = false;
-    // Cutting the view off at the table top also cuts the foot off the far wall, and from as low as
-    // the mirror looks it saw out under the wall to the city: a strip of the sky's glow, and of
-    // whatever flew past, lying along the back of the table where it meets the wall. So for this
-    // drawing only there is ground outside, black, at the table's own height from the wall back.
-    if (!this.outside.parent) scene.add(this.outside);
-    this.outside.visible = true;
-    const previous = renderer.getRenderTarget();
-    renderer.setRenderTarget(this.mirror);
-    renderer.render(scene, m);
-    renderer.setRenderTarget(previous);
-    for (const o of hidden) o.visible = true;
-    this.outside.visible = false;
   }
 }

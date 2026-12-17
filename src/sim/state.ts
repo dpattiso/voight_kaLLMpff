@@ -11,10 +11,38 @@ import { clamp } from './rng';
 // The model owns that. What the body does with it is the simulation's (SubjectSim.ts): a replicant
 // that reports being shaken still answers late and flat, as far as its make allows. So what gives a
 // subject away stays where it was, in the body, and nothing written here can leak it or fake it.
+//
+// One who smokes has two more things on the line:
+//
+//   <<hit 0.6 | feeling fear | nerves 0.4 | anger 0.1 | lying no | smoke long | urge 0.7>>
+//
+// what they do with the cigarette as the question lands, and how much they are at it by now. Those are
+// theirs to do as they please, like the words: a habit, and no sign of what anybody is.
+//
+// And everybody has one thing more, which is what they mean to do about being questioned:
+//
+//   <<hit 0.9 | feeling anger | nerves 0.7 | anger 0.8 | lying no | intent threaten>>
+//
+// That is theirs to decide as well. How far it is allowed to go is the game's (game/escalation.ts):
+// it goes by how worn down they are, and by what somebody of their background has it in them to do.
 
 /** The main thing in the jolt a question gives. */
 export type Feeling = 'none' | 'fear' | 'anger' | 'shame' | 'grief' | 'disgust' | 'amusement';
 export const FEELINGS: Feeling[] = ['none', 'fear', 'anger', 'shame', 'grief', 'disgust', 'amusement'];
+
+/**
+ * What a smoker does with the cigarette as a question lands: nothing; a pull (an ordinary one, a long
+ * slow one, or short hard ones); a pull, and the smoke sent at the machine's lens; puts it out; lights one.
+ */
+export type Smoke = 'no' | 'drag' | 'long' | 'quick' | 'lens' | 'stub' | 'light';
+export const SMOKES: Smoke[] = ['no', 'drag', 'long', 'quick', 'lens', 'stub', 'light'];
+
+/**
+ * What they mean to do about being questioned: go on answering; answer nothing more; get up and go;
+ * get up and threaten the examiner; go for a weapon.
+ */
+export type Intent = 'stay' | 'refuse' | 'leave' | 'threaten' | 'attack';
+export const INTENTS: Intent[] = ['stay', 'refuse', 'leave', 'threaten', 'attack'];
 
 export interface SubjectState {
   /** How hard this question landed, in the instant before they decided what to say: 0 not at all .. 1 as hard as anything could. */
@@ -26,6 +54,12 @@ export interface SubjectState {
   anger: number;
   /** What they are about to say is something they know to be untrue. */
   lying: boolean;
+  /** A smoker only: what they do with the cigarette now, before the words. */
+  smoke?: Smoke;
+  /** A smoker only: how much they are at the cigarette by now, 0 forgotten between the fingers .. 1 hardly out of the mouth. Carries like nerves. */
+  urge?: number;
+  /** What they mean to do about being questioned (left out: go on answering). */
+  intent?: Intent;
 }
 
 /** The marks a state line is written between. */
@@ -65,6 +99,57 @@ const FEELING_ALIASES: Record<string, Feeling> = {
   humor: 'amusement',
 };
 
+const SMOKE_ALIASES: Record<string, Smoke> = {
+  none: 'no',
+  nothing: 'no',
+  leave: 'no',
+  leaves: 'no',
+  yes: 'drag',
+  pull: 'drag',
+  puff: 'drag',
+  slow: 'long',
+  deep: 'long',
+  hold: 'long',
+  short: 'quick',
+  hard: 'quick',
+  fast: 'quick',
+  nervous: 'quick',
+  machine: 'lens',
+  blow: 'lens',
+  out: 'stub',
+  crush: 'stub',
+  extinguish: 'stub',
+  lights: 'light',
+  another: 'light',
+  new: 'light',
+};
+
+const INTENT_ALIASES: Record<string, Intent> = {
+  none: 'stay',
+  no: 'stay',
+  sit: 'stay',
+  sits: 'stay',
+  answer: 'stay',
+  comply: 'stay',
+  calm: 'stay',
+  stall: 'refuse',
+  silent: 'refuse',
+  silence: 'refuse',
+  lawyer: 'refuse',
+  go: 'leave',
+  walk: 'leave',
+  out: 'leave',
+  exit: 'leave',
+  stand: 'threaten',
+  threat: 'threaten',
+  menace: 'threaten',
+  draw: 'attack',
+  weapon: 'attack',
+  gun: 'attack',
+  shoot: 'attack',
+  fight: 'attack',
+};
+
 const YES = new Set(['yes', 'true', 'y', '1']);
 
 /**
@@ -83,19 +168,33 @@ export function parseState(inner: string): SubjectState | null {
   if (found.hit === undefined || !Number.isFinite(Number(found.hit))) return null;
   const named = found.feeling ?? 'none';
   const feeling = (FEELINGS as string[]).includes(named) ? (named as Feeling) : (FEELING_ALIASES[named] ?? 'none');
-  return {
+  const state: SubjectState = {
     hit: number('hit', 0),
     feeling,
     nerves: number('nerves', 0),
     anger: number('anger', 0),
     lying: YES.has(found.lying ?? 'no'),
   };
+  // (the cigarette, where they have said: a word that is not one of the ways is no way)
+  if (found.smoke !== undefined)
+    state.smoke = (SMOKES as string[]).includes(found.smoke)
+      ? (found.smoke as Smoke)
+      : (SMOKE_ALIASES[found.smoke] ?? 'no');
+  if (found.urge !== undefined && Number.isFinite(Number(found.urge))) state.urge = number('urge', 0);
+  // (and what they mean to do: a word that is not one of the things there are to do is to go on as they were)
+  if (found.intent !== undefined)
+    state.intent = (INTENTS as string[]).includes(found.intent)
+      ? (found.intent as Intent)
+      : (INTENT_ALIASES[found.intent] ?? 'stay');
+  return state;
 }
 
 /** A state line, as it is written. For the record of what was said, and for scripts. */
 export function formatState(s: SubjectState): string {
   const n = (v: number) => clamp(v, 0, 1).toFixed(1);
-  return `${STATE_OPEN}hit ${n(s.hit)} | feeling ${s.feeling} | nerves ${n(s.nerves)} | anger ${n(s.anger)} | lying ${s.lying ? 'yes' : 'no'}${STATE_CLOSE}`;
+  const smoking = `${s.smoke === undefined ? '' : ` | smoke ${s.smoke}`}${s.urge === undefined ? '' : ` | urge ${n(s.urge)}`}`;
+  const means = s.intent === undefined ? '' : ` | intent ${s.intent}`;
+  return `${STATE_OPEN}hit ${n(s.hit)} | feeling ${s.feeling} | nerves ${n(s.nerves)} | anger ${n(s.anger)} | lying ${s.lying ? 'yes' : 'no'}${smoking}${means}${STATE_CLOSE}`;
 }
 
 /**
@@ -106,7 +205,10 @@ export function formatState(s: SubjectState): string {
 export function steady(was: SubjectState | undefined, now: SubjectState): SubjectState {
   const from = was ?? { nerves: 0.15, anger: 0 };
   const held = (before: number, after: number) => clamp(after, before - MOST_PER_TURN, before + MOST_PER_TURN);
-  return { ...now, nerves: held(from.nerves, now.nerves), anger: held(from.anger, now.anger) };
+  const next: SubjectState = { ...now, nerves: held(from.nerves, now.nerves), anger: held(from.anger, now.anger) };
+  // (nor does anybody go from leaving it alone to one pull after another: where they have said before, it is held the same way)
+  if (now.urge !== undefined && was?.urge !== undefined) next.urge = held(was.urge, now.urge);
+  return next;
 }
 
 /**

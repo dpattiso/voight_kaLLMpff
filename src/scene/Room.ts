@@ -614,7 +614,6 @@ export function buildRoom(scene: THREE.Scene, renderer: THREE.WebGLRenderer): Ro
   flare.position.set(6.4, 4.4, -3.0);
   flare.renderOrder = 10;
   scene.add(flare);
-  table.unreflected.push(flare);
 
   // window light: a hard warm backlight from outside, through the blind (see KEY)
   const key = new THREE.DirectionalLight(0xffe2b8, 4.2);

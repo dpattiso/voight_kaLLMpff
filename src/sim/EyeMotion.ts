@@ -155,8 +155,23 @@ export class EyeMotion {
   private turnX = 0;
   private turnY = 0;
   private jitter = 1;
+  /** Where the eyes rest when it is not on the lens (see regard): where that is, and how far they have gone over to it. */
+  private restX = 0;
+  private restY = 0;
+  private restAtX = 0;
+  private restAtY = 0;
 
   constructor(private readonly rng: Rng = Math.random) {}
+
+  /**
+   * Somebody in the chair rests their eyes on the lens, having been told to. One who has got to their
+   * feet has them on the examiner, and everything else the eyes do (the small shifts, the glances
+   * away and back) is done from there. x, y: where that is in the lens's picture; nothing: on the lens again.
+   */
+  regard(x = 0, y = 0): void {
+    this.restX = x;
+    this.restY = y;
+  }
 
   blinkNow(): void {
     if (this.blinkT < 0) this.startBlink(1);
@@ -395,8 +410,12 @@ export class EyeMotion {
     // keep looking at the same thing while the head moves
     const pose = this.pose;
     const tremor = 0.00012;
-    pose.gazeX = this.eyeX - 0.5 * (pose.headX - this.headSlowX) + gaussian(rng) * tremor;
-    pose.gazeY = this.eyeY - 0.5 * (pose.headY - this.headSlowY) + gaussian(rng) * tremor;
+    // (and all of it about where they are resting their eyes, which they go over to as quickly as to anything)
+    const over = 1 - Math.exp(-dt / 0.07);
+    this.restAtX += (this.restX - this.restAtX) * over;
+    this.restAtY += (this.restY - this.restAtY) * over;
+    pose.gazeX = this.restAtX + this.eyeX - 0.5 * (pose.headX - this.headSlowX) + gaussian(rng) * tremor;
+    pose.gazeY = this.restAtY + this.eyeY - 0.5 * (pose.headY - this.headSlowY) + gaussian(rng) * tremor;
   }
 
   private startBlink(depth: number): void {

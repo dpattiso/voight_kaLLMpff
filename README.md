@@ -17,21 +17,50 @@ npm run dev
 Open http://localhost:5173. A normal Chrome or Edge tab works best: the
 microphone depends on it.
 
-`node scripts/voice-sample.mjs` writes a few lines in the game's voices to
+### Install the better voice (recommended)
+
+The game has two neural voices. Out of the box it speaks with Kokoro, which
+needs nothing but Node. The better one is
+[Scylla's Band](https://github.com/lowkeytea/scyllasband): on a laptop's
+processor it makes speech in about a tenth of the time it takes to say (Kokoro
+takes over half), and it can be told how much to put into a line, so a subject
+who is frightened or angry sounds it. Its runtime is Python, so it wants
+Python 3.10 or later and git, and then, once:
+
+```
+npm run voice:setup
+```
+
+This makes a Python environment in `.voice/` with the runtime in it and
+fetches the model beside it (about 470 MB). From then on the game's server
+starts it as a helper (`server/scylla-voice.py`) and speaks with it; if it
+will not start, the game says so in its log and uses Kokoro. `VK_VOICE_ENGINE`
+in `.env` forces one or the other.
+
+It has fourteen voices, American and British. Each was also trained in five
+other languages, and the game uses that to give some of the cast an accent the
+voice does not come with: an American voice made British, or English with a
+German colouring (`sound` in a character's `voice.scylla`, in
+`server/characters.ts`; `src/voice/types.ts` lists which pairs stay clear).
+
+`node scripts/voice-sample.mjs` writes a few lines in the Kokoro voices to
 `voice-samples/`, to hear them outside the game.
 
-### Prepare the examiner's voice (recommended)
+### Prepare the examiner's voice
 
-Speech is the heaviest thing the game does. With the server running, once:
+With the server running, once:
 
 ```
 npm run voices
 ```
 
-This speaks and saves all the prepared questions (about 95, a few minutes,
-best on mains power) into `voice-cache/`. After that the examiner's prepared
-questions play instantly and cost nothing during play. Without it, each is
-saved the first time it is asked.
+This speaks and saves every line of the examiner's that is known beforehand
+(about 135: the question bank, each subject's own questions, the order to sit,
+and the questions of the written-out conversations and scenarios; a minute or
+two with Scylla's Band, several with Kokoro, best on mains power) into
+`voice-cache/`. After that those lines play instantly and cost nothing during
+play. Without it, each is saved the first time it is asked. A question you
+type, and everything the subject says, is still made as it is needed.
 
 What the advertising barge announces is not spoken during play at all: the
 three lines were recorded once and ship in `public/adverts` (one of them is in
@@ -78,6 +107,27 @@ ask for a lawyer, some go quiet or start to get up. That is their manner,
 drawn from temperament and chance, and it says nothing about what they are.
 Some replicants do not know they are replicants.
 
+Every subject knows the night they are in: Los Angeles, Monday 15 November
+2049, in the rain; the room, the machine and the lens that follows their eye;
+the examiner in the brown trench coat across the table; how they themselves
+were brought in; and what is going past the windows. Ask about any of it and
+they answer as somebody sitting there. They also carry what anybody carries:
+a sense of the years, a body with a history, somebody who would miss them, a
+rent, an opinion. A crude replicant has the facts of these and none of the
+years behind them.
+
+They know the time (the questions begin at about ten past nine), and in a
+pause one who is the sort will say something without being asked: a dry word
+about a police flyer going by, say. You can keep typing while they talk. One
+subject has only fifteen minutes before she is due elsewhere, says so more and
+more as it runs down, and walks out if she is kept past it.
+
+From level 8, a replicant that knows what it is is a Nexus-6: quick, cold and
+set on living. It does not expect to pass, so it works on the examiner
+instead, a step at a time and never in plain words: that they have met, that
+they are of one batch, that the examiner has only forgotten. Nothing in the
+game settles whether it is right.
+
 The pupil answers to light as well as to questions, and more strongly: a
 searchlight through the blind closes it by a third in half a second, and
 something standing in front of the window lets it creep wider. It is a reflex
@@ -87,8 +137,19 @@ pupil reading the light has spoiled, and the question is still spent.
 
 Nobody sits through it for ever. Hard questions one after another wear a
 subject down (the dossier shows them _settled_, _restless_, _on edge_), and a
-plain question lets them settle. Press an on-edge subject once more and they
+plain question lets them settle. Press an on-edge subject once more and most
 walk out: the chair is empty, you call it on what you have, and it costs you.
+
+Not all of them only walk out. Some get to their feet and come over the table
+at you, and a few of those have a weapon the desk missed. How likely that is
+comes from each subject's background (a suspended guard is not a clockmaker),
+and not from what they are, so a weapon on the table proves nothing. Besides
+asking, you can **say nothing** and let a silence sit, order a standing subject
+to **sit down**, or **back off** and let them go. The machine's arm goes after
+a subject who stands, as far as it reaches, and the scope then looks up at the
+eye from further below. With a weapon on you there are ten seconds to give a
+verdict or back off. Sit there and you are shot, which ends your career file:
+the next examiner starts from nothing.
 
 Difficulty was retuned for the scope. People differ in their own flicker of
 expression as they do in everything else, so an advanced replicant's sits
@@ -115,6 +176,15 @@ identical in both.
 
 The subject's answers come over the internet. With no connection the question cards, the box and
 the microphone are shut until it is back; a verdict can still be given on what has been heard.
+
+**Frames** sets how many pictures a second are drawn: _30_ (the default), _60_, or _all_ the screen
+offers. Thirty halves the work asked of the graphics card, which matters on a laptop that slows its
+processor when the card runs hot.
+
+How sharp the picture is drawn is settled by the game. Where the browser will say how long the graphics
+card spends on each picture, the card is held to under half the time between pictures, and the sharpness
+is whatever keeps it there; elsewhere the game goes by whether pictures arrive on time. Every shader is
+made ready behind the opening screen, so nothing stops to be compiled in the middle of an interview.
 
 **Picture** switches between _film_ and _plain_. Film photographs the room instead of only drawing
 it: the window's light comes in through the blind's slats and is traced through the smoke, so it
@@ -157,18 +227,30 @@ backquote key (`` ` ``, top left of the keyboard) to show or hide it. It
 exposes the hidden model and the scene controls. Adding `?debug` to the
 address starts with it showing.
 
+Interviews that go wrong are hard to bring about by hand: they take the right
+subject, pressed for the right length of time, and luck. So each one is also
+written out as a scenario (`src/game/scenarios.ts`): a refusal talked round, a
+silence filled, a walkout, a subject who gets up and sits when told, or will
+not, a hand under the table that comes back empty, a weapon called in time,
+backed off from, or sat in front of. The console's **Scenarios** menu plays
+any one of them, or all eleven in turn, with no model asked anything. Each
+step puts a note in the transcript of what there is to see, switches to the
+room or the scope as needed, and the run ends by saying whether it came out
+as written. Nothing a scenario does goes on your career file. The tests play
+the same scenarios and hold them to the same expectations.
+
 ## How it works
 
-| Part        | Where                                            | Notes                                                                                                                                                                                                                                                                                                                                                    |
-| ----------- | ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Scene       | `src/machine`, `src/eye`, `src/crt`, `src/scene` | three.js. The eye is a procedural shader shown through a CRT pass, with a ray-traced eyeball (`eyeShader.ts`), an iris grown strand by strand (`irisFibres.ts`) and a direct scope view filmed through a lens (`scopeShader.ts`, `shutter.ts`). Resolution adapts to the GPU.                                                                            |
-| Biometrics  | `src/sim`                                        | A response model per subject drives pupil, flush, pulse, and the small involuntary movements of the face (`MicroExpressions.ts`). The machine measures from the signals alone. `examiner.ts` is the reference examiner used to tune the difficulty curve.                                                                                                |
-| Subject     | `server`                                         | Characters, prompts and the API, served by the Vite dev server under `/api`. The hidden parts of a character never reach the browser.                                                                                                                                                                                                                    |
-| Game        | `src/game`                                       | Interview flow, question bank, scoring, career and interface.                                                                                                                                                                                                                                                                                            |
-| Voice       | `src/voice`, `server/tts.ts`                     | A neural voice (Kokoro) synthesised by the local server, about four times faster than real time on a laptop CPU, with each character's own voice. Falls back to the browser's speech synthesis, and says so, if the model cannot load. First use downloads about 325 MB.                                                                                 |
-| Sound       | `src/audio`                                      | Rain, room tone, machine sounds, breath and passing flyers, synthesised in the browser.                                                                                                                                                                                                                                                                  |
-| Light       | `src/scene/LightRig.ts`                          | Traffic outside the window (`Traffic.ts`, `craft.ts`: rounded speeders that bank along spline paths and keep clear of one another, far lanes, a rare hauler that hovers and scans with its searchlights, an advertising barge), flyers overhead and drifting neon. One lighting state drives the room and the subject's eye, and the pupil reacts to it. |
-| Performance | `src/game/cues.ts`                               | The subject's answer can carry stage cues (`[pause]`, `[look away]`, `[drag]`…) that the game acts out on the eye, the breath and the cigarette rather than speaking.                                                                                                                                                                                    |
+| Part        | Where                                            | Notes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| ----------- | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Scene       | `src/machine`, `src/eye`, `src/crt`, `src/scene` | three.js. The eye is a procedural shader shown through a CRT pass, with a ray-traced eyeball (`eyeShader.ts`), an iris grown strand by strand (`irisFibres.ts`) and a direct scope view filmed through a lens (`scopeShader.ts`, `shutter.ts`). Resolution adapts to the GPU.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| Biometrics  | `src/sim`                                        | A response model per subject drives pupil, flush, pulse, and the small involuntary movements of the face (`MicroExpressions.ts`). The machine measures from the signals alone. `examiner.ts` is the reference examiner used to tune the difficulty curve.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| Subject     | `server`                                         | Characters, prompts and the API, served by the Vite dev server under `/api`. The hidden parts of a character never reach the browser.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| Game        | `src/game`                                       | Interview flow, question bank, scoring, career and interface.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| Voice       | `src/voice`, `server/tts.ts`                     | Two neural voices synthesised by the local server, each character with their own. Scylla's Band, where it is installed (`npm run voice:setup`, `server/scylla.ts`), makes speech about ten times faster than real time on a laptop CPU and is directed line by line: how much the subject puts into it follows their state (`src/voice/strain.ts`). Otherwise Kokoro, about twice real time; first use downloads about 325 MB. Falls back to the browser's speech synthesis, and says so, if neither can load.                                                                                                                                                                                                                                                                                                                  |
+| Sound       | `src/audio`                                      | Rain, room tone, machine sounds, breath and passing flyers, synthesised in the browser.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| Light       | `src/scene/LightRig.ts`                          | Traffic outside the window (`Traffic.ts`, `craft.ts`: rounded speeders that bank along spline paths and keep clear of one another, far lanes, a rare hauler that hovers and scans with its searchlights, an advertising barge), flyers overhead and drifting neon. One lighting state drives the room and the subject's eye, and the pupil reacts to it.                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| Performance | `src/game/cues.ts`                               | The subject's answer can carry stage cues (`[pause]`, `[look away]`, `[drag]`…) that the game acts out on the eye, the breath and the cigarette rather than speaking. Each answer also opens with a hidden state line (`src/sim/state.ts`): what the subject felt, how wound up and angry they are, and what a smoker does with the cigarette, and what they mean to do about being questioned (stay, refuse, leave, threaten, attack: how far that is allowed to go is `src/game/escalation.ts`). The body, the voice (`src/voice/strain.ts`) and the smoking (`src/scene/Cigarette.ts`) follow it. The subject is also told where they are (`server/prompts.ts`) and, with each question, what has just gone past the windows: the hauler, the police, the advertising barge and what it was selling (`src/game/outside.ts`). |
 
 ## If something goes wrong
 
@@ -197,7 +279,7 @@ it. The game watches for this:
 - When `clock` falls below a half, the game says so on screen, halves its
   frame rate and softens the picture until the machine has cooled.
 
-`npm run voice:bench` measures the voice directly (`npm run voice:bench -- 4
+`npm run voice:bench` measures the Kokoro voice directly (`npm run voice:bench -- 4
 60` for four threads over a minute). On a healthy machine two threads make
 speech in under half the time it takes to say. If the figure climbs as the
 run goes on, the machine is throttling: check its vents and fans, and any

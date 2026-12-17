@@ -9,6 +9,7 @@ import {
   BARGE_RIDE,
   BETWEEN_CRAFT,
   HAULER_EVERY,
+  HAULER_STANDS,
   EYE,
   GLARE_SHEET,
   LAMP_GLARE,
@@ -1058,6 +1059,44 @@ describe('traffic outside the window', () => {
     expect(mostLean).toBeGreaterThan(0.001);
     expect(mostLean).toBeLessThan(0.07); // (its way itself climbs or sinks by a degree or two; the ride adds a fraction of one)
   }, 120000);
+
+  it('hangs the hauler far enough off the glass that no part of it, swinging round, comes into the wall', () => {
+    // (it was six and a half out at the nearest, and nearly ten long: its tail lamps came through the wall as it turned to go)
+    expect(HAULER_STANDS.off[0]).toBeGreaterThan(9);
+    expect(HAULER_STANDS.least).toBeGreaterThan(8.5);
+    // (and not so far that it no longer fills the window)
+    expect(HAULER_STANDS.off[1]).toBeLessThan(14);
+    type Great = { hauler: boolean; root: THREE.Group; lamps: Array<{ mesh: THREE.Object3D }> };
+    const outer = WALL.at - WALL.deep;
+    const p = new THREE.Vector3();
+    let nearest = Infinity;
+    // (these seeds include the calls that brought it furthest into the wall, as it was)
+    for (const seed of [2, 9, 10, 14, 20, 24, 25, 26, 35, 47, 51, 60])
+      for (const intoTheCity of [false, true]) {
+        const traffic = new Traffic(seededRng(seed));
+        traffic.density = 0;
+        traffic.sendHauler(intoTheCity);
+        for (let t = 0; t < 90; t += 1 / 20) {
+          traffic.update(1 / 20);
+          const great = (traffic as unknown as { craft: Great[] }).craft.find((c) => c.hauler);
+          if (!great) break;
+          great.root.updateMatrixWorld(true);
+          // every lamp on it, and every corner of the box its hull fits in
+          const box = new THREE.Box3();
+          for (const lamp of great.lamps) box.expandByPoint(lamp.mesh.getWorldPosition(p));
+          const hull = (great.root.children.find((o) => (o as THREE.Mesh).isMesh) as THREE.Mesh).geometry;
+          hull.computeBoundingBox();
+          const { min, max } = hull.boundingBox!;
+          for (const x of [min.x, max.x])
+            for (const y of [min.y, max.y])
+              for (const z of [min.z, max.z]) box.expandByPoint(p.set(x, y, z).applyMatrix4(great.root.matrixWorld));
+          // (only while it is before this wall at all, and not gone round the corner of the building)
+          if (box.min.x < 30 && box.max.x > -40) nearest = Math.min(nearest, outer - box.max.z);
+        }
+      }
+    expect(nearest).toBeGreaterThan(0.6);
+    expect(nearest).toBeLessThan(6);
+  });
 
   it('brings the hauler by a different way each time, and never jolts it round', () => {
     type Calling = {

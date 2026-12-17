@@ -16,10 +16,34 @@ import { log, logClientEvents, startLogging } from './log';
 import { clockSpeed } from './clock';
 import { MANNERS, type Manner } from '../src/game/manner';
 import { COMPOSURES, type Composure } from '../src/game/patience';
-import { buildSubjectPrompt, composureNote, leavingNote, RATER_PROMPT, stageNote } from './prompts';
+import { ADVERTS, BLIMP } from '../src/audio/adverts';
+import { cleanNoticed } from '../src/game/outside';
+import {
+  actNote,
+  aroundNote,
+  asideNote,
+  buildSubjectPrompt,
+  composureNote,
+  endingNote,
+  leavingNote,
+  RATER_PROMPT,
+  stageNote,
+  stanceNote,
+  timeNote,
+} from './prompts';
+import { ACTS, LIMITS, ORDER_TO_SIT, STANCES, type Act, type Limit, type Stance } from '../src/game/escalation';
 import { heuristicRating } from './rate';
 import { isOnline } from './online';
-import { isVoice, loadVoice, precomputePrepared, synthesize, voiceStatus } from './tts';
+import {
+  isVoice,
+  loadVoice,
+  precomputePrepared,
+  scyllaDirection,
+  synthesize,
+  voiceEngine,
+  voiceStatus,
+  type Sound,
+} from './tts';
 
 // Read at call time: the dev server loads .env after this module is imported.
 const subjectModel = () => process.env.VK_SUBJECT_MODEL || 'claude-opus-5-5';
@@ -113,12 +137,39 @@ export function toMessages(body: AskRequest): Anthropic.Beta.BetaMessageParam[] 
     messages.push({ role: 'assistant', content: h.answer });
   }
   const manner = body.manner ?? 'cooperative';
-  if (body.leaving) {
-    messages.push({ role: 'user', content: stageNote(leavingNote(manner)) });
+  const who = findCharacter(body.characterId);
+  // (the time, which they know as anybody does: and how much of it one with somewhere to be has left)
+  const time = who ? timeNote(who, body.elapsed) : '';
+  // (no question: they have had enough, or have been let go, and do something about it)
+  const closing = body.leaving
+    ? leavingNote(manner)
+    : body.ending
+      ? endingNote(body.ending)
+      : body.act === 'release'
+        ? actNote('release', body.stance)
+        : '';
+  if (closing) {
+    messages.push({ role: 'user', content: [stageNote(closing), time].filter(Boolean).join('\n\n') });
     return messages;
   }
-  const note = composureNote(manner, body.composure);
-  messages.push({ role: 'user', content: note ? `${body.question}\n\n${stageNote(note)}` : body.question });
+  // how they are bearing up, where they are if it is not in the chair, and what the examiner did if it was
+  // not to ask: or that nobody has said anything, and they speak of their own accord
+  const note = [
+    body.aside ? asideNote(body.aside) : '',
+    body.act ? actNote(body.act, body.stance) : '',
+    composureNote(manner, body.composure),
+    stanceNote(body.stance),
+  ]
+    .filter(Boolean)
+    .join(' ');
+  // (and what has gone on round them since the last question, the same way: it is not part of what was said)
+  const around = aroundNote(body.outside ?? []);
+  messages.push({
+    role: 'user',
+    content: [body.act === 'sit' ? ORDER_TO_SIT : body.question, note ? stageNote(note) : '', around, time]
+      .filter(Boolean)
+      .join('\n\n'),
+  });
   return messages;
 }
 
@@ -131,8 +182,10 @@ async function streamAnswer(
   send: (e: AskEvent) => void,
   signal: AbortSignal,
 ): Promise<void> {
+  // (going: with nothing asked, and nothing to answer)
+  const going = body.leaving || body.act === 'release';
   const offline = (reason: string) => {
-    send({ type: 'delta', text: body.leaving ? OFFLINE_EXIT : offlineAnswer(c, body.history.length) });
+    send({ type: 'delta', text: going ? OFFLINE_EXIT : offlineAnswer(c, body.history.length) });
     send({ type: 'done', offline: true, reason });
   };
   if (forcedOffline()) return offline('VK_OFFLINE is set');
@@ -161,6 +214,8 @@ async function streamAnswer(
               body.smoker === true,
               body.manner,
               body.unaware,
+              body.limit,
+              body.familiar,
             ),
             cache_control: { type: 'ephemeral' },
           },
@@ -176,7 +231,7 @@ async function streamAnswer(
     const final = await stream.finalMessage();
     if (final.stop_reason === 'refusal' && !sent) {
       // Keep the scene intact: the subject simply does not answer.
-      send({ type: 'delta', text: body.leaving ? OFFLINE_EXIT : 'I have nothing to say to that.' });
+      send({ type: 'delta', text: going ? OFFLINE_EXIT : 'I have nothing to say to that.' });
     }
     send({ type: 'done', offline: false });
   } catch (err) {
@@ -245,9 +300,13 @@ const cleanQuestion = (q: unknown): string | null => {
 
 function parseAsk(raw: unknown): { body: AskRequest; character: Character } | string {
   const r = raw as Partial<AskRequest>;
-  // a subject who is leaving is not answering anything
+  // a subject who is leaving is not answering anything: nor is one who gets up, or brings out what they
+  // have; and the examiner may have asked nothing, and done something else
   const leaving = r.leaving === true;
-  const question = leaving ? '' : cleanQuestion(r.question);
+  const ending = r.ending === 'threaten' || r.ending === 'draw' ? r.ending : undefined;
+  const act = ACTS.includes(r.act as Act) ? (r.act as Act) : undefined;
+  const aside = r.aside === 'around' || r.aside === 'time' ? r.aside : undefined;
+  const question = leaving || ending || act || aside ? '' : cleanQuestion(r.question);
   if (question === null) return `question must be 1-${MAX_QUESTION_LENGTH} characters`;
   const character = typeof r.characterId === 'string' ? findCharacter(r.characterId) : undefined;
   if (!character) return 'unknown character';
@@ -270,8 +329,19 @@ function parseAsk(raw: unknown): { body: AskRequest; character: Character } | st
       smoker: r.smoker === true,
       manner: MANNERS.includes(r.manner as Manner) ? (r.manner as Manner) : 'cooperative',
       unaware: r.nature === 'replicant' && r.unaware === true,
+      familiar: r.nature === 'replicant' && r.unaware !== true && r.familiar === true,
       composure: COMPOSURES.includes(r.composure as Composure) ? (r.composure as Composure) : 'settled',
       leaving,
+      ending,
+      act,
+      aside,
+      elapsed:
+        typeof r.elapsed === 'number' && Number.isFinite(r.elapsed)
+          ? Math.min(24 * 3600, Math.max(0, r.elapsed))
+          : undefined,
+      limit: LIMITS.includes(r.limit as Limit) ? (r.limit as Limit) : 'leave',
+      stance: STANCES.includes(r.stance as Stance) ? (r.stance as Stance) : 'seated',
+      outside: cleanNoticed(r.outside, { barge: ADVERTS.length, blimp: BLIMP.length }),
     },
     character,
   };
@@ -308,15 +378,31 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse): Prom
       return json(res, 200, voiceStatus());
     }
     if (req.method === 'POST' && path === '/api/speak') {
-      const body = (await readBody(req)) as { text?: unknown; voice?: unknown; speed?: unknown };
+      // (the page does not know which voice the server has loaded, so it says how the line goes in both)
+      const body = (await readBody(req)) as {
+        text?: unknown;
+        voice?: unknown;
+        speed?: unknown;
+        scylla?: { voice?: unknown; pitch?: unknown; intensity?: unknown; sound?: unknown };
+      };
       const text = typeof body.text === 'string' ? body.text.trim() : '';
       if (!text || text.length > 600) return json(res, 400, { error: 'text must be 1-600 characters' });
       if (voiceStatus().state !== 'ready') return json(res, 503, { error: 'voice model not ready' });
-      if (typeof body.voice !== 'string' || !isVoice(body.voice)) return json(res, 400, { error: 'unknown voice' });
-      const speed = typeof body.speed === 'number' ? Math.min(1.5, Math.max(0.6, body.speed)) : 1;
-      const speech = await synthesize(text, body.voice, speed);
+      const engine = voiceEngine();
+      const rate = typeof body.speed === 'number' ? body.speed : 1;
+      let how: Sound;
+      if (engine === 'scylla') {
+        const voice = body.scylla?.voice;
+        if (typeof voice !== 'string' || !isVoice(voice)) return json(res, 400, { error: 'unknown voice' });
+        how = { voice, speed: Math.min(1.25, Math.max(0.75, rate)), ...scyllaDirection(body.scylla ?? {}) };
+      } else {
+        if (typeof body.voice !== 'string' || !isVoice(body.voice)) return json(res, 400, { error: 'unknown voice' });
+        how = { voice: body.voice, speed: Math.min(1.5, Math.max(0.6, rate)) };
+      }
+      const speech = await synthesize(text, how);
       res.statusCode = 200;
       res.setHeader('Content-Type', 'audio/wav');
+      res.setHeader('X-Voice-Engine', engine);
       res.setHeader('X-Audio-Seconds', speech.seconds.toFixed(3));
       res.setHeader('X-Synth-Ms', speech.synthMs.toFixed(0));
       res.setHeader('X-Speech-Saved', speech.cached ? '1' : '0');

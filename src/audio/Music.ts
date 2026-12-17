@@ -81,7 +81,9 @@ export class Music {
 
   // ---------- the room it plays in ----------
   private build(): void {
-    const ctx = (this.ctx = new AudioContext());
+    // (Played from a good way ahead: it costs a tenth of a second that nobody will notice in music, and it is
+    // the difference between a score that plays through a busy moment on the page and one that breaks up.)
+    const ctx = (this.ctx = new AudioContext({ latencyHint: 'playback' }));
     const out = ctx.createDynamicsCompressor();
     out.threshold.value = -20;
     out.ratio.value = 3;

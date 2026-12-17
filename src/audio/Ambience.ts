@@ -68,6 +68,8 @@ export class Ambience {
   /** What the advertising barge announces, one recording for each advert on its screen. Empty until loaded. */
   private adverts: AudioBuffer[] = [];
   private advertsAsked = false;
+  /** The blimp is being heard: which of its announcements, and for how many seconds. */
+  onBlimp: (which: number, seconds: number) => void = () => {};
   /** What the blimp announces, somewhere out over the city. Empty until loaded. */
   private blimpAdverts: AudioBuffer[] = [];
   private blimpAsked = false;
@@ -133,7 +135,8 @@ export class Ambience {
   }
 
   private build(): void {
-    const ctx = (this.ctx = new AudioContext());
+    // (played from a little way ahead, so that a busy moment on the page does not break the sound up)
+    const ctx = (this.ctx = new AudioContext({ latencyHint: 'playback' }));
     const master = (this.master = ctx.createGain());
     master.gain.value = 0;
     master.connect(ctx.destination);
@@ -649,6 +652,7 @@ export class Ambience {
     const t = ctx.currentTime + 0.05;
     const muffle = BLIMP[which].muffle;
     const length = buffer.duration / muffle.rate;
+    this.onBlimp(which, length);
     // off to one side, and drifting a little as it goes round
     const from = Math.random() < 0.5 ? -1 : 1;
     const pan = ctx.createStereoPanner();
@@ -843,7 +847,114 @@ export class Ambience {
     this.blip(150, 0.1, 0.05, 'triangle', door + 0.5);
   }
 
+  /** A lighter, across the table: the wheel rasped, and the flame taking. */
+  strike(): void {
+    if (!this.ctx || !this.master || !this.enabled) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    const part = (from: number, lasts: number, freq: number, q: number, level: number, type: BiquadFilterType) => {
+      const src = this.noise(from + lasts + 0.1, false);
+      const band = ctx.createBiquadFilter();
+      band.type = type;
+      band.frequency.value = freq;
+      band.Q.value = q;
+      const env = ctx.createGain();
+      // (shut until its moment: the noise is running from now, and a gain that has been told nothing lets it all through)
+      env.gain.setValueAtTime(0.0001, t);
+      env.gain.setValueAtTime(0.0001, t + from);
+      env.gain.exponentialRampToValueAtTime(level, t + from + 0.012);
+      env.gain.exponentialRampToValueAtTime(0.0001, t + from + lasts);
+      src.connect(band).connect(env).connect(this.master!);
+      src.stop(t + from + lasts + 0.05);
+    };
+    // (the wheel, twice as often as not; then the soft rush of the flame)
+    part(0, 0.05, 4200, 1.2, 0.05, 'bandpass');
+    if (Math.random() < 0.6) part(0.16, 0.05, 4600, 1.2, 0.055, 'bandpass');
+    part(0.2, 0.55, 520, 0.5, 0.022, 'lowpass');
+    this.blip(2100, 0.02, 0.02, 'square', 0.02);
+  }
+
+  /** A cigarette ground out in the ashtray. */
+  stub(): void {
+    if (!this.ctx || !this.master || !this.enabled) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    for (const from of [0, 0.19, 0.34]) {
+      const src = this.noise(from + 0.25, true);
+      const low = ctx.createBiquadFilter();
+      low.type = 'lowpass';
+      low.frequency.value = 1400;
+      const env = ctx.createGain();
+      // (shut until its moment, as in strike)
+      env.gain.setValueAtTime(0.0001, t);
+      env.gain.setValueAtTime(0.0001, t + from);
+      env.gain.exponentialRampToValueAtTime(0.05, t + from + 0.03);
+      env.gain.exponentialRampToValueAtTime(0.0001, t + from + 0.14);
+      src.connect(low).connect(env).connect(this.master);
+      src.stop(t + from + 0.2);
+    }
+  }
+
   /** The relay click as a question lands. */
+  /** A burst of noise through a filter, with a sharp start: the makings of a scrape, a rustle or a shot. */
+  private burst(
+    from: number,
+    lasts: number,
+    freq: number,
+    q: number,
+    level: number,
+    type: BiquadFilterType = 'bandpass',
+    brown = false,
+  ): void {
+    if (!this.ctx || !this.master || !this.enabled) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime + from;
+    const src = this.noise(lasts + 0.1, brown);
+    const band = ctx.createBiquadFilter();
+    band.type = type;
+    band.frequency.value = freq;
+    band.Q.value = q;
+    const env = ctx.createGain();
+    // (shut until its moment: the noise is running from now, and a gain that has been told nothing lets it all through)
+    env.gain.setValueAtTime(0.0001, ctx.currentTime);
+    env.gain.setValueAtTime(0.0001, t);
+    env.gain.exponentialRampToValueAtTime(level, t + 0.01);
+    env.gain.exponentialRampToValueAtTime(0.0001, t + lasts);
+    src.connect(band).connect(env).connect(this.master);
+    src.stop(t + lasts + 0.05);
+  }
+
+  /** A chair pushed back across the boards by somebody getting up out of it in a hurry. */
+  scrape(): void {
+    this.creak();
+    this.burst(0.05, 0.38, 310, 3, 0.09);
+    this.burst(0.09, 0.3, 1250, 5, 0.022);
+    this.blip(58, 0.16, 0.09, 'sine', 0.36); // its legs come down again
+  }
+
+  /** Cloth: a hand going inside a coat. It is not loud. */
+  rustle(): void {
+    this.burst(0, 0.22, 2600, 0.8, 0.012);
+    this.burst(0.2, 0.3, 1900, 0.8, 0.009);
+  }
+
+  /** A pistol brought out and levelled: the small sounds of it. */
+  cock(): void {
+    this.burst(0, 0.16, 2400, 0.9, 0.014);
+    this.blip(1900, 0.018, 0.03, 'square', 0.22);
+    this.blip(1250, 0.03, 0.035, 'square', 0.3);
+  }
+
+  /** A shot, in a small room: the crack, the thump of it in the chest, and the room ringing after. */
+  shot(): void {
+    this.burst(0, 0.09, 2200, 0.5, 0.9);
+    this.burst(0, 0.5, 300, 0.7, 0.8, 'lowpass', true);
+    this.blip(62, 0.5, 0.6, 'sine');
+    this.burst(0.05, 1.6, 900, 0.4, 0.1);
+    // (and what an ear does after it)
+    this.blip(3900, 2.6, 0.012, 'sine', 0.12);
+  }
+
   questionCue(): void {
     this.blip(1800, 0.05, 0.05, 'square');
     this.blip(90, 0.22, 0.12);

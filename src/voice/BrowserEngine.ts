@@ -42,6 +42,8 @@ export class BrowserEngine implements VoiceEngine {
           u.lang = voice?.lang ?? 'en-US';
           u.pitch = Math.min(2, Math.max(0, spec.pitch));
           u.rate = Math.min(2, Math.max(0.5, spec.rate));
+          // (the browser's own voices are at full volume as they come: louder is not to be had, quieter is)
+          u.volume = Math.min(1, Math.max(0.3, (spec.gain ?? 1) / 1.4 + 0.29));
           let finished = false;
           let sawBoundary = false;
           const finish = () => {

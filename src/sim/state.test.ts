@@ -3,6 +3,7 @@ import { CONVERSATIONS } from './conversations';
 import {
   FEELINGS,
   MOST_PER_TURN,
+  SMOKES,
   STATE_LONGEST,
   StateReader,
   formatState,
@@ -40,7 +41,7 @@ describe('the state line', () => {
       lying: true,
     });
     // the parts in another order, a word for the feeling that is not on the list, and something it was not asked for
-    expect(parseState('nerves 0.2 | hit 0.9 | feeling scared | intent leave')).toEqual({
+    expect(parseState('nerves 0.2 | hit 0.9 | feeling scared | mood sour')).toEqual({
       hit: 0.9,
       feeling: 'fear',
       nerves: 0.2,
@@ -148,12 +149,55 @@ describe('a reply, as it arrives', () => {
     expect(reader.state).toBeUndefined();
   });
 
+  it('carries what a smoker does with the cigarette, and how much they are at it: for those who say', () => {
+    // nobody who does not smoke has either on the line, and nothing is made up for them
+    expect(parseState('hit 0.2 | feeling none | nerves 0.1 | anger 0.0 | lying no')).toEqual({
+      hit: 0.2,
+      feeling: 'none',
+      nerves: 0.1,
+      anger: 0,
+      lying: false,
+    });
+    for (const smoke of SMOKES) {
+      const s: SubjectState = { ...state, smoke, urge: 0.7 };
+      expect(parseState(formatState(s).slice(2, -2))).toEqual(s);
+    }
+    expect(formatState({ ...state, smoke: 'long', urge: 0.7 })).toBe(
+      '<<hit 0.6 | feeling fear | nerves 0.4 | anger 0.1 | lying no | smoke long | urge 0.7>>',
+    );
+    // however it is put: two words where one was asked, another word for the same thing, a number out of range
+    const read = (smoking: string) => parseState(`hit 0.5, feeling none, nerves 0.2, anger 0, lying no, ${smoking}`);
+    expect(read('smoke: long drag, urge: 0.6')).toMatchObject({ smoke: 'long', urge: 0.6 });
+    expect(read('smoke none | urge 0')).toMatchObject({ smoke: 'no', urge: 0 });
+    expect(read('smoke stub out | urge 3')).toMatchObject({ smoke: 'stub', urge: 1 });
+    expect(read('smoke = another | urge = 0.9')).toMatchObject({ smoke: 'light', urge: 0.9 });
+    expect(read('smoke quick')).toMatchObject({ smoke: 'quick' });
+    expect(read('smoke quick')?.urge).toBeUndefined();
+    // (a word that is not one of the ways is no way, and the rest of the line still counts)
+    expect(read('smoke juggles | urge 0.4')).toMatchObject({ hit: 0.5, smoke: 'no', urge: 0.4 });
+    // and the feeling is not mistaken for it, nor it for the feeling
+    expect(parseState('hit 0.5 | feeling none | smoke drag')).toMatchObject({ feeling: 'none', smoke: 'drag' });
+  });
+
+  it('holds how much they are at it to what could have come about, as it does their nerves', () => {
+    const was: SubjectState = { ...state, smoke: 'no', urge: 0.2 };
+    expect(steady(was, { ...state, smoke: 'quick', urge: 1 }).urge).toBeCloseTo(0.2 + MOST_PER_TURN);
+    expect(steady(was, { ...state, smoke: 'quick', urge: 0.4 }).urge).toBeCloseTo(0.4);
+    // (the first they say of it is taken as said; and what they do with it now is never altered)
+    expect(steady(undefined, { ...state, smoke: 'quick', urge: 0.9 })).toMatchObject({ smoke: 'quick', urge: 0.9 });
+    expect(steady(was, state).urge).toBeUndefined();
+  });
+
   it('is so for every reply in the written-out conversations', () => {
     for (const conversation of CONVERSATIONS) {
-      expect(conversation.turns.length).toBeGreaterThan(5);
+      // (the shortest are the ones that go wrong)
+      expect(conversation.turns.length).toBeGreaterThan(3);
       for (const turn of conversation.turns) {
         const { state: reported, spoken } = readReply(turn.reply);
         expect(reported).toBeDefined();
+        // (one who came in smoking says what they do with it at every turn; one who did not, never)
+        expect(reported?.smoke !== undefined).toBe(conversation.smokes === true);
+        expect(reported?.urge !== undefined).toBe(conversation.smokes === true);
         expect(spoken.length).toBeGreaterThan(3);
         expect(spoken).not.toMatch(/<<|>>|\n/);
         // (what the model is asked for: short)

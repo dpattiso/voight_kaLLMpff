@@ -1,5 +1,5 @@
 import { LENS, MACHINE, SUBJECT } from '../scene/layout';
-import { ARM, BODY, MAIN_SCREEN, SENSOR, SHOULDER } from './body';
+import { ARM, ARM_FOLLOWS, BODY, MAIN_SCREEN, SENSOR, SHOULDER } from './body';
 import { weather, weathered } from './finish';
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
@@ -191,6 +191,11 @@ function makeScuffTexture(): THREE.CanvasTexture {
 }
 
 /** One of two leads twisted together about a line. */
+/** The two small monitors' cases: how wide and how deep each is, and where its front stands (in the machine's own measure). */
+const SMALL_MONITOR = { wide: 1.12, deep: 1.9, front: 1.35 };
+/** The shade laid under them (shadeUnderSmallMonitors): how far out from their feet it reaches, and how dark it is at its darkest. */
+export const SMALL_SHADE = { reach: 0.34, dark: 0.78 };
+
 class Strand extends THREE.Curve<THREE.Vector3> {
   constructor(
     private readonly line: THREE.Curve<THREE.Vector3>,
@@ -293,6 +298,7 @@ export class Machine {
     this.buildMainScreen(tex.eye);
     this.buildSmallMonitor(-2.58, tex.pulse);
     this.buildSmallMonitor(-1.42, tex.blush);
+    this.shadeUnderSmallMonitors([-2.58, -1.42]);
     this.buildGauge();
     const lights = this.buildFrontPanel(tex.led);
     this.amber = lights.amber;
@@ -304,7 +310,8 @@ export class Machine {
 
     this.group.traverse((o) => {
       const m = o as THREE.Mesh;
-      if (m.isMesh && !(m.material instanceof THREE.ShaderMaterial)) {
+      // (a shadow that is laid on, as the one under the small monitors is, throws none of its own)
+      if (m.isMesh && !(m.material instanceof THREE.ShaderMaterial) && !m.userData.laidOn) {
         m.castShadow = true;
         m.receiveShadow = true;
       }
@@ -471,10 +478,10 @@ export class Machine {
    * built from over a hundred pieces; drawn separately, each costs a draw call
    * in the main pass and another in the shadow pass.
    */
-  private mergeStatic(): void {
+  private mergeStatic(within: THREE.Object3D = this.group): void {
     this.group.updateMatrixWorld(true);
     const byMaterial = new Map<THREE.Material, THREE.Mesh[]>();
-    for (const child of [...this.group.children]) {
+    for (const child of [...within.children]) {
       const mesh = child as THREE.Mesh;
       if (!mesh.isMesh || Array.isArray(mesh.material)) continue;
       if (![this.casing, this.casingDark, this.matte, this.chrome].includes(mesh.material as never)) continue;
@@ -490,11 +497,11 @@ export class Machine {
       const merged = mergeGeometries(parts, false);
       if (!merged) continue; // incompatible parts: leave them as they are
       for (const m of meshes) {
-        this.group.remove(m);
+        within.remove(m);
         m.geometry.dispose();
       }
       parts.forEach((g) => g.dispose());
-      this.group.add(new THREE.Mesh(merged, material));
+      within.add(new THREE.Mesh(merged, material));
     }
   }
 
@@ -581,10 +588,69 @@ export class Machine {
     );
   }
 
+  /**
+   * The shade under the two small monitors, where they stand on the base: laid on, and always the same.
+   * (They stand on the front of the base with a ledge of it before them, and their lower edges are rounded.
+   * The window's light came along that ledge and under those edges, with nothing to stop it, and the pair
+   * of them seemed to hang a little above what they stood on. The room's own shadows are too coarse to
+   * find a gap that narrow.) It is darkest right under their edges, and gone a hand's breadth out.
+   */
+  private shadeUnderSmallMonitors(across: readonly number[]): void {
+    if (typeof document === 'undefined') return;
+    const { wide, deep, front } = SMALL_MONITOR;
+    const base = BODY.base;
+    const top = base[4] + base[1] / 2;
+    // the patch of the base's top it lies on: round the pair of them, and no further forward than the base goes
+    const reach = SMALL_SHADE.reach;
+    const x0 = Math.min(...across) - wide / 2 - reach,
+      x1 = Math.max(...across) + wide / 2 + reach;
+    const z0 = front - deep - reach,
+      z1 = Math.min(front + reach, base[5] + base[2] / 2 - 0.02);
+    const canvas = document.createElement('canvas');
+    const px = 96;
+    canvas.width = Math.round((x1 - x0) * px);
+    canvas.height = Math.round((z1 - z0) * px);
+    const g = canvas.getContext('2d');
+    if (!g) return;
+    const image = g.createImageData(canvas.width, canvas.height);
+    for (let j = 0; j < canvas.height; j++)
+      for (let i = 0; i < canvas.width; i++) {
+        const x = x0 + ((i + 0.5) / canvas.width) * (x1 - x0),
+          z = z0 + ((j + 0.5) / canvas.height) * (z1 - z0);
+        // how far this place is from the nearest of the two, measured from its foot's edge
+        let away = Infinity;
+        for (const cx of across) {
+          const dx = Math.max(Math.abs(x - cx) - wide / 2, 0),
+            dz = Math.max(z - front, front - deep - z, 0);
+          away = Math.min(away, Math.hypot(dx, dz));
+        }
+        const dark = (1 - THREE.MathUtils.smoothstep(away, 0, reach)) ** 1.6;
+        image.data.set([255 * dark, 255 * dark, 255 * dark, 255], 4 * (j * canvas.width + i));
+      }
+    g.putImageData(image, 0, 0);
+    const shade = new THREE.Mesh(
+      new THREE.PlaneGeometry(x1 - x0, z1 - z0).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({
+        color: 0x000000,
+        alphaMap: new THREE.CanvasTexture(canvas),
+        transparent: true,
+        opacity: SMALL_SHADE.dark,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
+      }),
+    );
+    shade.position.set((x0 + x1) / 2, top + 0.003, (z0 + z1) / 2);
+    shade.userData.laidOn = true;
+    shade.renderOrder = 1;
+    this.group.add(shade);
+  }
+
   private buildSmallMonitor(x: number, map: THREE.Texture): void {
     const y = 1.525,
-      front = 1.35;
-    this.box(1.12, 1.05, 1.9, x, y, front - 0.95, this.casingDark, 0.07);
+      front = SMALL_MONITOR.front;
+    this.box(SMALL_MONITOR.wide, 1.05, SMALL_MONITOR.deep, x, y, front - 0.95, this.casingDark, 0.07);
     // a push-button on top of it, in the middle, sitting on the casing (and a little way into it)
     const top = y + 1.05 / 2,
       middle = front - 0.95;
@@ -706,6 +772,8 @@ export class Machine {
     const h = this.group.worldToLocal(LENS.clone());
     // The hinge on the base's corner: a bracket, and the link's own pin through it.
     this.box(0.16, 0.5, 0.62, a.x - 0.05, a.y + 0.16, a.z, this.casingDark, 0.04);
+    // Everything from here on swings on that hinge (see follow); and from the thinner tube on, it slides.
+    const swingsFrom = this.group.children.length;
     // The link: a flat bar of bright metal from the hinge to the elbow, a pin through each end of it.
     const along = e.clone().sub(a);
     const link = new THREE.Mesh(new RoundedBoxGeometry(along.length() + 0.36, 0.34, 0.07, 3, 0.03), this.chrome);
@@ -735,8 +803,10 @@ export class Machine {
     const block = h.clone().addScaledVector(toHeadWay, -SENSOR.block);
     const join = e.clone().lerp(block, 0.5);
     this.rod(e, join, ARM.upright, this.chrome);
-    this.rod(join, block, ARM.reach, this.chrome);
     this.rod(join.clone().addScaledVector(toHead, -0.03), join.clone().addScaledVector(toHead, 0.03), 0.11, this.matte);
+    const slidesFrom = this.group.children.length;
+    // (the thinner tube goes back down inside the other, as far as it has to come out of it)
+    this.rod(join.clone().addScaledVector(toHeadWay, -ARM_FOLLOWS.out - 0.02), block, ARM.reach, this.chrome);
     // The block: dark, chunky, with a ribbed band round its lower part where the rod goes up into it.
     {
       const stands = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), toHeadWay);
@@ -769,34 +839,13 @@ export class Machine {
       this.group.add(sleeve);
     }
     // Its lead: out of the underside of the block beside the rod, hanging in a slack curve, and in at the
-    // side of the bellows' box.
-    {
-      const [w, hh, , bx, by, bz] = BODY.bellows;
-      const into = new THREE.Vector3(bx + w / 2, by + hh * 0.2, bz - 0.2);
-      const from = block
-        .clone()
-        .addScaledVector(toHeadWay, -0.2)
-        .add(new THREE.Vector3(-0.12, 0, -0.1));
-      const hangs = from
-        .clone()
-        .lerp(into, 0.55)
-        .add(new THREE.Vector3(0.45, -0.75, 0.1));
-      const lead = new THREE.CatmullRomCurve3([
-        from,
-        from
-          .clone()
-          .lerp(hangs, 0.45)
-          .add(new THREE.Vector3(0.2, 0.1, -0.1)),
-        hangs,
-        into.clone().add(new THREE.Vector3(0.3, -0.05, 0)),
-        into,
-      ]);
-      // (two leads twisted together, as it is on the thing itself)
-      for (const turn of [0, Math.PI]) {
-        const strand = new Strand(lead, turn);
-        this.group.add(new THREE.Mesh(new THREE.TubeGeometry(strand, 160, 0.024, 6), this.matte));
-      }
-    }
+    // side of the bellows' box. (It is hung afresh whenever the arm moves: see hangLead.)
+    const leadFrom = new THREE.Object3D();
+    leadFrom.position
+      .copy(block)
+      .addScaledVector(toHeadWay, -0.2)
+      .add(new THREE.Vector3(-0.12, 0, -0.1));
+    this.group.add(leadFrom);
     // The sensor head. A flat dark plate, face on to the subject, with a round opening through it. One
     // side of the plate and its top are whole; on the other side it is cut away, and there a ring
     // carries on round the opening and stops short, open at the lower front. In the opening hangs the
@@ -940,7 +989,113 @@ export class Machine {
     const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.04, 16, 12), this.glow(0xffdca0, 3.5));
     lamp.position.set(0, -(SENSOR.ball + 0.09), 0.05);
     head.add(ledDot, lamp);
+
+    // The arm is hinged, and its rod is one tube in another: so it can go some of the way after an eye
+    // that has left its place (follow). What swings is put on the hinge, and what slides is put on that.
+    const moving = this.group.children.slice(swingsFrom);
+    const sliding = new Set(this.group.children.slice(slidesFrom));
+    this.arm.position.copy(a);
+    this.group.add(this.arm);
+    this.arm.add(this.reach);
+    this.group.updateMatrixWorld(true);
+    for (const part of moving) (sliding.has(part) ? this.reach : this.arm).attach(part);
+    for (const part of [...this.arm.children, ...this.reach.children]) part.updateMatrix();
+    this.mergeStatic(this.arm);
+    this.mergeStatic(this.reach);
+    this.armAlong.copy(toHeadWay);
+    // (the hinge's pin lies level, square to the arm: turned about it one way, the arm comes up)
+    this.armPin.copy(out);
+    if (toHeadWay.clone().applyAxisAngle(out, 0.1).y < toHeadWay.y) this.armPin.negate();
+    this.armHead = head;
+    this.armHeadWas.copy(head.quaternion);
+    this.leadFrom = leadFrom;
+    this.group.add(this.lead);
+    this.hangLead();
     return ledMat;
+  }
+
+  // ---------- the arm, going after an eye that has left its place ----------
+  private readonly arm = new THREE.Group();
+  private readonly reach = new THREE.Group();
+  private readonly lead = new THREE.Group();
+  private readonly armAlong = new THREE.Vector3();
+  private readonly armPin = new THREE.Vector3();
+  private armHead: THREE.Object3D | undefined;
+  private readonly armHeadWas = new THREE.Quaternion();
+  private leadFrom: THREE.Object3D | undefined;
+  private armLift = 0;
+
+  /** Hang the lead from where the block is now to the side of the bellows' box, in a slack curve. */
+  private hangLead(): void {
+    if (!this.leadFrom) return;
+    this.group.updateMatrixWorld(true);
+    const from = this.group.worldToLocal(this.leadFrom.getWorldPosition(new THREE.Vector3()));
+    const [w, hh, , bx, by, bz] = BODY.bellows;
+    const into = new THREE.Vector3(bx + w / 2, by + hh * 0.2, bz - 0.2);
+    const hangs = from
+      .clone()
+      .lerp(into, 0.55)
+      .add(new THREE.Vector3(0.45, -0.75, 0.1));
+    const lead = new THREE.CatmullRomCurve3([
+      from,
+      from
+        .clone()
+        .lerp(hangs, 0.45)
+        .add(new THREE.Vector3(0.2, 0.1, -0.1)),
+      hangs,
+      into.clone().add(new THREE.Vector3(0.3, -0.05, 0)),
+      into,
+    ]);
+    for (const old of [...this.lead.children]) {
+      (old as THREE.Mesh).geometry.dispose();
+      this.lead.remove(old);
+    }
+    // (two leads twisted together, as it is on the thing itself)
+    for (const turn of [0, Math.PI]) {
+      const strand = new Strand(lead, turn);
+      const mesh = new THREE.Mesh(new THREE.TubeGeometry(strand, 160, 0.024, 6), this.matte);
+      mesh.castShadow = mesh.receiveShadow = true;
+      this.lead.add(mesh);
+    }
+  }
+
+  /**
+   * Send the lens after an eye that has left its place: the subject has got up, and the machine's
+   * arm goes after them as far as it is made to. lift: how far it has gone, 0 (where it is kept, at
+   * a seated subject's eye) .. 1 (as far as it goes: swung up on its hinge, its inner tube run out).
+   * eye: where the eye is now, in the room; the head at the end of the arm is turned to it.
+   * Returns where the lens then is, in the room.
+   */
+  follow(lift: number, eye: THREE.Vector3, into = new THREE.Vector3()): THREE.Vector3 {
+    const to = THREE.MathUtils.clamp(lift, 0, 1);
+    const head = this.armHead;
+    if (!head) return into.copy(LENS);
+    const moved = Math.abs(to - this.armLift) > 1e-4;
+    if (moved) {
+      this.armLift = to;
+      this.arm.quaternion.setFromAxisAngle(this.armPin, ARM_FOLLOWS.swing * to);
+      this.reach.position.copy(this.armAlong).multiplyScalar(ARM_FOLLOWS.out * to);
+    }
+    if (to > 0 || moved) {
+      // the head, turned on its shaft to look at the eye (at rest it is as it was built: looking at the chair)
+      head.quaternion.copy(this.armHeadWas);
+      if (to > 0) {
+        this.group.updateMatrixWorld(true);
+        const parent = head.parent!;
+        const at = parent.worldToLocal(eye.clone()).sub(head.position).normalize();
+        // (straight up in the room, as the arm has it now that it has swung)
+        const upright = new THREE.Vector3(0, 1, 0).applyQuaternion(
+          parent.getWorldQuaternion(new THREE.Quaternion()).invert(),
+        );
+        const across = new THREE.Vector3().crossVectors(upright, at).normalize();
+        const up = new THREE.Vector3().crossVectors(at, across);
+        const looks = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(across, up, at));
+        head.quaternion.slerp(looks, Math.min(1, to * 4));
+      }
+      if (moved) this.hangLead();
+    }
+    this.group.updateMatrixWorld(true);
+    return head.getWorldPosition(into);
   }
 
   private signal = 1;

@@ -42,6 +42,13 @@ export const ARM = {
 } as const;
 
 /**
+ * How far the arm goes after an eye that has left its place: how far it swings up on its hinge (in
+ * radians), and how far its inner tube runs out of the outer (which is no longer than the tube is).
+ * It is a short arm, made to be set once to somebody sitting down. It does what it can.
+ */
+export const ARM_FOLLOWS = { swing: 0.42, out: 0.3 };
+
+/**
  * The sensor at the end of the arm (in the machine's units: a tenth of a metre). A flat plate, face on
  * to the subject, with a round opening in it; in the opening a small ball of a lens, held by spokes;
  * and round the opening, where the plate is cut away, a ring that is not closed. Behind and below it

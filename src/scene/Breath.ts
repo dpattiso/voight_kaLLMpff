@@ -73,8 +73,8 @@ export const BELLOWS = { at: new THREE.Vector3(1.9, 3.75, -1.75), reach: 1.15, t
  */
 export const NOSE_DOWN = { ahead: 1, down: 1.25 };
 
-export type Puff = 'plain' | 'nervous' | 'idle' | 'nose';
-export const PUFF_KINDS: readonly Puff[] = ['plain', 'nervous', 'idle', 'nose'];
+export type Puff = 'plain' | 'nervous' | 'idle' | 'nose' | 'long';
+export const PUFF_KINDS: readonly Puff[] = ['plain', 'nervous', 'idle', 'nose', 'long'];
 /**
  * Each kind: how long it lasts in all, in how many separate puffs, how fast it leaves and how wide
  * the stream is, how much smoke a second of it puts in the air and how warm that is, and how rough
@@ -88,6 +88,8 @@ export const PUFFS: Record<
   nervous: { lasts: 1.5, puffs: 3, speed: 11, wide: 0.19, smoke: 60, warmth: 6, rough: 1.5 },
   idle: { lasts: 2.6, puffs: 1, speed: 1.2, wide: 0.42, smoke: 22, warmth: 15, rough: 0.5 },
   nose: { lasts: 1.7, puffs: 1, speed: 6.2, wide: 0.17, smoke: 30, warmth: 2.2, rough: 0.7 },
+  // (after a long pull, held: a long slow stream of it, steadier than an ordinary breath and no more smoke a second)
+  long: { lasts: 2.5, puffs: 1, speed: 5, wide: 0.3, smoke: 40, warmth: 9, rough: 0.8 },
 };
 /** Where a breath is sent: aside, clear of the machine's lens, as anybody does who is not trying to give offence; or straight at the lens. */
 export type Aim = 'aside' | 'lens';

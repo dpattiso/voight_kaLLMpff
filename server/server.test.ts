@@ -4,7 +4,9 @@ import { TEMPERAMENTS } from '../src/sim/model';
 import { seededRng } from '../src/sim/rng';
 import { CHARACTERS, toPublic } from './characters';
 import { debrief, toMessages } from './api';
-import { buildSubjectPrompt, composureNote, leavingNote } from './prompts';
+import { ADVERTS, BLIMP } from '../src/audio/adverts';
+import type { Noticed } from '../src/game/outside';
+import { aroundNote, buildSubjectPrompt, composureNote, leavingNote } from './prompts';
 import { heuristicRating } from './rate';
 
 // House rule from the project owner: no harm to children, nothing we would
@@ -94,7 +96,7 @@ describe('subject prompt', () => {
     expect(buildSubjectPrompt(c, 'human', 0, false)).not.toContain('[drag]');
     const smoking = buildSubjectPrompt(c, 'human', 0, true);
     expect(smoking).toContain('[drag]');
-    expect(smoking).toContain('smoking a cigarette');
+    expect(smoking).toContain('came in with a cigarette alight');
   });
 
   it('changes the conversational tells with sophistication', () => {
@@ -233,10 +235,9 @@ describe('the state line, in the brief the model is given', () => {
       expect(prompt).toContain('Every reply begins with a state line');
       // the example it is shown is one the game can read
       const example = prompt.match(/<<[^>]+>>/)?.[0] ?? '';
-      expect(readReply(`${example}\nYes.`)).toEqual({
-        state: { hit: 0.6, feeling: 'fear', nerves: 0.4, anger: 0.1, lying: false },
-        spoken: 'Yes.',
-      });
+      const read = readReply(`${example}\nYes.`);
+      expect(read.state).toMatchObject({ hit: 0.6, feeling: 'fear', nerves: 0.4, anger: 0.1, lying: false });
+      expect(read.spoken).toBe('Yes.');
       for (const word of ['hit:', 'feeling:', 'nerves:', 'anger:', 'lying:']) expect(prompt).toContain(word);
       expect(prompt).toContain('the examiner cannot see it');
     }
@@ -259,6 +260,46 @@ describe('the state line, in the brief the model is given', () => {
     expect(unaware).not.toContain('it has to be true');
   });
 
+  it('asks one who smokes what they do with the cigarette, and how much they are at it: and nobody else', async () => {
+    const { readReply, SMOKES } = await import('../src/sim/state');
+    const { CARRIES_FROM } = await import('../src/game/types');
+    const never = CHARACTERS.find((x) => x.smokeChance < CARRIES_FROM)!;
+    const often = CHARACTERS.find((x) => x.smokeChance >= CARRIES_FROM && !x.smoking)!;
+    // one who has none on them is asked nothing about it
+    const without = buildSubjectPrompt(never, 'human', 0, false);
+    for (const word of ['smoke:', 'urge:', '[drag]', 'packet']) expect(without).not.toContain(word);
+    expect(readReply(`${without.match(/<<[^>]+>>/)?.[0]}\nYes.`).state).toEqual({
+      hit: 0.6,
+      feeling: 'fear',
+      nerves: 0.4,
+      anger: 0.1,
+      lying: false,
+      intent: 'stay',
+    });
+    // one who came in with one alight, and one with a packet in a pocket, are: in the form the game reads
+    const alight = buildSubjectPrompt(often, 'human', 0, true);
+    const pocket = buildSubjectPrompt(often, 'replicant', 0.9, false);
+    for (const prompt of [alight, pocket]) {
+      const example = readReply(`${prompt.match(/<<[^>]+>>/)?.[0]}\nYes.`).state;
+      expect(example?.smoke).toBe('long');
+      expect(example?.urge).toBe(0.5);
+      for (const word of ['smoke:', 'urge:', '[drag]', ...SMOKES.map((s) => `${s} (`)]) expect(prompt).toContain(word);
+      // how they smoke is theirs to settle, and it is no sign of anything
+      expect(prompt).toContain('yours to settle from who they are');
+      expect(prompt).toContain('no sign of what anybody is');
+    }
+    expect(alight).toContain('came in with a cigarette alight');
+    expect(pocket).toContain('has a packet in a pocket');
+    expect(pocket).toContain('smoke light');
+    // (anybody who came in smoking has them, whatever their file says of how often)
+    expect(buildSubjectPrompt(never, 'human', 0, true)).toContain('urge:');
+    // what their file says of how they smoke is passed on
+    const insolent = CHARACTERS.find((x) => x.smoking?.atLens)!;
+    expect(buildSubjectPrompt(insolent, 'human', 0, true)).toContain('the sort to blow it at the machine');
+    const idle = CHARACTERS.find((x) => x.smoking?.manner === 'idle')!;
+    expect(buildSubjectPrompt(idle, 'human', 0, true)).toContain('hardly blows the smoke out');
+  });
+
   it('goes back to the model with each answer already given', () => {
     const answer = '<<hit 0.2 | feeling none | nerves 0.2 | anger 0.0 | lying no>>\nTen.';
     const messages = toMessages({
@@ -269,5 +310,365 @@ describe('the state line, in the brief the model is given', () => {
       question: 'And when does it end?',
     });
     expect(messages[1]).toEqual({ role: 'assistant', content: answer });
+  });
+});
+
+describe('where the subject is, and what goes on round them', () => {
+  const c = CHARACTERS[0];
+
+  it('tells every subject where they are sitting and what is outside', () => {
+    for (const who of CHARACTERS) {
+      const prompt = buildSubjectPrompt(who, 'human', 0);
+      expect(prompt, who.id).toContain('Where you are:');
+      for (const part of [
+        'police tower',
+        'the only door',
+        'two barred windows',
+        'municipal hauler',
+        'advertising barge',
+      ])
+        expect(prompt, who.id).toContain(part);
+      expect(prompt, who.id).toContain('"Around you"');
+      // (the description of the place is the game's own writing, and held to what its questions are)
+      expect(prompt.slice(prompt.indexOf('Where you are:'), prompt.indexOf('The interview opens'))).not.toMatch(BANNED);
+    }
+    // (the examiner smokes, and the ashtray is in reach of one who might use it too)
+    expect(buildSubjectPrompt(c, 'human', 0)).toContain('The examiner smokes');
+    expect(buildSubjectPrompt(c, 'human', 0)).not.toContain('in reach of you both');
+    expect(buildSubjectPrompt(c, 'human', 0, true)).toContain('in reach of you both');
+    // (and it is the same room whatever they are, so it tells nothing)
+    const where = (p: string) => p.slice(p.indexOf('Where you are:'), p.indexOf('The interview opens'));
+    expect(where(buildSubjectPrompt(c, 'replicant', 0.9, false, 'combative', true))).toBe(
+      where(buildSubjectPrompt(c, 'human', 0)),
+    );
+  });
+
+  it('says in full what they have not been told, and in a few words what they have', () => {
+    expect(aroundNote([])).toBe('');
+    const barge: Noticed = { kind: 'barge', ago: 4, lasts: 30, adverts: [0, 1], fresh: true };
+    const now = aroundNote([barge]);
+    expect(now).toMatch(/^\(Around you, not spoken by the examiner: Right now an advertising barge is drifting/);
+    expect(now).toContain(ADVERTS[0].brand!);
+    expect(now).toContain(ADVERTS[0].slogan!);
+    expect(now).toContain('announced in Mandarin');
+    expect(now).not.toContain(ADVERTS[2].brand!);
+    const after = aroundNote([{ ...barge, ago: 100 }]);
+    expect(after).toContain('A couple of minutes ago an advertising barge drifted past');
+    const old = aroundNote([{ ...barge, ago: 200, fresh: false }]);
+    expect(old).toContain(
+      'Earlier, as you already know: the advertising barge (Somna, Vera Optics), about 3 minutes ago.',
+    );
+    expect(old).not.toContain('slogan');
+    expect(old).not.toContain(ADVERTS[0].slogan!);
+  });
+
+  it('has something true to say of everything that can be noticed, and nothing grim', () => {
+    const all: Noticed[] = [
+      { kind: 'hauler', ago: 3, lasts: 30, fresh: true },
+      { kind: 'police', ago: 30, lasts: 6, fresh: true },
+      { kind: 'voices', ago: 2, lasts: 5, fresh: true },
+      ...BLIMP.map((_, i): Noticed => ({ kind: 'blimp', ago: 1, lasts: 9, adverts: [i], fresh: true })),
+      { kind: 'blimp', ago: 400, lasts: 9, adverts: [0], fresh: false },
+      { kind: 'hauler', ago: 500, lasts: 30, fresh: false },
+    ];
+    const note = aroundNote(all);
+    expect(note).toContain('municipal hauler has come down outside');
+    expect(note).toContain('A minute ago one of the police went past');
+    expect(note).toContain('voices in the corridor');
+    for (const line of BLIMP) expect(note).toContain(line.says);
+    expect(note).toContain('the airship selling passage off-world, about 7 minutes ago');
+    expect(note).not.toMatch(/undefined|NaN/);
+    expect(note).not.toMatch(BANNED);
+    for (const a of [...ADVERTS, ...BLIMP]) expect(a.says).not.toMatch(BANNED);
+  });
+
+  it('rides on the question as a note does, after it, and is not kept in the history', () => {
+    const base = {
+      characterId: c.id,
+      nature: 'human' as const,
+      sophistication: 0,
+      history: [{ question: 'State your name.', answer: 'Mara Voss.' }],
+      question: 'What time do you start work?',
+    };
+    const outside: Noticed[] = [{ kind: 'hauler', ago: 2, lasts: 30, fresh: true }];
+    const messages = toMessages({ ...base, outside });
+    expect(messages).toHaveLength(3);
+    expect(messages[0].content).toBe('State your name.');
+    const last = messages[2].content as string;
+    expect(last.startsWith('What time do you start work?\n\n(Around you, not spoken by the examiner:')).toBe(true);
+    // (with a direction as well, the direction comes first: it is about the answer, this is only about the room)
+    const both = toMessages({ ...base, outside, composure: 'on edge' }).at(-1)!.content as string;
+    expect(both.indexOf('Direction for you')).toBeGreaterThan(0);
+    expect(both.indexOf('Around you')).toBeGreaterThan(both.indexOf('Direction for you'));
+    expect(toMessages(base).at(-1)!.content).toBe('What time do you start work?');
+    // (one who is leaving is told nothing of the traffic)
+    expect(toMessages({ ...base, question: '', leaving: true, outside }).at(-1)!.content).not.toContain('Around you');
+  });
+});
+
+describe('an interview that goes wrong', () => {
+  const NATURE = /replicant|human|implant/i;
+
+  it('every subject has a background for it, and what they carry is kept from the examiner', () => {
+    for (const c of CHARACTERS) {
+      expect(c.violence, c.id).toBeDefined();
+      for (const odds of [c.violence!.volatility, c.violence!.armed]) {
+        expect(odds, c.id).toBeGreaterThanOrEqual(0);
+        expect(odds, c.id).toBeLessThanOrEqual(1);
+      }
+      if (c.weapon) expect(c.weapon, c.id).not.toMatch(BANNED);
+      const shown = toPublic(c);
+      expect(shown.violence).toEqual(c.violence);
+      expect(Object.keys(shown)).not.toContain('weapon');
+    }
+    // it goes by who they are: the suspended guard is the readiest, the clockmaker the least
+    const by = (id: string) => CHARACTERS.find((c) => c.id === id)!.violence!.volatility;
+    expect(by('hector-lund')).toBeGreaterThan(by('toby-krane'));
+    expect(by('toby-krane')).toBeGreaterThan(by('mara-voss'));
+    expect(by('mara-voss')).toBeGreaterThan(by('edgar-whitlow'));
+  });
+
+  it('tells whoever plays them how far they will go, and only one who is armed that they are', () => {
+    const c = CHARACTERS.find((x) => x.weapon)!;
+    const prompt = (limit: 'leave' | 'threaten' | 'attack', nature: 'human' | 'replicant' = 'human') =>
+      buildSubjectPrompt(c, nature, 0.5, false, 'cooperative', false, limit);
+    const part = (text: string) => text.slice(text.indexOf('has it in them to do:'), text.indexOf('Where you are:'));
+    expect(part(prompt('leave'))).toContain('does not come to violence');
+    expect(part(prompt('threaten'))).toContain('has nothing on them');
+    expect(part(prompt('attack'))).toContain(c.weapon!);
+    expect(part(prompt('attack'))).toContain('never mention it');
+    for (const limit of ['leave', 'threaten'] as const) expect(prompt(limit)).not.toContain(c.weapon!);
+    // (left unsaid, they are somebody who only goes)
+    expect(buildSubjectPrompt(c, 'human', 0.5)).toContain('does not come to violence');
+    // it is the same whatever they are: nothing in it says
+    for (const limit of ['leave', 'threaten', 'attack'] as const) {
+      expect(part(prompt(limit))).toBe(part(prompt(limit, 'replicant')));
+      expect(part(prompt(limit))).not.toMatch(NATURE);
+      expect(part(prompt(limit))).not.toMatch(BANNED);
+    }
+    // and everybody is asked what they mean to do, in the form the game reads
+    expect(prompt('leave')).toContain('intent: what');
+    expect(prompt('leave')).toMatch(/<<hit [^>]*\| intent stay>>/);
+  });
+
+  it('tells them where they are, when it is not in the chair, and what the examiner did, when it was not to ask', async () => {
+    const { actNote, endingNote, stanceNote } = await import('./prompts');
+    expect(stanceNote('seated')).toBe('');
+    expect(stanceNote(undefined)).toBe('');
+    expect(stanceNote('refusing')).toContain('answer nothing more');
+    expect(stanceNote('standing')).toContain('on your feet');
+    expect(stanceNote('reaching')).toContain('under the table');
+    expect(actNote('wait')).toContain('letting the silence run');
+    expect(actNote('sit')).toContain('sit down');
+    expect(actNote('release')).toContain('You go.');
+    expect(actNote('release', 'drawn')).toContain('back out of the door with it');
+    expect(endingNote('threaten')).toContain('on your feet');
+    expect(endingNote('draw')).toContain('You have not fired');
+    for (const note of [
+      stanceNote('refusing'),
+      stanceNote('standing'),
+      stanceNote('reaching'),
+      actNote('wait'),
+      actNote('sit'),
+      actNote('release', 'drawn'),
+      endingNote('threaten'),
+      endingNote('draw'),
+    ]) {
+      expect(note).not.toMatch(NATURE);
+      expect(note).not.toMatch(BANNED);
+    }
+  });
+
+  it('puts all of that with the question, or in place of it', () => {
+    const base = {
+      characterId: CHARACTERS[0].id,
+      nature: 'human' as const,
+      sophistication: 0,
+      history: [{ question: 'Name?', answer: 'Mara.' }],
+      question: 'And the dog?',
+    };
+    const last = (body: Parameters<typeof toMessages>[0]) => toMessages(body).at(-1)!.content as string;
+    // on their feet, and asked something: the question, and where they are
+    const standing = last({ ...base, stance: 'standing', composure: 'on edge' });
+    expect(standing).toContain('And the dog?');
+    expect(standing).toContain('on your feet');
+    expect(standing).toContain('yours to decide, with intent');
+    // a silence: no question at all
+    const waited = last({ ...base, question: '', act: 'wait' });
+    expect(waited).toContain('letting the silence run');
+    expect(waited).not.toContain('And the dog?');
+    // an order is said aloud, and is what they are answering
+    const ordered = last({ ...base, question: '', act: 'sit', stance: 'standing' });
+    expect(ordered.startsWith('Sit down.')).toBe(true);
+    expect(ordered).toContain('told you, flatly, to sit down');
+    // and the three things that are done with nothing asked
+    expect(last({ ...base, question: '', ending: 'threaten' })).toContain('before you have decided to be');
+    expect(last({ ...base, question: '', ending: 'draw' })).toContain('You have not fired');
+    expect(last({ ...base, question: '', act: 'release', stance: 'drawn' })).toContain('back out of the door');
+    for (const body of [
+      { ...base, question: '', ending: 'draw' as const },
+      { ...base, question: '', act: 'release' as const },
+    ])
+      expect(last(body)).not.toContain('Around you');
+  });
+});
+
+describe('the interviews that go wrong, written out', () => {
+  it('are each written for one of the cast, in words that are within the house rules', async () => {
+    const { SCENARIOS } = await import('../src/game/scenarios');
+    for (const s of SCENARIOS) {
+      expect(
+        CHARACTERS.map((c) => c.id),
+        s.name,
+      ).toContain(s.who);
+      for (const step of s.steps)
+        expect(`${step.question} ${step.reply} ${step.ending ?? ''}`, s.name).not.toMatch(BANNED);
+    }
+    // one that ends with a weapon is written for somebody whose file has one
+    for (const s of SCENARIOS.filter((x) => x.limit === 'attack'))
+      expect(CHARACTERS.find((c) => c.id === s.who)!.weapon, s.name).toBeDefined();
+  });
+});
+
+describe('what every subject knows of the night, the room and the examiner', () => {
+  const c = CHARACTERS[0];
+  const where = (p: string) => p.slice(p.indexOf('Where you are:'), p.indexOf('The interview opens'));
+
+  it('is the city, the date and the weather; the machine and its lens; and who is asking', () => {
+    for (const who of CHARACTERS) {
+      const told = where(buildSubjectPrompt(who, 'human', 0));
+      for (const part of [
+        'Los Angeles',
+        'Monday the 15th of November 2049',
+        'It is raining',
+        'Voight-Kampff',
+        'black bellows',
+        'That lens is a camera',
+        'a small whirr',
+        'it follows your eye',
+        'long brown trench coat',
+        'dark red-brown wood',
+        'red and blue come round the room',
+        'too far off to be seen from this window',
+      ])
+        expect(told, `${who.id}: ${part}`).toContain(part);
+      // how they were brought in is their own, and is in it
+      expect(who.arrival.length, who.id).toBeGreaterThan(60);
+      expect(told, who.id).toContain(who.arrival);
+      expect(who.arrival, who.id).not.toMatch(BANNED);
+      expect(who.arrival, who.id).not.toMatch(/replicant|human|implant/i);
+    }
+    // (and nobody's is anybody else's)
+    expect(new Set(CHARACTERS.map((x) => x.arrival)).size).toBe(CHARACTERS.length);
+    // they are told it is what they know, and not something to recite
+    expect(buildSubjectPrompt(c, 'human', 0)).toContain('Do not volunteer it or describe it unprompted');
+    // and none of it reaches the examiner's side
+    expect(Object.keys(toPublic(c))).not.toContain('arrival');
+  });
+
+  it('makes a Nexus-6 of a replicant of the hardest levels that knows what it is, and has it work on the examiner', () => {
+    const NEXUS = 'You are a Nexus-6';
+    const prompt = (nature: 'human' | 'replicant', unaware: boolean, familiar: boolean) =>
+      buildSubjectPrompt(c, nature, 0.95, false, 'cooperative', unaware, 'leave', familiar);
+    const six = prompt('replicant', false, true);
+    expect(six).toContain(NEXUS);
+    expect(six).toContain('you want to live');
+    expect(six).toContain('of your batch');
+    // it is never said in plain words, by either of them, and it is built up a step at a time
+    expect(six).toContain('Never in plain words');
+    expect(six).toContain('a step at a time');
+    // (it is in what they are, and not in the room: the room is the same for everybody)
+    expect(where(six)).toBe(where(prompt('human', false, false)));
+    // not one of a lesser level; not one that does not know; never a person
+    expect(prompt('replicant', false, false)).not.toContain(NEXUS);
+    expect(prompt('replicant', true, true)).not.toContain(NEXUS);
+    expect(prompt('human', false, true)).not.toContain(NEXUS);
+    // and any replicant that knows has a reason to be sitting in a police building at all
+    expect(prompt('replicant', false, false)).toContain('no way of refusing that would not have marked you');
+    // (a person in a temper may turn the test on the examiner too: so that alone proves nothing)
+    expect(buildSubjectPrompt(c, 'human', 0, false, 'combative')).toContain('turn the test on the examiner');
+  });
+
+  it('gives everybody the things a person carries about, and a replicant only as much of them as its make has', () => {
+    const person = buildSubjectPrompt(c, 'human', 0);
+    for (const part of [
+      'The years.',
+      'A body with a past.',
+      'Other people.',
+      'Money and paper.',
+      'An opinion.',
+      'The chair.',
+    ])
+      expect(person, part).toContain(part);
+    expect(person).toContain('is all there for you, as it is for anybody');
+    expect(buildSubjectPrompt(c, 'replicant', 0.1)).toContain('you have the facts and not the years');
+    expect(buildSubjectPrompt(c, 'replicant', 0.5)).toContain('one layer deep');
+    expect(buildSubjectPrompt(c, 'replicant', 0.95)).toContain('you have all of it');
+    expect(buildSubjectPrompt(c, 'replicant', 0.1, false, 'cooperative', true)).toContain(
+      'the facts and not the years',
+    );
+    expect(person).not.toContain('the facts and not the years');
+  });
+
+  it('tells them the time with every question, and one with somewhere to be how much of it is left', async () => {
+    const { timeNote } = await import('./prompts');
+    const anybody = CHARACTERS.find((x) => !x.deadline)!;
+    const hurried = CHARACTERS.find((x) => x.deadline)!;
+    expect(CHARACTERS.filter((x) => x.deadline)).toHaveLength(1);
+    expect(hurried.deadline!.minutes).toBe(15);
+    // (with no time sent, nothing is said of it)
+    expect(timeNote(anybody, undefined)).toBe('');
+    expect(timeNote(anybody, 20)).toContain('it is about 9:10 at night. The questions have only just begun.');
+    expect(timeNote(anybody, 6 * 60 + 30)).toContain('it is about 9:16 at night. The questions began 6 minutes ago.');
+    expect(timeNote(anybody, 6 * 60)).not.toContain('left');
+    // five minutes in, ten are left; and so on down, and past it
+    expect(timeNote(hurried, 5 * 60)).toContain('You have about 10 minutes left of the 15');
+    expect(timeNote(hurried, 14 * 60)).toContain('You have about 1 minute left');
+    expect(timeNote(hurried, 14 * 60 + 30)).toContain('less than a minute left');
+    expect(timeNote(hurried, 15 * 60 + 20)).toContain('Your 15 minutes are up');
+    expect(timeNote(hurried, 18 * 60)).toContain('You should have gone 3 minutes ago');
+    // they are told what it is for, and how it gets into what they say
+    const told = buildSubjectPrompt(hurried, 'human', 0);
+    expect(told).toContain('You have somewhere to be');
+    expect(told).toContain(hurried.deadline!.why);
+    expect(buildSubjectPrompt(anybody, 'human', 0)).not.toContain('You have somewhere to be');
+    // the examiner's file says so, and the game is told how long
+    expect(hurried.dossier).toContain('fifteen minutes');
+    expect(toPublic(hurried).deadline).toEqual(hurried.deadline);
+    // and it rides with the question, set apart from it
+    const base = {
+      characterId: hurried.id,
+      nature: 'human' as const,
+      sophistication: 0,
+      history: [],
+      question: 'And the dog?',
+    };
+    const sent = toMessages({ ...base, elapsed: 12 * 60 }).at(-1)!.content as string;
+    expect(sent.startsWith('And the dog?')).toBe(true);
+    expect(sent).toContain('(Time, not spoken by the examiner: it is about 9:22 at night.');
+    expect(sent).toContain('about 3 minutes left');
+    expect(toMessages(base).at(-1)!.content).toBe('And the dog?');
+  });
+
+  it('has them speak without being asked, when nobody has: of what is going on, or of the time', async () => {
+    const { asideNote } = await import('./prompts');
+    expect(asideNote('around')).toContain('you pass a remark on it, unasked');
+    expect(asideNote('around')).toContain('reply with [silence] and nothing else');
+    expect(asideNote('time')).toContain('the time is going');
+    for (const why of ['around', 'time'] as const) {
+      expect(asideNote(why)).not.toMatch(/replicant|human|implant/i);
+      expect(asideNote(why)).not.toMatch(BANNED);
+    }
+    const base = { characterId: c.id, nature: 'human' as const, sophistication: 0, history: [], question: '' };
+    const said = toMessages({
+      ...base,
+      aside: 'around',
+      elapsed: 200,
+      outside: [{ kind: 'police', ago: 2, lasts: 6, fresh: true }],
+    }).at(-1)!.content as string;
+    expect(said).toContain('Nobody has spoken for a little while');
+    expect(said).toContain('Around you');
+    expect(said).toContain('Time, not spoken by the examiner');
+    expect(buildSubjectPrompt(c, 'human', 0)).toContain('speaks unasked');
   });
 });

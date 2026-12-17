@@ -135,6 +135,22 @@ export function cityShare(x: number, z: number): number {
   const broad = Math.min(6, 2 + 0.03 * Math.max(WALL.at - z, 0));
   return THREE.MathUtils.smoothstep(cityEdge(z) - x, -broad, broad);
 }
+/**
+ * At the machine's screen the examiner can close in and move the picture down: but the camera itself
+ * goes with it, in over the table, and is never brought lower than this (a height in the room: the
+ * table's top is at 0.06). The table is far below it, and so is all that lies on the table before the machine (the folder and its sheets, the pen, the
+ * binder, which is the tallest of them): it was taken down through them, and through the table.
+ */
+export const MONITOR_LOWEST = 0.86;
+/**
+ * How far down the picture at the machine's screen may be moved, where the camera is this high before
+ * it is moved at all, half the height it sees at the screen is this much, and it is zoomed in this far:
+ * as far as keeps the picture inside what the plain view shows, and the camera above MONITOR_LOWEST.
+ */
+export function monitorDown(cameraHigh: number, half: number, zoom: number): number {
+  return Math.max(0, Math.min(half * (1 - 1 / zoom), cameraHigh - MONITOR_LOWEST));
+}
+
 export const WALLS = { right: 24 + SUBJECT_BACK, behind: 36, ceiling: 27 };
 
 /** Where the ashtray stands on the table: between the two of them, in reach of both. */
