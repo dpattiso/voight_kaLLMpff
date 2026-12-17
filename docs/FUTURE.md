@@ -104,14 +104,13 @@ Nothing here is scheduled.
   would come too close is not flown).
 
 - Hand-modelled machine (Blender, GLB) to replace the code-built geometry.
-- The table's reflection, further: it is now sharp at the machine's foot and
-  blurs with distance from it, and the wood is dark there, which is what
-  seats the machine. It does this from where the machine stands, not from
-  how far away each reflected thing really is: a proper version would keep
-  the depth of the mirrored view and blur by that.
-- Make the sensor arm and lens a visible feature rather than tucked behind
-  the housing.
-- A visible table surface with reflections of the screens.
+- The table, further. It no longer mirrors the room (that was the room drawn
+  twice for every picture, and half the page's work): it has a dull finish
+  that takes a soft glow from each of the machine's lamps. Still to do: the
+  same glow from the window and from what flies past it; a cheap mirror for
+  machines with time to spare, as an option.
+- The arm, further. It swings up after a subject who gets to their feet and
+  comes back down. It does not yet follow one who is walking out.
 - Atmosphere, further (there is now rain on the window glass, dust that
   glints in the light shafts, and the examiner's ashtray with a cigarette
   burning on its rim): rain in the window as the eye reflects it; drops that
@@ -134,32 +133,37 @@ Nothing here is scheduled.
 
 ## Performance
 
-- Remaining cost is mostly per-pixel: the post-processing passes and the two
-  smoke sheets. Half-resolution bloom, or compositing smoke at lower
-  resolution, would let integrated graphics hold a higher pixel ratio.
-- Measure GPU time directly (timer queries) so resolution can be raised with
-  known headroom instead of by probing.
-- A frame-rate limit option (30 fps) for running cool on battery.
-- Use the discrete GPU when the machine has one: the browser picks the
-  integrated chip unless Windows is told otherwise.
+Done: the graphics card's time is measured directly and the picture's
+sharpness governed by it; thirty pictures a second by default; every shader
+compiled at the start; the table's mirror gone; the eye's picture drawn at the
+size it is shown.
+
+- What is left is one drawing of the room, and it is mostly the page's own
+  work: about three hundred separate things to draw. Fusing what never moves
+  (the room, the furniture, the city's blocks) into a few would cut it.
+- The post-processing passes and the smoke are the card's share. Half-
+  resolution bloom, or smoke worked out every other picture, would help a
+  weak card.
+- A "cool running" option that asks the browser for the integrated card: on a
+  laptop that slows its processor when the discrete card is warm, a plainer
+  picture that never stutters may be the better trade.
+- Read the graphics card's temperature where the machine will give it, and
+  ease off before the laptop does it for us.
 
 ## Audio
 
-- Voice off the processor altogether. It is fast enough at two threads on a
-  cool machine, but it competes for heat with everything else: a hosted
-  voice, or the model run on the graphics card (DirectML failed on one of
-  its layers; a newer runtime may not), would take it out of the contest.
+- Voice, further. Scylla's Band is now the neural voice where it is
+  installed: quick on one processor thread, and directed line by line. It
+  still competes for heat with everything else while a line is being made.
+  The examiner's fixed lines are saved ahead; the subject's cannot be.
 - The dev server leaves the old voice worker running each time it reloads
   itself after a change to server code, so memory climbs through a long
   session of edits. Restarting `npm run dev` clears it.
 
-- More expressive voices: the neural voice is natural but even-tempered. It
-  does not whisper, hesitate or crack. A hosted expressive voice (for example
-  ElevenLabs) is the upgrade, at a cost per line.
-- The subject's answers still have to be spoken live, and under the load of
-  the game the voice model can run slower than real time. Options: a hosted
-  voice, a GPU runtime that supports this model (DirectML does not), or a
-  second machine doing the speaking.
+- More expressive voices, further: non-verbal sounds (a laugh, a caught
+  breath) when the voice model's next version has them; more accents than
+  the four of the cast who have one.
+- A better gunshot. It is synthesised, and sounds it.
 - Precompute fixed responses too, if any are ever added (the examiner's
   prepared questions already are: `npm run voices`).
 - A volume control, and separate levels for voice and room sound.
@@ -188,11 +192,18 @@ Nothing here is scheduled.
   clock that can be wound back).
 - Notes, further: have the machine compare a retelling with the pinned
   original and show what changed; pin a claim from the dossier.
-- Pushing back, further (a subject pressed too far now gets up and leaves,
-  and shows it coming): a third verdict, "released without finding", for
-  when they have gone; a lawyer who arrives; something the examiner can do
-  to settle a subject besides spending a question (offer a cigarette, a
-  glass of water, a pause).
+- Pushing back, further. A subject pressed too far may now refuse, walk out,
+  get to their feet or bring out a weapon, and the examiner can say nothing,
+  order them to sit, or back off. Still to do: all of it read from the seat,
+  with no figure to see (the arm following a walkout, the eye turned away
+  from the lens once they are up, the machine saying it has lost its lock,
+  the last warning before a weapon spoken aloud); a third verdict, "released
+  without finding"; a lawyer who arrives; a cigarette or a glass of water
+  offered.
+- The subject's world, further: more than one subject with somewhere to be;
+  the examiner's own smoking as something the subject can remark on; what
+  the subject carries about written into their file, so that it is the same
+  from one interview to the next.
 - Difficulty, further: the reference examiners judge the machine and the
   scope only. One that also judged the spoken answers (thin memories,
   word-for-word retelling) would let the three be balanced against each

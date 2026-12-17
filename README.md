@@ -5,6 +5,43 @@ You are the examiner. Across the table sits a subject, played by a language
 model, who is either human or a replicant trying to pass. Ask questions,
 watch the eye and the instruments, and give your verdict.
 
+![The interview room: the machine on the table with the subject's eye on its screen, the lens on its arm against the blind, the city through the other window](docs/room.jpg)
+
+![The examiner's desk: the subject's file, the question cards and the interview, over the room](docs/screenshot.jpg)
+
+![The scope: the subject's eye, filmed through the machine's lens, with the window mirrored in it](docs/scope.jpg)
+
+## What is in it
+
+- **A subject played by a language model.** Eighteen characters, each with a
+  file, a past, a voice and a reason to be in the chair. Any of them may be
+  human or a replicant, and some replicants do not know which they are. Ask
+  the prepared questions or anything you like, typed or spoken.
+- **A body the model does not control.** Every answer opens with a hidden line
+  saying what the subject felt. A simulation turns that into pupil, flush,
+  pulse, blinks and flickers of expression, and a replicant's body answers
+  late, flat or not at all, by how advanced it is. What gives a subject away
+  is the gap between what they say and what the eye does.
+- **An eye worth looking at.** Ray-traced in a shader: light bends through the
+  cornea, the iris is grown strand by strand, and the room and the traffic
+  outside are mirrored in it. No two subjects have the same one.
+- **A room, drawn and lit.** The machine with its tubes and bellows, a city
+  through the blind, police flyers, haulers and an advertising barge going
+  past, smoke in the light, and sound for all of it. Everything is made in
+  code and synthesised in the browser: there are no models or samples to load.
+- **A voice for everybody.** A neural voice runs on your own machine, each
+  character cast by age and accent, and it tightens or shakes with what the
+  subject feels.
+- **Interviews that can go wrong.** Press too hard and a subject may refuse,
+  walk out, get to their feet, or bring out something the desk missed.
+- **A subject who knows where they are.** The date, the rain, the room, the
+  examiner's coat, what just flew past the window, how long you have kept
+  them. In a pause they may say so without being asked.
+
+It runs in the browser, from your own machine: TypeScript, Vite and three.js,
+with a small local server for the model and the voice. More than 640 unit
+tests cover the simulation, the interview and the scene.
+
 ## Run it
 
 Requires Node.js 20 or later.
@@ -97,7 +134,8 @@ The in-game **Manual** button explains how to read the machine. In short:
    it (_Ask again_) or put their own words back to them (_Quote_).
 5. Use the scope for what the screen is too coarse to show: the flicker of
    expression a person cannot hold back, a trembling lid, sweat. It is shown
-   once: be at the scope before you ask.
+   once: be at the scope before you ask. The scope opens on the whole eye and
+   is always drawn at full sharpness; scroll to close in.
 6. Call it: Human or Replicant. Fewer questions score higher; a wrong call
    costs more than a right one earns. The case file then goes through the
    interview question by question and says what could have been caught.
@@ -145,9 +183,10 @@ at you, and a few of those have a weapon the desk missed. How likely that is
 comes from each subject's background (a suspended guard is not a clockmaker),
 and not from what they are, so a weapon on the table proves nothing. Besides
 asking, you can **say nothing** and let a silence sit, order a standing subject
-to **sit down**, or **back off** and let them go. The machine's arm goes after
-a subject who stands, as far as it reaches, and the scope then looks up at the
-eye from further below. With a weapon on you there are ten seconds to give a
+to **sit down**, or **back off** and let them go. The subject is never seen:
+what tells you they are on their feet is the machine's arm going up after
+them, the eye leaving the picture and coming back seen from further below, and
+what you hear. With a weapon on you there are ten seconds to give a
 verdict or back off. Sit there and you are shot, which ends your career file:
 the next examiner starts from nothing.
 
@@ -190,7 +229,8 @@ made ready behind the opening screen, so nothing stops to be compiled in the mid
 it: the window's light comes in through the blind's slats and is traced through the smoke, so it
 falls in stripes and hangs in the air as shafts; a lens holds focus on the main screen and lets
 the rest go soft; corners and recesses are shaded; metal and glass reflect this room; the casing
-has wrinkle paint, dust and lettering; the table is scratched, ringed and dusty; the window has a
+has wrinkle paint, dust and lettering; the table has a dull finish, scratched, ringed and dusty, that
+takes a glow from the machine's lamps; the window has a
 frame, a sill and glazing bars that throw their own shadows; and the result is printed as film, with grain. Plain leaves
 that out for a graphics card that cannot keep up, and is what an integrated card starts on.
 
@@ -234,19 +274,18 @@ silence filled, a walkout, a subject who gets up and sits when told, or will
 not, a hand under the table that comes back empty, a weapon called in time,
 backed off from, or sat in front of. The console's **Scenarios** menu plays
 any one of them, or all eleven in turn, with no model asked anything. Each
-step puts a note in the transcript of what there is to see, switches to the
-room or the scope as needed, and the run ends by saying whether it came out
-as written. Nothing a scenario does goes on your career file. The tests play
+step puts a note in the transcript of what there is to see, and the run ends
+by saying whether it came out as written. Nothing a scenario does goes on your career file. The tests play
 the same scenarios and hold them to the same expectations.
 
 ## How it works
 
 | Part        | Where                                            | Notes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | ----------- | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Scene       | `src/machine`, `src/eye`, `src/crt`, `src/scene` | three.js. The eye is a procedural shader shown through a CRT pass, with a ray-traced eyeball (`eyeShader.ts`), an iris grown strand by strand (`irisFibres.ts`) and a direct scope view filmed through a lens (`scopeShader.ts`, `shutter.ts`). Resolution adapts to the GPU.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| Scene       | `src/machine`, `src/eye`, `src/crt`, `src/scene` | three.js. The eye is a procedural shader shown through a CRT pass, with a ray-traced eyeball (`eyeShader.ts`), an iris grown strand by strand (`irisFibres.ts`) and a direct scope view filmed through a lens (`scopeShader.ts`, `shutter.ts`). The picture's sharpness is governed by how long the graphics card says it spends on each frame (`GpuTimer.ts`, `AdaptiveResolution.ts`), and every shader is compiled behind the opening screen (`warmUp.ts`).                                                                                                                                                                                                                                                                                                                                                                  |
 | Biometrics  | `src/sim`                                        | A response model per subject drives pupil, flush, pulse, and the small involuntary movements of the face (`MicroExpressions.ts`). The machine measures from the signals alone. `examiner.ts` is the reference examiner used to tune the difficulty curve.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | Subject     | `server`                                         | Characters, prompts and the API, served by the Vite dev server under `/api`. The hidden parts of a character never reach the browser.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| Game        | `src/game`                                       | Interview flow, question bank, scoring, career and interface.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| Game        | `src/game`                                       | Interview flow, question bank, scoring, career and interface. What a subject does when pressed too far is `escalation.ts`; whole interviews written out for the tests and the console are `scenarios.ts`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | Voice       | `src/voice`, `server/tts.ts`                     | Two neural voices synthesised by the local server, each character with their own. Scylla's Band, where it is installed (`npm run voice:setup`, `server/scylla.ts`), makes speech about ten times faster than real time on a laptop CPU and is directed line by line: how much the subject puts into it follows their state (`src/voice/strain.ts`). Otherwise Kokoro, about twice real time; first use downloads about 325 MB. Falls back to the browser's speech synthesis, and says so, if neither can load.                                                                                                                                                                                                                                                                                                                  |
 | Sound       | `src/audio`                                      | Rain, room tone, machine sounds, breath and passing flyers, synthesised in the browser.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | Light       | `src/scene/LightRig.ts`                          | Traffic outside the window (`Traffic.ts`, `craft.ts`: rounded speeders that bank along spline paths and keep clear of one another, far lanes, a rare hauler that hovers and scans with its searchlights, an advertising barge), flyers overhead and drifting neon. One lighting state drives the room and the subject's eye, and the pupil reacts to it.                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
@@ -260,9 +299,14 @@ or a power cut up to the last few seconds. It records what the server did
 (questions, speech, errors, CPU and memory every ten seconds) and what the
 page was doing (frame rate, resolution, memory, battery, graphics chip).
 
-The voice model is limited to two CPU threads and the picture to a pixel
-ratio of 1.5 (1.0 on battery), because running both flat out makes a thin
-laptop very hot. `VK_VOICE_THREADS` in `.env` changes the first.
+The game is held back on purpose, because running flat out makes a thin
+laptop very hot, and a hot laptop slows its processor until everything
+stutters. The voice is made on one processor thread (two for Kokoro;
+`VK_VOICE_THREADS` in `.env` changes it), the picture is drawn thirty times a
+second unless you ask for more, and the graphics card is kept to under half
+the time between pictures. The log's client heartbeat gives `card` (how much
+of that allowance is in use), `ratio` (the sharpness chosen) and `workMs` (the
+page's own work per picture).
 
 ### The voice is slow
 
@@ -276,8 +320,9 @@ it. The game watches for this:
   best it has managed. It also logs `processor-throttled` and
   `processor-recovered`. Each `speak` line gives the time taken (`synthMs`)
   against the length of the speech (`audioS`).
-- When `clock` falls below a half, the game says so on screen, halves its
-  frame rate and softens the picture until the machine has cooled.
+- When `clock` falls below a half, the game says so on screen, holds itself to
+  thirty pictures a second and softens the picture until the machine has
+  cooled.
 
 `npm run voice:bench` measures the Kokoro voice directly (`npm run voice:bench -- 4
 60` for four threads over a minute). On a healthy machine two threads make
