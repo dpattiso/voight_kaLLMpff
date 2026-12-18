@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { DOOR, PANE_GLOW, SHADE_LETS } from './Corridor';
-import { EXAMINER, LENS, SEAT, SUBJECT, TABLE, WALLS } from './layout';
+import { LENS, SEAT, SUBJECT, TABLE, WALLS } from './layout';
 import { TABLE_TOP } from './Table';
 import { WALL } from './windowPattern';
 
@@ -66,10 +66,10 @@ export interface Furniture {
   sitter: THREE.Group;
   /**
    * Put the subject as they are: how far up out of the chair (0 in it .. 1 on their feet, leaning over
-   * the table on their hands); how far the right hand has gone under the table, to what some of them
-   * have there; and how far that has been brought out and pointed at the examiner. Each 0 .. 1.
+   * the table on their hands). The figure is never in the examiner's picture: what this is for is where
+   * its eye is, which the machine's arm goes after.
    */
-  pose(stand: number, reach: number, draw: number): void;
+  pose(stand: number): void;
   /** Where the subject's left eye is, as they are put now. (In the chair: where the lens is set to look.) */
   eye: THREE.Vector3;
   /** Everything that was added: none of it throws a shadow, and all of it takes them. */
@@ -146,12 +146,10 @@ export function buildFurniture(scene: THREE.Scene): Furniture {
 
   // The subject. Not a portrait: a figure of the right size in a dark coat, its left eye where the lens
   // is looking. In the chair its hands are in its lap, under the table. It can also get to its feet and
-  // lean over the table on its hands; put a hand under the table to what it has there; and bring that
-  // out and point it (pose, below). It is one set of joints, moved between the places they have in each.
+  // lean over the table on its hands (pose, below). It is one set of joints, moved between the places they have in each.
   const sitter = new THREE.Group();
   const coat = new THREE.MeshStandardMaterial({ color: 0x14171a, roughness: 0.88, metalness: 0 });
   const skin = new THREE.MeshStandardMaterial({ color: 0x6a4f3e, roughness: 0.7, metalness: 0 });
-  const gunmetal = new THREE.MeshStandardMaterial({ color: 0x1b1d20, roughness: 0.38, metalness: 0.85 });
   const [headWide, headTall, headDeep] = SITTER.head;
   const eyeHigh = SUBJECT.y - floorAt;
   /** A place given from the hips as they are in the chair: forward (toward the lens), to the figure's right, and above the floor. */
@@ -245,18 +243,6 @@ export function buildFurniture(scene: THREE.Scene): Furniture {
     sitter.add(...Object.values(parts));
     return parts;
   });
-  // What some of them have on them: a small pistol, in the right hand once it has been brought out.
-  const pistol = new THREE.Group();
-  {
-    const barrel = new THREE.Mesh(new RoundedBoxGeometry(0.26, 0.34, 1.5, 2, 0.06), gunmetal);
-    barrel.position.set(0, 0.2, -0.55);
-    const grip = new THREE.Mesh(new RoundedBoxGeometry(0.28, 0.85, 0.42, 2, 0.08), gunmetal);
-    grip.position.set(0, -0.2, 0.05);
-    grip.rotation.x = 0.25;
-    pistol.add(barrel, grip);
-    pistol.visible = false;
-  }
-  sitter.add(pistol);
   all.add(sitter);
 
   const eye = SUBJECT.clone();
@@ -266,10 +252,8 @@ export function buildFurniture(scene: THREE.Scene): Furniture {
     return x * x * (3 - 2 * x);
   };
   const chairHome = chair.position.clone();
-  const pose = (stand: number, reach: number, draw: number): void => {
-    const s = ease(stand),
-      r = ease(reach),
-      d = ease(draw);
+  const pose = (stand: number): void => {
+    const s = ease(stand);
     const headAt = mix(seated.head, standing.head, s);
     const neckAt = mix(seated.neck, standing.neck, s);
     const chestAt = mix(seated.chest, standing.chest, s);
@@ -292,32 +276,8 @@ export function buildFurniture(scene: THREE.Scene): Furniture {
       const a = seated.sides[i],
         b = standing.sides[i];
       const shoulder = mix(a.shoulder, b.shoulder, s);
-      let elbow = mix(a.elbow, b.elbow, s),
+      const elbow = mix(a.elbow, b.elbow, s),
         hand = mix(a.hand, b.hand, s);
-      if (i === 1) {
-        // The right hand. Under the table, to what is there: in at the front of the coat, low on the other side.
-        const inside = mix(hipsAt, chestAt, 0.4).addScaledVector(ahead, 0.95).addScaledVector(right, -0.55);
-        const tucked = shoulder
-          .clone()
-          .addScaledVector(right, 0.75)
-          .addScaledVector(ahead, 0.35)
-          .setY(shoulder.y - 2.35);
-        hand = hand.lerp(inside, r);
-        elbow = elbow.lerp(tucked, r);
-        // And out again, with it: the arm straight, and what is in the hand pointed where the examiner sits.
-        const way = EXAMINER.clone().sub(shoulder).normalize();
-        hand = hand.lerp(shoulder.clone().addScaledVector(way, 4.7), d);
-        elbow = elbow.lerp(
-          shoulder
-            .clone()
-            .addScaledVector(way, 2.4)
-            .setY(shoulder.y + 2.4 * way.y - 0.2),
-          d,
-        );
-        pistol.visible = d > 0.35;
-        pistol.position.copy(hand).addScaledVector(way, 0.55);
-        pistol.lookAt(pistol.position.clone().add(way));
-      }
       refit(parts.upper, shoulder, elbow);
       refit(parts.fore, elbow, hand);
       parts.fist.position.copy(hand).addScaledVector(hand.clone().sub(elbow).normalize(), 0.35);
@@ -340,7 +300,7 @@ export function buildFurniture(scene: THREE.Scene): Furniture {
       .addScaledVector(right, -SITTER.eyesApart)
       .setY(headAt.y - 0.12);
   };
-  pose(0, 0, 0);
+  pose(0);
 
   // The walls and the ceiling. The far wall, with the window, is the room's already (Room.ts).
   const shell = new THREE.Group();

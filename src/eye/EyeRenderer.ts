@@ -774,6 +774,15 @@ export class EyeRenderer {
     this.setEyeCamera();
   }
 
+  /**
+   * How far the lens's framing goes after the iris when the eye turns: all the way it ordinarily does (1),
+   * for a subject sitting with their eye on the lens as they were told; not at all (0) for one who has got
+   * up and is looking somewhere else. (Followed, a turned eye is put back in the middle of the picture, and
+   * an eye in the middle of the picture is looking at whoever is looking at the picture. Left where it has
+   * gone, the pupil stands off to one side with the white showing, and is plainly on something else.)
+   */
+  onLens = 1;
+
   /** Put the eye's camera at an angle (and framing): any of eyeCamera's figures. */
   setEyeCamera(to: Partial<EyeRenderer['eyeCamera']> = {}): void {
     Object.assign(this.eyeCamera, to);
@@ -1176,8 +1185,9 @@ export class EyeRenderer {
     const now = this.pose();
     // Wide, the whole eye sits clear of the examiner's panels. Close in, the lens follows the iris,
     // and the examiner can move it about within what the wide view takes in.
-    const irisX = now.headX + (PUPIL_AT + now.gazeX) * now.headScale;
-    const irisY = now.headY + now.gazeY * now.headScale;
+    // (the lens goes after the iris only while the eye is on it: see onLens)
+    const irisX = now.headX + (PUPIL_AT + now.gazeX * this.onLens) * now.headScale;
+    const irisY = now.headY + now.gazeY * this.onLens * now.headScale;
     const { x, y, scale, panX, panY } = scopeFraming(
       shot.zoom,
       size.x / size.y,
@@ -1280,8 +1290,9 @@ export class EyeRenderer {
     this.aim(
       this.target.width,
       this.target.height,
-      this.eyeCamera.across * now.headScale + this.eyeCamera.follows * (now.headX + now.gazeX * now.headScale),
-      this.eyeCamera.follows * (now.headY + now.gazeY * now.headScale) + this.eyeCamera.high,
+      this.eyeCamera.across * now.headScale +
+        this.eyeCamera.follows * (now.headX + now.gazeX * this.onLens * now.headScale),
+      this.eyeCamera.follows * (now.headY + now.gazeY * this.onLens * now.headScale) + this.eyeCamera.high,
       this.eyeCamera.takesIn,
     );
     const prev = renderer.getRenderTarget();

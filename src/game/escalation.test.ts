@@ -318,7 +318,7 @@ describe('an interview that goes wrong', () => {
     await through(t.interview.play(TO_A_WEAPON), 60);
     expect(t.stances).toEqual(['reaching', 'drawn']);
     // (the transcript has the words of the answer the hand went under the table at, and no more)
-    expect(t.shown).toContain('Ask me something else.');
+    expect(t.shown).toContain('Do not ask me that again. I am telling you now. Ask me something else.');
     expect(t.shown.at(-1)).toBe('(brings out a weapon) No. I do not think I will.');
     expect(t.notices.at(-1)).toContain('weapon on you');
     expect(t.interview.isBusy).toBe(false);

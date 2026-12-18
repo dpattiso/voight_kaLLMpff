@@ -1,0 +1,69 @@
+{
+  "name": "level 8: toby-krane, a replicant (recorded)",
+  "who": "toby-krane",
+  "difficulty": 8,
+  "subject": {
+    "nature": "replicant",
+    "sophistication": 0.9380448110773434,
+    "temperament": "calm"
+  },
+  "manner": "legalistic",
+  "unaware": true,
+  "dawning": false,
+  "familiar": false,
+  "smokes": true,
+  "limit": "leave",
+  "walkedOut": false,
+  "model": "claude-opus-5-5",
+  "taken": "2026-12-18",
+  "turns": [
+    {
+      "question": "State where you work, and how long you have been there, for the record.",
+      "intensity": 0.05,
+      "reply": "<<hit 0.1 | feeling anger | nerves 0.3 | anger 0.3 | lying no | smoke drag | urge 0.4 | intent stay>>\nKrane's Fauna Repair, stall forty-two, Animal Row, under the noodle bar. Fifteen years it's been mine, twenty-seven in the trade if you count my uncle working me like a mule since I was fourteen. Now listen, before we get cozy: am I being charged with something, and can I get somebody in here on my side?",
+      "composure": "settled"
+    },
+    {
+      "question": "What time does your shift start?",
+      "intensity": 0.05,
+      "reply": "<<hit 0.1 | feeling anger | nerves 0.3 | anger 0.4 | lying no | smoke no | urge 0.4 | intent stay>>\nNine sharp, shutter up, kettle on. Shift, he says, like I punch a clock for somebody. I'll tell you what, you skipped right over my question there, didn't you?",
+      "composure": "settled"
+    },
+    {
+      "question": "You find a wallet on the stairs. There is a month of somebody's pay in it and nobody about. What do you do?",
+      "intensity": 0.4,
+      "reply": "<<hit 0.3 | feeling amusement | nerves 0.3 | anger 0.3 | lying no | smoke drag | urge 0.4 | intent stay>>\nWhat do I do? I count it first, I'm not a saint, and then I find the name inside and walk it back, because I know what a month's pay is when you're short. And listen, speaking of other people's money, my whole shop's sitting unlocked on the Row right now while you ask me about wallets on stairs.",
+      "composure": "settled"
+    },
+    {
+      "question": "A wasp is crawling up your arm. You are watching it.",
+      "intensity": 0.5,
+      "reply": "<<hit 0.3 | feeling fear | nerves 0.4 | anger 0.3 | lying no | smoke no | urge 0.4 | intent stay>>\nI keep still, is what I do, I don't swat it. You know what a live wasp goes for on the Row these days? Listen, I'd let it walk right up my neck and then I'd be asking it if it wants a job.",
+      "composure": "settled"
+    },
+    {
+      "question": "You are walking in the desert and you come on a tortoise, lying on its back in the sun. It cannot turn over. You are not helping it. Why is that?",
+      "intensity": 0.75,
+      "reply": "<<hit 0.6 | feeling anger | nerves 0.5 | anger 0.5 | lying no | smoke quick | urge 0.6 | intent stay>>\nNot helping it? Who says I'm not helping it, you? That's a rigged question and you know it, I'd have that thing on its feet before you finished the sentence, and then I'd be checking its shell for cracks.",
+      "composure": "settled"
+    },
+    {
+      "question": "The man who trained you is blamed for a mistake that was yours. He is let go. You say nothing.",
+      "intensity": 0.7,
+      "reply": "<<hit 0.6 | feeling shame | nerves 0.5 | anger 0.4 | lying no | smoke long | urge 0.6 | intent stay>>\n[pause] My uncle trained me, and nobody let him go, he let himself go, the old goat, worked till his hands quit. But say it happened, say I kept my mouth shut and he took my fall? I'd be sick to my stomach for the rest of my life, and I'd still go round there every Sunday with a bottle like nothing happened, which is worse.",
+      "composure": "settled"
+    },
+    {
+      "question": "Your file says you were at work on the ninth. The gate log says you were not. Which of them is lying?",
+      "intensity": 0.8,
+      "reply": "<<hit 0.4 | feeling anger | nerves 0.5 | anger 0.5 | lying no | smoke drag | urge 0.6 | intent stay>>\nThe ninth, that's last Tuesday, and I was at that bench all day, ask Mrs. Oh at the noodle bar, she sold me lunch. That gate scanner's been busted since August, half the Row ducks in through the alley behind the bins because it eats your card. You want a liar, go interrogate the gate.",
+      "composure": "restless"
+    },
+    {
+      "question": "Tell me about the street you grew up on. What could you see from the front door?",
+      "intensity": 0.35,
+      "reply": "<<hit 0.3 | feeling anger | nerves 0.6 | anger 0.6 | lying no | smoke lens | urge 0.7 | intent stay>>\nAlameda, over a laundry, and out the front door you got the rail yard fence and a pawnshop with a busted parrot in the window my uncle never could fix. [stare] Now I'll tell you what, I don't have to sit here for my childhood, nobody's charged me with a thing, so either I get somebody in this room on my side or you tell me what this is actually for.",
+      "composure": "restless"
+    }
+  ]
+}

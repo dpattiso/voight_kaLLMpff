@@ -22,6 +22,7 @@ import {
   actNote,
   aroundNote,
   asideNote,
+  doubtNote,
   buildSubjectPrompt,
   composureNote,
   endingNote,
@@ -69,6 +70,7 @@ function getClient(): Anthropic {
 const RatingSchema = z.object({
   intensity: z.number(),
   category: z.enum(['calibration', 'animal', 'object', 'social', 'memory', 'moral']),
+  release: z.boolean(),
 });
 
 // ---------- offline stand-in ----------
@@ -118,6 +120,7 @@ export async function rateQuestion(question: string): Promise<Rating> {
       intensity: Math.min(1, Math.max(0, res.parsed_output.intensity)),
       category: res.parsed_output.category,
       source: 'model',
+      release: res.parsed_output.release,
     };
   } catch (err) {
     if (offlineReason(err) === null) console.warn('[vk] rating failed, using heuristic:', err);
@@ -159,6 +162,8 @@ export function toMessages(body: AskRequest): Anthropic.Beta.BetaMessageParam[] 
     body.act ? actNote(body.act, body.stance) : '',
     composureNote(manner, body.composure),
     stanceNote(body.stance),
+    // (and, for one that did not know what it was, how far it has come to seeing it)
+    body.nature === 'replicant' && body.unaware ? doubtNote(body.doubt) : '',
   ]
     .filter(Boolean)
     .join(' ');
@@ -249,6 +254,35 @@ async function streamAnswer(
   }
 }
 
+/** Which model plays the subject, as things are set. */
+export const subjectModelNow = (): string => (forcedOffline() ? 'offline stand-in' : subjectModel());
+
+/**
+ * A whole reply, state line and all, with nothing streamed anywhere: for the scripted examiner
+ * (record.ts), which takes interviews down and has nobody to show them to as they come.
+ */
+export async function answerWhole(
+  body: AskRequest,
+): Promise<{ text: string; offline: boolean; reason?: string; failed?: string }> {
+  const c = findCharacter(body.characterId);
+  if (!c) return { text: '', offline: false, failed: `nobody on file as ${body.characterId}` };
+  const out: { text: string; offline: boolean; reason?: string; failed?: string } = { text: '', offline: false };
+  await streamAnswer(
+    body,
+    c,
+    (e) => {
+      if (e.type === 'delta') out.text += e.text;
+      else if (e.type === 'error') out.failed = e.message;
+      else {
+        out.offline = e.offline;
+        out.reason = e.reason;
+      }
+    },
+    new AbortController().signal,
+  );
+  return out;
+}
+
 /** The case file opened after the verdict: what the subject really was. */
 export function debrief(c: Character, nature: 'human' | 'replicant'): Debrief {
   if (nature === 'human') {
@@ -330,6 +364,10 @@ function parseAsk(raw: unknown): { body: AskRequest; character: Character } | st
       manner: MANNERS.includes(r.manner as Manner) ? (r.manner as Manner) : 'cooperative',
       unaware: r.nature === 'replicant' && r.unaware === true,
       familiar: r.nature === 'replicant' && r.unaware !== true && r.familiar === true,
+      doubt:
+        r.nature === 'replicant' && r.unaware === true && typeof r.doubt === 'number'
+          ? Math.min(4, Math.max(0, Math.round(r.doubt)))
+          : undefined,
       composure: COMPOSURES.includes(r.composure as Composure) ? (r.composure as Composure) : 'settled',
       leaving,
       ending,

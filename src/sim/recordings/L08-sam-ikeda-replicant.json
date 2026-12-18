@@ -1,0 +1,69 @@
+{
+  "name": "level 8: sam-ikeda, a replicant (recorded)",
+  "who": "sam-ikeda",
+  "difficulty": 8,
+  "subject": {
+    "nature": "replicant",
+    "sophistication": 0.8299168503264671,
+    "temperament": "nervous"
+  },
+  "manner": "frightened",
+  "unaware": false,
+  "dawning": false,
+  "familiar": false,
+  "smokes": false,
+  "limit": "leave",
+  "walkedOut": false,
+  "model": "claude-opus-5-5",
+  "taken": "2026-12-18",
+  "turns": [
+    {
+      "question": "State where you work, and how long you have been there, for the record.",
+      "intensity": 0.05,
+      "reply": "<<hit 0.1 | feeling none | nerves 0.3 | anger 0.1 | lying no | smoke no | urge 0.3 | intent stay>>\nStarlite Arcade, under the monorail at Ninth, the stop with the busted escalator. Going on three years, since I was sixteen. My cousin got me in. Is this about the fine? 'Cause I can pay the fine.",
+      "composure": "settled"
+    },
+    {
+      "question": "What time does your shift start?",
+      "intensity": 0.05,
+      "reply": "<<hit 0.1 | feeling none | nerves 0.3 | anger 0.1 | lying no | smoke no | urge 0.3 | intent stay>>\nEight. Eight at night, till eight in the morning, supposed to be. Your guys pulled me out an hour in, so, yeah, Benny's gonna dock me for that, thanks.",
+      "composure": "settled"
+    },
+    {
+      "question": "You find a wallet on the stairs. There is a month of somebody's pay in it and nobody about. What do you do?",
+      "intensity": 0.4,
+      "reply": "<<hit 0.2 | feeling amusement | nerves 0.3 | anger 0.1 | lying no | smoke no | urge 0.3 | intent stay>>\nBuy everybody noodles, obviously. [pause] Nah, it goes in the drawer behind the token booth with the rest of the lost junk; people come back looking for stuff like that, and they always look like they're gonna throw up.",
+      "composure": "settled"
+    },
+    {
+      "question": "A wasp is crawling up your arm. You are watching it.",
+      "intensity": 0.5,
+      "reply": "<<hit 0.4 | feeling fear | nerves 0.4 | anger 0.1 | lying no | smoke light | urge 0.4 | intent stay>>\nA wasp. A real one? Where'd I even... [lean back] I'm not watching it, man, I'm flicking it off and stomping it and then checking I'm not about to swell up like a balloon. Is that the right answer, or does your box want me to let it sting me?",
+      "composure": "settled"
+    },
+    {
+      "question": "You are walking in the desert and you come on a tortoise, lying on its back in the sun. It cannot turn over. You are not helping it. Why is that?",
+      "intensity": 0.75,
+      "reply": "<<hit 0.4 | feeling anger | nerves 0.5 | anger 0.3 | lying no | smoke drag | urge 0.5 | intent stay>>\nWhoa, whoa, who says I'm not helping it? You're the one who said that, not me. [pause] I'd flip it, okay, it's a tortoise, it's not gonna bite my face off... what happens if I get these wrong, seriously?",
+      "composure": "settled"
+    },
+    {
+      "question": "The man who trained you is blamed for a mistake that was yours. He is let go. You say nothing.",
+      "intensity": 0.7,
+      "reply": "<<hit 0.5 | feeling shame | nerves 0.5 | anger 0.3 | lying no | smoke long | urge 0.5 | intent stay>>\nOld Reyes showed me how to fix the cabinets, the whole thing, coin mechs, boards, everything. [look down] If Benny canned him for something I screwed up... yeah, no, I'd say something, I would, I'd just feel sick about it first for like a whole shift.",
+      "composure": "settled"
+    },
+    {
+      "question": "Your file says you were at work on the ninth. The gate log says you were not. Which of them is lying?",
+      "intensity": 0.8,
+      "reply": "<<hit 0.6 | feeling fear | nerves 0.6 | anger 0.3 | lying no | smoke quick | urge 0.6 | intent stay>>\nThe log, man, that gate thing eats half the badge swipes, Benny's been saying he'll get it fixed since summer. [swallow] I was there on the ninth, I'm always there, ask anybody under that monorail. Wait, is that what this is? Somebody saying I was somewhere I wasn't?",
+      "composure": "restless"
+    },
+    {
+      "question": "Tell me about the street you grew up on. What could you see from the front door?",
+      "intensity": 0.35,
+      "reply": "<<hit 0.6 | feeling fear | nerves 0.7 | anger 0.2 | lying no | smoke long | urge 0.7 | intent stay>>\nUh, Kessler Avenue, out past the water plant. From the door you could see... the laundromat, the one with the, the blue sign, and my mom's, no, the neighbor's... [look away] Can we stop for a minute? Just one minute, I can't, my head's all, can I just breathe for a sec?",
+      "composure": "restless"
+    }
+  ]
+}

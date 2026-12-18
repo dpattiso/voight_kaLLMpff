@@ -12,6 +12,8 @@ export interface ScoreInput {
   walkedOut?: boolean;
   /** The subject brought out a weapon before it was over. */
   drew?: boolean;
+  /** No verdict was given: the examiner told them they were free to go, and they went. (The call is then human.) */
+  released?: boolean;
 }
 
 export interface ScoreResult {
@@ -36,7 +38,16 @@ export const DREW_PENALTY = 20;
  * wrong call costs more than a right one earns, so guessing loses on average.
  * Retiring a human is the worst outcome.
  */
-export function scoreVerdict({ truth, call, difficulty, asked, budget, walkedOut, drew }: ScoreInput): ScoreResult {
+export function scoreVerdict({
+  truth,
+  call,
+  difficulty,
+  asked,
+  budget,
+  walkedOut,
+  drew,
+  released,
+}: ScoreInput): ScoreResult {
   const mult = difficultyMultiplier(difficulty);
   const correct = truth === call;
   const outcome: Outcome =
@@ -49,14 +60,17 @@ export function scoreVerdict({ truth, call, difficulty, asked, budget, walkedOut
         : 'replicant-escaped';
   const breakdown: ScoreResult['breakdown'] = [];
   if (correct) {
-    breakdown.push({ label: 'Correct verdict', points: Math.round(100 * mult) });
+    breakdown.push({ label: released ? 'Released a human' : 'Correct verdict', points: Math.round(100 * mult) });
     const unused = Math.max(0, 1 - asked / Math.max(1, budget));
     const efficiency = Math.round(50 * mult * unused);
     if (efficiency > 0) breakdown.push({ label: `Efficiency (${asked} of ${budget} questions)`, points: efficiency });
   } else if (outcome === 'human-retired') {
     breakdown.push({ label: 'Retired a human', points: -Math.round(200 * mult) });
   } else {
-    breakdown.push({ label: 'Replicant walked free', points: -Math.round(160 * mult) });
+    breakdown.push({
+      label: released ? 'Released a replicant' : 'Replicant walked free',
+      points: -Math.round(160 * mult),
+    });
   }
   // losing the subject is the examiner's failure, whatever the call
   if (walkedOut) breakdown.push({ label: 'Subject walked out', points: -Math.round(WALKOUT_PENALTY * mult) });

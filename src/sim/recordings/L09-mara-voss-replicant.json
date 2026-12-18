@@ -1,0 +1,69 @@
+{
+  "name": "level 9: mara-voss, a replicant (recorded)",
+  "who": "mara-voss",
+  "difficulty": 9,
+  "subject": {
+    "nature": "replicant",
+    "sophistication": 0.9897018687745938,
+    "temperament": "nervous"
+  },
+  "manner": "frightened",
+  "unaware": true,
+  "dawning": true,
+  "familiar": false,
+  "smokes": false,
+  "limit": "leave",
+  "walkedOut": false,
+  "model": "claude-opus-5-5",
+  "taken": "2026-12-18",
+  "turns": [
+    {
+      "question": "State where you work, and how long you have been there, for the record.",
+      "intensity": 0.05,
+      "reply": "<<hit 0.1 | feeling fear | nerves 0.5 | anger 0.0 | lying no | intent stay>>\nHao's. Hao's Noodles, under the Ninth Street overpass, Fourth Sector, sorry, you probably have that. Eleven years. Eleven in March, I started on the wok station, now I do the broth, the whole line really, when Hao's back is bad.",
+      "composure": "settled"
+    },
+    {
+      "question": "What time does your shift start?",
+      "intensity": 0.05,
+      "reply": "<<hit 0.1 | feeling none | nerves 0.5 | anger 0.0 | lying no | intent stay>>\nFour. I'm up at four, down by quarter past, bones have to go in by half four or the broth's thin by lunch. Doors open at eleven, but the broth, I mean, the broth's the whole day, you can't rush it.",
+      "composure": "settled"
+    },
+    {
+      "question": "You find a wallet on the stairs. There is a month of somebody's pay in it and nobody about. What do you do?",
+      "intensity": 0.4,
+      "reply": "<<hit 0.3 | feeling fear | nerves 0.6 | anger 0.0 | lying no | intent stay>>\nI'd, I'd look inside for a name, a card, something, and take it round to them. A month's pay, that's somebody's rent, I know what that is. Is that, sorry, is there a right answer to these?",
+      "composure": "settled"
+    },
+    {
+      "question": "A wasp is crawling up your arm. You are watching it.",
+      "intensity": 0.5,
+      "reply": "<<hit 0.4 | feeling fear | nerves 0.6 | anger 0.0 | lying no | intent stay>>\nI'd, no, I'd flick it off, quick, I hate them, they come in after the sugar by the fryer. Is it a real one? You don't see real ones, I'd probably just, I mean, I'd still flick it off, sorry.",
+      "composure": "settled"
+    },
+    {
+      "question": "You are walking in the desert and you come on a tortoise, lying on its back in the sun. It cannot turn over. You are not helping it. Why is that?",
+      "intensity": 0.75,
+      "reply": "<<hit 0.6 | feeling fear | nerves 0.7 | anger 0.2 | lying no | intent stay>>\nWhat do you mean I'm not helping it? I would, I'd turn it over, I wouldn't just stand there. [swallow] Why would you say I'm not, is that what the machine's saying?",
+      "composure": "settled"
+    },
+    {
+      "question": "The man who trained you is blamed for a mistake that was yours. He is let go. You say nothing.",
+      "intensity": 0.7,
+      "reply": "<<hit 0.7 | feeling shame | nerves 0.7 | anger 0.2 | lying no | intent stay>>\nNo, I'd, I'd never let that happen, not to Hao, not to anybody at that counter. The man who trained me was, [pause] it was Hao, it was always Hao, I just, sorry, I lost the word. Can I, how many more of these are there?",
+      "composure": "settled"
+    },
+    {
+      "question": "Your file says you were at work on the ninth. The gate log says you were not. Which of them is lying?",
+      "intensity": 0.8,
+      "reply": "<<hit 0.5 | feeling fear | nerves 0.7 | anger 0.2 | lying no | intent stay>>\nI was at work, I'm always at work, I haven't had a day off since, since, [pause] since a while. The front shutter sticks, it's been stuck for weeks, I go in the back through the alley by the bins, so it wouldn't log me, would it? Sorry, I'm not, nobody's lying, it's just the gate.",
+      "composure": "restless"
+    },
+    {
+      "question": "Tell me about the street you grew up on. What could you see from the front door?",
+      "intensity": 0.35,
+      "reply": "<<hit 0.8 | feeling fear | nerves 0.8 | anger 0.1 | lying no | intent stay>>\nThe water. You could see the water, it came up to the second step in the wet months, and Nan's, my nan's, [pause] I know it was green, the door, I know that, but I can't, I can't see it, I just know it. Can we stop, can I just have a minute? Do people, I mean, can other people see those things, the front door, their nan's face, is that normal?",
+      "composure": "restless"
+    }
+  ]
+}

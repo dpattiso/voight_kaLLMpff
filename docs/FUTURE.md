@@ -194,12 +194,17 @@ size it is shown.
   original and show what changed; pin a claim from the dossier.
 - Pushing back, further. A subject pressed too far may now refuse, walk out,
   get to their feet or bring out a weapon, and the examiner can say nothing,
-  order them to sit, or back off. Still to do: all of it read from the seat,
-  with no figure to see (the arm following a walkout, the eye turned away
-  from the lens once they are up, the machine saying it has lost its lock,
-  the last warning before a weapon spoken aloud); a third verdict, "released
-  without finding"; a lawyer who arrives; a cigarette or a glass of water
-  offered.
+  order them to sit, or back off. All of it is read from the seat: the arm
+  follows them, the eye turns off the lens, the machine says it has lost its
+  lock, and the last warning before a weapon is spoken. Still to do: a third
+  verdict, "released without finding"; a lawyer who arrives; a cigarette or a
+  glass of water offered; the eye seen in true profile once they have turned
+  (it is drawn from at most thirteen degrees round).
+- What a replicant knows of itself, further. Fewer of them know as the level
+  rises, some of those come to see it under the questions, and those that do
+  know work on the examiner less the better their make. Still to do: what a
+  subject who has seen it does next (plead, bargain, go for the door); a
+  score for the examiner who brought them to it and then cleared them.
 - The subject's world, further: more than one subject with somewhere to be;
   the examiner's own smoking as something the subject can remark on; what
   the subject carries about written into their file, so that it is the same
@@ -208,6 +213,19 @@ size it is shown.
   scope only. One that also judged the spoken answers (thin memories,
   word-for-word retelling) would let the three be balanced against each
   other.
+- The scripted examiner, further (`npm run record`, `src/sim/recorder.ts`).
+  Twenty-six recordings showed the model reporting how hard a question
+  landed at a little over six tenths of the question's own weight, so that a
+  person read flatter and later than the body was tuned for, and a sedated
+  person worst of all. The body now brings the report up before it goes by it
+  (`REPORT_SCALE` in `SubjectSim.ts`), and goes by it less for the sedated
+  (`REPORT_LEADS_SEDATED`). By the book, the examiner is then right about
+  seven times in ten at levels 9 and 10, which is what they were tuned for.
+  Asking the model in the prompt not to bring the number down for sedation
+  was tried and changed nothing. Still to do: more of the cast at levels 1
+  to 7, and more of the sedated and guarded (two and one so far); an
+  examiner that varies its questions; a recording of an interview that goes
+  wrong.
 - The debrief, further: judge the spoken answers too (was the memory thin,
   did the retelling match), not only what the machine read.
 - Career reset button.

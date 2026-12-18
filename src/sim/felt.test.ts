@@ -4,7 +4,7 @@ import { suspicion } from './examiner';
 import { BASIC_REPLICANT_TRAITS, HUMAN_TRAITS, buildModel, replicantTraits, type SubjectProfile } from './model';
 import { seededRng } from './rng';
 import { replayConversation, summarize } from './scripted';
-import { FEELS, MOOD, REPORT_LEADS, SubjectSim } from './SubjectSim';
+import { FEELS, MOOD, REPORT_LEADS, REPORT_LEADS_SEDATED, REPORT_SCALE, SubjectSim } from './SubjectSim';
 import { FEELINGS, type Feeling } from './state';
 
 const HUMAN: SubjectProfile = { nature: 'human', sophistication: 0, temperament: 'calm' };
@@ -56,11 +56,32 @@ describe('what the subject says it felt, in the body', () => {
     }
     expect(REPORT_LEADS).toBeGreaterThan(0.5);
     expect(REPORT_LEADS).toBeLessThan(0.9);
-    // with the feeling not named, what was felt as much as the question would do is the plain response exactly
+    // (what is reported runs low, and is brought up to the questions' scale: by about what recordings show it to be short)
+    expect(REPORT_SCALE).toBeGreaterThan(1.2);
+    expect(REPORT_SCALE).toBeLessThan(1.8);
+    // with the feeling not named, what was felt as much as the question would do, on that scale, is the plain response
     for (const seed of SEEDS)
-      expect(put(HUMAN, seed, 0.6, { hit: 0.6, feeling: 'none', lying: false }).record).toEqual(
-        put(HUMAN, seed, 0.6).record,
+      expect(put(HUMAN, seed, 0.56, { hit: 0.35, feeling: 'none', lying: false }).record.peakDilation).toBeCloseTo(
+        put(HUMAN, seed, 0.56).record.peakDilation,
+        5,
       );
+  });
+
+  it('leads by less for the sedated, whose body is dulled for it already', () => {
+    expect(REPORT_LEADS_SEDATED).toBeLessThan(REPORT_LEADS);
+    const SEDATED = { nature: 'human' as const, sophistication: 0, temperament: 'sedated' as const };
+    const CALM = { nature: 'human' as const, sophistication: 0, temperament: 'calm' as const };
+    const kept = (who: typeof SEDATED | typeof CALM) => {
+      let told = 0,
+        plain = 0;
+      for (const seed of SEEDS) {
+        told += put(who, seed, 0.8, { hit: 0.2, feeling: 'none', lying: false }).record.peakDilation;
+        plain += put(who, seed, 0.8).record.peakDilation;
+      }
+      return told / plain;
+    };
+    // (a small report on a hard question takes less off a sedated response than off anybody else's)
+    expect(kept(SEDATED)).toBeGreaterThan(kept(CALM) + 0.1);
   });
 
   it('is of the feeling it was: each shows in its own way', () => {

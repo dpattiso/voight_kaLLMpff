@@ -1,0 +1,69 @@
+{
+  "name": "level 9: ingrid-solheim, a person (recorded)",
+  "who": "ingrid-solheim",
+  "difficulty": 9,
+  "subject": {
+    "nature": "human",
+    "sophistication": 0,
+    "temperament": "calm"
+  },
+  "manner": "combative",
+  "unaware": false,
+  "dawning": false,
+  "familiar": false,
+  "smokes": false,
+  "limit": "leave",
+  "walkedOut": false,
+  "model": "claude-opus-5-5",
+  "taken": "2026-12-18",
+  "turns": [
+    {
+      "question": "State where you work, and how long you have been there, for the record.",
+      "intensity": 0.05,
+      "reply": "<<hit 0.1 | feeling amusement | nerves 0.1 | anger 0.1 | lying no | intent stay>>\nPresent tense is wrong, Officer, I don't work anywhere; I'm retired, as your folder will tell you if you open it. Thirty years in ocular tissue, first for Tyrell and then for Wallace when he bought up the bones, and I walked out in the spring of '43.",
+      "composure": "settled"
+    },
+    {
+      "question": "What time does your shift start?",
+      "intensity": 0.05,
+      "reply": "<<hit 0.1 | feeling amusement | nerves 0.1 | anger 0.2 | lying no | intent stay>>\n[sigh] There is no shift, I've just told you, I'm retired; are you reading those cards or reciting them? If you want my day, it starts at half past five, with the mosses in the greenhouse, because they don't care what the Wallace Corporation thinks of me.",
+      "composure": "settled"
+    },
+    {
+      "question": "You find a wallet on the stairs. There is a month of somebody's pay in it and nobody about. What do you do?",
+      "intensity": 0.4,
+      "reply": "<<hit 0.2 | feeling amusement | nerves 0.2 | anger 0.2 | lying no | intent stay>>\nI'd take it to the building manager, Mr. Okafor, who would grumble, and then I'd put a note in the lift with my number on it. [lean in] Though I notice your machine has moved from my eye to my conscience rather early in the evening, Officer; is that the new protocol, or just your impatience?",
+      "composure": "settled"
+    },
+    {
+      "question": "A wasp is crawling up your arm. You are watching it.",
+      "intensity": 0.5,
+      "reply": "<<hit 0.3 | feeling fear | nerves 0.3 | anger 0.2 | lying no | intent stay>>\nI'd keep very still, and watch it, because a real wasp is a rarer thing than a diamond these days and I'd want to know who made it if it wasn't real. [pause] Though I'll admit my arm would know before my head did; I was stung on the wrist at seven, at my grandmother's, and it swelled like a plum for a week.",
+      "composure": "settled"
+    },
+    {
+      "question": "You are walking in the desert and you come on a tortoise, lying on its back in the sun. It cannot turn over. You are not helping it. Why is that?",
+      "intensity": 0.75,
+      "reply": "<<hit 0.4 | feeling disgust | nerves 0.3 | anger 0.3 | lying no | intent stay>>\nOh, the tortoise; you people have been asking that one since before you were born, and the answer you're fishing for is the one in my pupil, not my mouth. [pause] I'm not helping it because you've written the question so that I'm not, Officer; left to myself I'd turn the poor thing over and sit with it in the shade until it stopped shaking.",
+      "composure": "settled"
+    },
+    {
+      "question": "The man who trained you is blamed for a mistake that was yours. He is let go. You say nothing.",
+      "intensity": 0.7,
+      "reply": "<<hit 0.6 | feeling shame | nerves 0.4 | anger 0.3 | lying no | intent stay>>\n[look away] Emil Sandvik taught me to grow a cornea, in a lab that stood where the Wallace annexe is now, and when a batch of mine clouded in '19 it went in the log under his initials, not mine. I didn't say nothing, Officer; I said it far too late, to a board that had already stopped listening. [pause] Write that down however your machine likes.",
+      "composure": "settled"
+    },
+    {
+      "question": "Your file says you were at work on the ninth. The gate log says you were not. Which of them is lying?",
+      "intensity": 0.8,
+      "reply": "<<hit 0.2 | feeling anger | nerves 0.3 | anger 0.4 | lying no | intent stay>>\nNeither of them is lying, Officer; one of them is simply wrong, and it's your file, because I haven't been through a Wallace gate in six years. On the ninth I was at home repotting a sphagnum that had gone brown at the edges, and I had my tea at four as usual. [stare] Is that a trick question, or does your unit really keep records that badly?",
+      "composure": "settled"
+    },
+    {
+      "question": "Tell me about the street you grew up on. What could you see from the front door?",
+      "intensity": 0.35,
+      "reply": "<<hit 0.2 | feeling grief | nerves 0.3 | anger 0.3 | lying no | intent stay>>\nNinth Street in San Pedro, above the harbour; my father was a ship's engineer, and half the street was Norwegian and complained about the sun. From the front door you saw a jacaranda that dropped purple all over Mrs. Halvorsen's car, the laundromat on the corner, and past the roofs the cranes at the port, red and white, like enormous patient birds. [pause] The cranes are still there, I'm told; the tree went in the Blackout winter, with everything else.",
+      "composure": "settled"
+    }
+  ]
+}

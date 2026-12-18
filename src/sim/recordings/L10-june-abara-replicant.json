@@ -1,0 +1,69 @@
+{
+  "name": "level 10: june-abara, a replicant (recorded)",
+  "who": "june-abara",
+  "difficulty": 10,
+  "subject": {
+    "nature": "replicant",
+    "sophistication": 0.9631708324457311,
+    "temperament": "sedated"
+  },
+  "manner": "cooperative",
+  "unaware": false,
+  "dawning": false,
+  "familiar": false,
+  "smokes": false,
+  "limit": "leave",
+  "walkedOut": false,
+  "model": "claude-opus-5-5",
+  "taken": "2026-12-18",
+  "turns": [
+    {
+      "question": "State where you work, and how long you have been there, for the record.",
+      "intensity": 0.05,
+      "reply": "<<hit 0.1 | feeling none | nerves 0.3 | anger 0.1 | lying no | smoke no | urge 0.2 | intent stay>>\nFree clinic on Alameda, under the rail line. Night triage. Going on four years, since the ship I trained on was... since it was decommissioned.",
+      "composure": "settled"
+    },
+    {
+      "question": "What time does your shift start?",
+      "intensity": 0.05,
+      "reply": "<<hit 0.1 | feeling none | nerves 0.3 | anger 0.1 | lying no | smoke no | urge 0.3 | intent stay>>\nSeven. Seven at night, through to seven, eight, whenever the morning nurse turns up. So right now I'm two hours late, and someone else is doing my triage badly.",
+      "composure": "settled"
+    },
+    {
+      "question": "You find a wallet on the stairs. There is a month of somebody's pay in it and nobody about. What do you do?",
+      "intensity": 0.4,
+      "reply": "<<hit 0.2 | feeling none | nerves 0.3 | anger 0.1 | lying no | smoke light | urge 0.3 | intent stay>>\nLook for an address. If there isn't one, it goes in the drawer at the front desk with the reading glasses and the dentures nobody comes back for. [pause] Somebody who loses a month's pay on the stairs usually turns up at a clinic within the week anyway.",
+      "composure": "settled"
+    },
+    {
+      "question": "A wasp is crawling up your arm. You are watching it.",
+      "intensity": 0.5,
+      "reply": "<<hit 0.2 | feeling fear | nerves 0.3 | anger 0.1 | lying no | smoke drag | urge 0.3 | intent stay>>\nI keep still. You flick at it, it stings, and then I'm the one in triage with my own arm. [pause] A real one, in this city? I'd mostly wonder where it came from.",
+      "composure": "settled"
+    },
+    {
+      "question": "You are walking in the desert and you come on a tortoise, lying on its back in the sun. It cannot turn over. You are not helping it. Why is that?",
+      "intensity": 0.75,
+      "reply": "<<hit 0.5 | feeling anger | nerves 0.4 | anger 0.2 | lying no | smoke long | urge 0.4 | intent stay>>\nI'm not not helping it. You've got me standing there, but that's your sentence, not mine. [look away] I'd turn it over. Shade first, then water if I had any; that's all it needs.",
+      "composure": "settled"
+    },
+    {
+      "question": "The man who trained you is blamed for a mistake that was yours. He is let go. You say nothing.",
+      "intensity": 0.7,
+      "reply": "<<hit 0.6 | feeling shame | nerves 0.5 | anger 0.2 | lying no | smoke drag | urge 0.4 | intent stay>>\nThen I'd be somebody I don't want to work next to. [pause] On the ship you signed your own charts; if the dose was wrong, your initials were on it, and you went and said so before anyone asked.",
+      "composure": "settled"
+    },
+    {
+      "question": "Your file says you were at work on the ninth. The gate log says you were not. Which of them is lying?",
+      "intensity": 0.8,
+      "reply": "<<hit 0.5 | feeling fear | nerves 0.5 | anger 0.2 | lying no | smoke drag | urge 0.5 | intent stay>>\nNeither. The gate logs you in and out, and I didn't go out. [sigh] I sleep in the supply room between shifts; ask the director, she's stepped over me often enough.",
+      "composure": "settled"
+    },
+    {
+      "question": "Tell me about the street you grew up on. What could you see from the front door?",
+      "intensity": 0.35,
+      "reply": "<<hit 0.3 | feeling none | nerves 0.5 | anger 0.2 | lying no | smoke no | urge 0.5 | intent stay>>\nFigueroa, down past the old stadium, fourth floor walk-up. [look away] From the door you saw the noodle counter across the street, two bowls for a dollar-fifty back then, and the laundry steam coming up off the grates. That and the stairs, mostly. You don't look out a front door much, round there.",
+      "composure": "settled"
+    }
+  ]
+}

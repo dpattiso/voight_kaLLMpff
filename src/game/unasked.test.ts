@@ -247,3 +247,51 @@ describe('a subject with somewhere to be', () => {
     expect(t.walkouts()).toBe(1);
   });
 });
+
+describe('a replicant that does not know what it is, and comes to', () => {
+  let chance: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => {
+    vi.useFakeTimers();
+    script.reply = `${LINE}I do not know.`;
+    script.takes = 0;
+    script.requests = [];
+    // (chance comes out low: it does not know, and it is one that will come to see it)
+    chance = vi.spyOn(Math, 'random').mockReturnValue(0.1);
+  });
+  afterEach(() => {
+    chance.mockRestore();
+    vi.useRealTimers();
+  });
+
+  it('is told how far it has come with each question, and gets there under hard ones', async () => {
+    const t = await setUp('ada');
+    t.interview.newRound(10, { nature: 'replicant', sophistication: 1 }, false, 'leave', 'ada');
+    // (and it says nothing unasked, for this)
+    chance.mockReturnValue(0.99);
+    const stages: Array<number | undefined> = [];
+    for (let i = 0; i < 8; i++) {
+      // easy questions first, which bring it no nearer; then hard ones
+      const asking = t.interview.ask(`Question ${i}.`, i < 2 ? 0.1 : 0.85, true);
+      await vi.advanceTimersByTimeAsync(6000);
+      await asking;
+      stages.push(sent().at(-1)!.doubt);
+    }
+    expect(sent()[0].unaware).toBe(true);
+    expect(stages.slice(0, 3)).toEqual([0, 0, 0]);
+    for (let i = 1; i < stages.length; i++) expect(stages[i]!).toBeGreaterThanOrEqual(stages[i - 1]!);
+    expect(stages.at(-1)).toBeGreaterThanOrEqual(3);
+    expect(t.interview.doubtNow).toBe(4);
+  });
+
+  it('is told nothing of the kind if it is one that never will, or knows already, or is a person', async () => {
+    const t = await setUp('ada');
+    // (it does not know, and chance has it that it never will)
+    chance.mockReturnValueOnce(0.1).mockReturnValue(0.9);
+    t.interview.newRound(10, { nature: 'replicant', sophistication: 1 }, false, 'leave', 'ada');
+    const asking = t.interview.ask('Tell me about your mother.', 0.9, true);
+    await vi.advanceTimersByTimeAsync(6000);
+    await asking;
+    expect(sent().at(-1)!.doubt).toBeUndefined();
+    expect(t.interview.doubtNow).toBe(0);
+  });
+});

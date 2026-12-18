@@ -66,6 +66,12 @@ const OUTCOME_TITLE: Record<Outcome, string> = {
   'replicant-escaped': 'A replicant walked out.',
 };
 
+/** And where no verdict was given, and they were told they were free to go. */
+const RELEASED_TITLE: Record<Nature, string> = {
+  human: 'Human. Released.',
+  replicant: 'You let a replicant go.',
+};
+
 const signed = (n: number) => (n > 0 ? `+${n}` : String(n));
 
 /** The examiner's interface: dossier, question cards, transcript, verdict, and the modal screens. */
@@ -894,8 +900,12 @@ export class Hud {
       ...(v.truth.nature === 'replicant'
         ? [
             `Sophistication ${Math.round(v.truth.sophistication * 100)}%`,
-            v.unaware ? 'did not know what it was' : 'knew what it was',
-            ...(v.familiar ? ['a Nexus-6, which worked on you as one of its own'] : []),
+            v.unaware
+              ? v.doubt >= 3
+                ? 'did not know what it was, and came to see it'
+                : 'did not know what it was'
+              : 'knew what it was',
+            ...(v.familiar ? ['worked on you as one of its own'] : []),
           ]
         : []),
       v.truth.temperament,
@@ -905,8 +915,16 @@ export class Hud {
 
     this.openModal(
       false,
-      el('div', { className: 'label' }, `Case closed · you called ${v.call}`),
-      el('h2', { className: v.score.correct ? 'good' : 'bad' }, OUTCOME_TITLE[v.score.outcome]),
+      el(
+        'div',
+        { className: 'label' },
+        v.released ? 'Case closed · you let them go' : `Case closed · you called ${v.call}`,
+      ),
+      el(
+        'h2',
+        { className: v.score.correct ? 'good' : 'bad' },
+        v.released ? RELEASED_TITLE[v.truth.nature] : OUTCOME_TITLE[v.score.outcome],
+      ),
       el('p', { className: 'headline' }, v.debrief.headline),
       el('p', {}, v.debrief.detail),
       el('p', { className: 'hint' }, truth),
@@ -945,8 +963,12 @@ export class Hud {
       ...(end.truth.nature === 'replicant'
         ? [
             `Sophistication ${Math.round(end.truth.sophistication * 100)}%`,
-            end.unaware ? 'did not know what it was' : 'knew what it was',
-            ...(end.familiar ? ['a Nexus-6, which worked on you as one of its own'] : []),
+            end.unaware
+              ? end.doubt >= 3
+                ? 'did not know what it was, and came to see it'
+                : 'did not know what it was'
+              : 'knew what it was',
+            ...(end.familiar ? ['worked on you as one of its own'] : []),
           ]
         : []),
       end.truth.temperament,

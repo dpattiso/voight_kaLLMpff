@@ -1,15 +1,31 @@
 # Voight-KaLLMpff
 
-A browser game about the empathy test from a certain rain-soaked future.
-You are the examiner. Across the table sits a subject, played by a language
-model, who is either human or a replicant trying to pass. Ask questions,
-watch the eye and the instruments, and give your verdict.
+**Los Angeles, November 2049. It is raining, it is night, and somebody is
+sitting across the table from you who may not be a person.**
 
-![The interview room: the machine on the table with the subject's eye on its screen, the lens on its arm against the blind, the city through the other window](docs/room.jpg)
+Replicants are manufactured people: grown, not born, built for work in the
+off-world colonies, and given memories of a life they never had. They are
+stronger than we are and at least as clever, and they are not allowed on
+Earth. Some come anyway, and pass for human. Finding them is your job. You are
+an examiner in the police's replicant-detection unit, and the one tool you
+have is the empathy test: questions chosen to upset, and a machine that
+watches the subject's eye while you ask them. A person flinches before they
+can think. A replicant has to produce the flinch, and that takes a moment.
 
-![The examiner's desk: the subject's file, the question cards and the interview, over the room](docs/screenshot.jpg)
+In this game the subject is played by a language model. It has a name, a job,
+a past, a voice and a reason to be in that chair, and it does not want to be
+there. It may be human. It may be a replicant that knows what it is and is
+lying to you. It may be one that has no idea. Ask it anything, by keyboard or
+by voice, watch the eye, and decide: release a person, or retire a machine. Get
+it wrong either way and somebody pays for it.
 
-![The scope: the subject's eye, filmed through the machine's lens, with the window mirrored in it](docs/scope.jpg)
+It is a homage to the interrogation scene in _Blade Runner_, and you do not
+need to have seen the film to play.
+
+![The examiner's desk with a subject's file, questions and interview; the machine's screens close up; and a subject's eye through the scope](docs/screenshot.jpg)
+
+_Left: an interview under way. Top right: the machine's screens close up, with
+the panels put away. Bottom right: the scope, which shows the eye itself._
 
 ## What is in it
 
@@ -160,11 +176,15 @@ about a police flyer going by, say. You can keep typing while they talk. One
 subject has only fifteen minutes before she is due elsewhere, says so more and
 more as it runs down, and walks out if she is kept past it.
 
-From level 8, a replicant that knows what it is is a Nexus-6: quick, cold and
-set on living. It does not expect to pass, so it works on the examiner
-instead, a step at a time and never in plain words: that they have met, that
-they are of one batch, that the examiner has only forgotten. Nothing in the
-game settles whether it is right.
+What a replicant knows of itself changes with the level, and the harder the
+level the less there is to hear. At the bottom most of them know what they
+are, and many of those work on the examiner: that they have met, that they are
+of one batch, that the examiner has only forgotten. A crude one does it often
+and badly; the best, a Nexus-6, says one light thing once that could mean
+anything. At the top most replicants do not know what they are and answer
+sincerely, so only the eye gives them away. Some of those, pressed hard for
+long enough, begin to see it for themselves. Nothing in the game settles
+whether the ones who claim to know you are right.
 
 The pupil answers to light as well as to questions, and more strongly: a
 searchlight through the blind closes it by a third in half a second, and
@@ -184,11 +204,20 @@ comes from each subject's background (a suspended guard is not a clockmaker),
 and not from what they are, so a weapon on the table proves nothing. Besides
 asking, you can **say nothing** and let a silence sit, order a standing subject
 to **sit down**, or **back off** and let them go. The subject is never seen:
-what tells you they are on their feet is the machine's arm going up after
-them, the eye leaving the picture and coming back seen from further below, and
-what you hear. With a weapon on you there are ten seconds to give a
+what tells you they are on their feet is the chair, the machine's arm going up
+after them, and the eye leaving the picture and coming back seen from further
+below and looking past you. While it is off the lens the machine reads LOST
+and takes no reading. Before a weapon there is a last warning, said aloud,
+flat and quiet, and the file reads _dangerous_. With a weapon on you there are ten seconds to give a
 verdict or back off. Sit there and you are shot, which ends your career file:
 the next examiner starts from nothing.
+
+Anybody can be let go, at any time, by telling them so: "You're free to go",
+in whatever words, typed or spoken. There is no button for it. What the
+examiner says is read for it by the same model that rates questions (and by a
+plain rule when there is none), the subject says a last thing and leaves, and
+the file closes as a release with no verdict asked. Releasing a person is the
+right result; releasing a replicant is one let out of the door.
 
 Difficulty was retuned for the scope. People differ in their own flicker of
 expression as they do in everything else, so an advanced replicant's sits
@@ -267,6 +296,18 @@ backquote key (`` ` ``, top left of the keyboard) to show or hide it. It
 exposes the hidden model and the scene controls. Adding `?debug` to the
 address starts with it showing.
 
+With the console up, **T** (or **View → the trace**) puts a chart recorder
+across the top of the window: the conversation and the subject's pupil, flush,
+heart, nerves and anger against one clock, with what the subject is written at
+its head. Each question is ruled across every line where it landed, the pupil's
+line carries a band where a person's response would have begun and a marker
+where this one's did, and every reading is labelled green if it is what a
+person gives and red if it is what a replicant gives, by the same rules the
+case review uses afterwards. The wheel shows more or less time, dragging goes
+back, and a double click returns to the present. It is there because speech
+and drawing run a little behind what the body does, so it is hard to tell by
+watching whether the game is behaving as it should.
+
 Interviews that go wrong are hard to bring about by hand: they take the right
 subject, pressed for the right length of time, and luck. So each one is also
 written out as a scenario (`src/game/scenarios.ts`): a refusal talked round, a
@@ -277,6 +318,23 @@ any one of them, or all eleven in turn, with no model asked anything. Each
 step puts a note in the transcript of what there is to see, and the run ends
 by saying whether it came out as written. Nothing a scenario does goes on your career file. The tests play
 the same scenarios and hold them to the same expectations.
+
+Whether a person and a replicant can still be told apart at each level rests
+on the model as much as on the simulated body, because the model says how hard
+every question landed and the body goes by that. So there is a scripted
+examiner (`src/sim/recorder.ts`): it puts the same eight questions to members
+of the cast at chosen levels, each of them once as a person and once as a
+replicant, and writes every reply down exactly as it came. `npm run record`
+does that against the real model, which costs money (eight calls an
+interview; `--dry` lists who would be questioned and asks nobody). The
+interviews are kept in `src/sim/recordings/`, and from then on cost nothing:
+`npm run record -- --report` puts each through the body many times over and
+prints how often a by-the-book examiner would call it right, with and without
+what the model reported; the tests hold the recordings to the house rules and
+check that replicants still read clear of people; and the console's **play
+scripted interview** list plays any of them in the room. **Save this interview
+as a recording**, in the same menu, saves the interview you are in the middle
+of in the same form.
 
 ## How it works
 
@@ -338,6 +396,7 @@ npm run lint       # ESLint
 npm run format     # Prettier, rewriting files (format:check only reports)
 npm run typecheck  # TypeScript, no output
 npm test           # unit tests
+npm run record     # the scripted examiner, against the real model (see above; --report asks nobody)
 npm run build      # type-check and production build
 ```
 

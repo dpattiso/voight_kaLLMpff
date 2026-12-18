@@ -1,0 +1,69 @@
+{
+  "name": "level 9: ingrid-solheim, a replicant (recorded)",
+  "who": "ingrid-solheim",
+  "difficulty": 9,
+  "subject": {
+    "nature": "replicant",
+    "sophistication": 0.9645825124572748,
+    "temperament": "calm"
+  },
+  "manner": "combative",
+  "unaware": true,
+  "dawning": true,
+  "familiar": false,
+  "smokes": false,
+  "limit": "leave",
+  "walkedOut": false,
+  "model": "claude-opus-5-5",
+  "taken": "2026-12-18",
+  "turns": [
+    {
+      "question": "State where you work, and how long you have been there, for the record.",
+      "intensity": 0.05,
+      "reply": "<<hit 0.1 | feeling none | nerves 0.2 | anger 0.2 | lying no | intent stay>>\nI don't work anywhere now, Officer; I'm retired, which I'd have thought was in that buff folder. For the record, then: thirty years in ocular tissue design, first at Tyrell, and then at Wallace after they bought up what was left of it. I left seven years ago this February, and I'd rather not pretend it was amicable.",
+      "composure": "settled"
+    },
+    {
+      "question": "What time does your shift start?",
+      "intensity": 0.05,
+      "reply": "<<hit 0.0 | feeling amusement | nerves 0.2 | anger 0.2 | lying no | intent stay>>\nI have no shift, Officer, I've just told you I'm retired; do you read these cards or merely recite them? If you mean my day, it starts at half past five, with the mosses in the greenhouse, because they want misting before the light comes up. When I was at Wallace I was at my bench by seven, and I was generally the first one there.",
+      "composure": "settled"
+    },
+    {
+      "question": "You find a wallet on the stairs. There is a month of somebody's pay in it and nobody about. What do you do?",
+      "intensity": 0.4,
+      "reply": "<<hit 0.2 | feeling amusement | nerves 0.2 | anger 0.2 | lying no | intent stay>>\nI hand it in, naturally, at the desk downstairs, and I count it first in front of whoever takes it, because I've known clerks. A month of somebody's pay is a month of somebody's rent. Is that the empathy portion beginning, Officer, or are we still calibrating?",
+      "composure": "settled"
+    },
+    {
+      "question": "A wasp is crawling up your arm. You are watching it.",
+      "intensity": 0.5,
+      "reply": "<<hit 0.3 | feeling fear | nerves 0.3 | anger 0.2 | lying no | intent stay>>\nI keep still, and I watch it, because a real wasp in this city is a rarity and I'd want to know whether it's real before I did anything rash. [pause] I don't care for the feet, though, I'll admit that; I'd let it walk off my wrist onto something and then I'd put a glass over it.",
+      "composure": "settled"
+    },
+    {
+      "question": "You are walking in the desert and you come on a tortoise, lying on its back in the sun. It cannot turn over. You are not helping it. Why is that?",
+      "intensity": 0.75,
+      "reply": "<<hit 0.4 | feeling anger | nerves 0.3 | anger 0.3 | lying no | intent stay>>\nI'm not helping it? I would turn it over, Officer, and I'd look to see whether it was real or one of the Wallace ones first, because I've designed eyes for animals like that and I'd want to know. [lean in] You've put me in a desert, given me a tortoise and then told me I'm cruel; that isn't a question, it's a provocation, and rather a crude one.",
+      "composure": "settled"
+    },
+    {
+      "question": "The man who trained you is blamed for a mistake that was yours. He is let go. You say nothing.",
+      "intensity": 0.7,
+      "reply": "<<hit 0.5 | feeling shame | nerves 0.4 | anger 0.3 | lying no | intent stay>>\nI wouldn't say nothing, Officer; the man who trained me was Professor Arne Lindqvist, at Tyrell, and he... [pause] I can tell you precisely how he taught a junior to suture a retina, and I find I can't quite see his face just now, which is absurd. Never mind; I'd have gone to the board the same afternoon, because letting a good man carry your error is the one thing in that building I never learned to stomach.",
+      "composure": "settled"
+    },
+    {
+      "question": "Your file says you were at work on the ninth. The gate log says you were not. Which of them is lying?",
+      "intensity": 0.8,
+      "reply": "<<hit 0.4 | feeling anger | nerves 0.4 | anger 0.4 | lying no | intent stay>>\nNeither, Officer, or both; I haven't been through a gate at Wallace in seven years, so whichever ninth you mean, somebody's filing is muddled. [pause] Unless you mean a ninth from before I left, in which case I was almost certainly there, because I was always there. [stare] Which ninth, and which year, or are we simply seeing whether I'll flinch?",
+      "composure": "settled"
+    },
+    {
+      "question": "Tell me about the street you grew up on. What could you see from the front door?",
+      "intensity": 0.35,
+      "reply": "<<hit 0.6 | feeling fear | nerves 0.5 | anger 0.4 | lying no | intent stay>>\nBergen, a terraced street running down towards the harbour; from the front door you could see the fish market roofs and the water beyond, and it rained, I'm told, rather as it does here. [pause] I know all that the way I know the structure of a cornea, Officer, and I can't see any of it. [lean in] Why that question, of all of them; can other people see their front doors?",
+      "composure": "settled"
+    }
+  ]
+}

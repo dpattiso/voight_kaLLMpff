@@ -88,7 +88,9 @@ import {
   type Temperament,
 } from './sim/model';
 import { SCRIPTED_SUBJECTS, STANDARD_SCRIPT, ScriptRunner, summarize } from './sim/scripted';
-import { CONVERSATIONS } from './sim/conversations';
+import { CONVERSATIONS, type Conversation } from './sim/conversations';
+import { RECORDINGS } from './sim/recordings';
+import { separation, separationTable } from './sim/recorder';
 import { SubjectSim } from './sim/SubjectSim';
 import { Interview } from './game/Interview';
 import { LIMITS, type Limit, type Stance } from './game/escalation';
@@ -105,6 +107,7 @@ import { Music } from './audio/Music';
 import { Telemetry } from './telemetry';
 import { ThermalGuard } from './thermal';
 import { reviewInterview, type AskedQuestion } from './game/debrief';
+import { TraceLog, TraceView } from './game/devTrace';
 import type { PublicCharacter } from './game/types';
 
 const canvas = document.getElementById('scene') as HTMLCanvasElement;
@@ -544,6 +547,8 @@ const ui = {
   },
   stimulate: () => stimulate(ui.intensity),
   runScript: () => script.start(),
+  // This interview, questions and replies as they came, as a file of the kind sim/recordings keeps.
+  saveInterview: () => saveInterview(),
   conversation: 'none',
   // Interviews that go wrong, written out (game/scenarios.ts): which is being played, and what came of the last of them.
   scenario: 'none',
@@ -574,6 +579,13 @@ function seatSubject(profile: SubjectProfile, character?: PublicCharacter, smoke
   sitAgain();
   machine.setSignal(true);
   asked = [];
+  saidMood = undefined;
+  traceLog.reset({
+    name: character?.name ?? 'a subject',
+    nature: profile.nature,
+    temperament: profile.temperament,
+    about: '',
+  });
   // (everything about the eye that the subject's file leaves unsaid is settled from their own number)
   const own = character?.irisSeed ?? Math.round(Math.random() * 500) / 10;
   eye.setLook(character?.look ?? DEFAULT_LOOK, own);
@@ -623,8 +635,8 @@ const cardTimer = new GpuTimer(renderer.getContext() as WebGL2RenderingContext);
 scene.matrixWorldAutoUpdate = false;
 // How things stand across the table (game/escalation.ts): see stanceChanged and standAbout, further down.
 /** Where the subject is to be: on their feet, a hand under the table, a weapon out (each 0 or 1); and where they have got to. */
-const posture = { stand: 0, reach: 0, draw: 0 };
-const postureNow = { stand: 0, reach: 0, draw: 0 };
+const posture = { stand: 0, away: 0 };
+const postureNow = { stand: 0, away: 0 };
 /** How far the machine's arm has gone after them (it lags), and where that has put the lens. */
 let armAt = 0;
 const lensNow = LENS.clone();
@@ -664,8 +676,41 @@ let lastQuestion = '';
 function stimulate(intensity: number, felt?: SubjectState): void {
   ambience.questionCue();
   const record = sim.stimulate(intensity, felt);
+  // (with the eye off the lens there is no reading to be had of it: the question is spent all the same)
+  if (!readouts.lock) record.disturbed = true;
   readouts.markStimulus();
   asked.push({ text: lastQuestion, intensity, record });
+  traceLog.mark({
+    t: record.time,
+    kind: 'landed',
+    text: lastQuestion || '(a question from the console)',
+    intensity,
+    record,
+  });
+}
+
+// The developer's trace (game/devTrace.ts): the conversation and the body against one clock, each
+// response marked as a person's or a replicant's. It says what the subject is, so it is the console's.
+const traceLog = new TraceLog();
+const traceView = new TraceView(traceLog);
+/** What the subject last reported of their nerves and anger, for the trace to set beside what the body does. */
+let saidMood: { nerves: number; anger: number } | undefined;
+/** What is in the chair, in a few words, for the head of the trace. */
+function aboutSubject(): string {
+  const truth = interview.truth;
+  const parts: string[] = [truth.temperament, interview.mannerNow];
+  if (truth.nature === 'replicant') {
+    parts.unshift(`sophistication ${truth.sophistication.toFixed(2)}`);
+    parts.push(interview.unawareNow ? 'does not know' : 'knows');
+    if (interview.doubtNow) parts.push(`coming to see it, stage ${interview.doubtNow} of 4`);
+    if (interview.familiarNow) parts.push('working on the examiner');
+  }
+  parts.push(`stance ${interview.stance}`);
+  return parts.join(' · ');
+}
+function showTrace(on: boolean): void {
+  traceView.shown = on;
+  viewSet.trace = on;
 }
 
 const script = new ScriptRunner(STANDARD_SCRIPT, (step) => stimulate(step.intensity));
@@ -687,23 +732,27 @@ mFile
   .onChange((v: string) => {
     if (v !== 'none') newCase({ ...SCRIPTED_SUBJECTS[v] });
   });
+/** Every conversation there is to play: the ones written by hand, and the ones taken down from the real model. */
+const WRITTEN: Array<Conversation & { who?: string }> = [...CONVERSATIONS, ...RECORDINGS];
 // A conversation written out beforehand (sim/conversations.ts), played to a subject of the kind it was written
 // for: the questions read out and the answers spoken, and all of it in the transcript, with no model asked.
 // (What was here ran the questions' weights at the machine and nothing else: nothing was said and nothing shown.)
 mFile
-  .add(ui, 'conversation', ['none', ...CONVERSATIONS.map((c) => c.name)])
+  .add(ui, 'conversation', ['none', ...WRITTEN.map((c) => c.name)])
   .name('play scripted interview')
   .onChange((name: string) => {
-    const conversation = CONVERSATIONS.find((c) => c.name === name);
+    const conversation = WRITTEN.find((c) => c.name === name);
     interview.stopPlaying();
     if (!conversation) return;
-    newCase({ ...conversation.subject }, conversation.smokes ?? false, conversation.limit ?? 'leave');
+    // (one taken down from the real model was somebody in particular: they are brought back for it)
+    newCase({ ...conversation.subject }, conversation.smokes ?? false, conversation.limit ?? 'leave', conversation.who);
     void interview.play(conversation.turns).then(() => {
       ui.conversation = 'none';
       menus.refresh();
     });
   });
 mFile.add(ui, 'runScript').name('run stimuli only (silent)');
+mFile.add(ui, 'saveInterview').name('save this interview as a recording');
 
 // Interviews that go wrong, each written out from its first question to the last thing the examiner does
 // (game/scenarios.ts): they take the right subject and the right luck to bring about by hand. Played, each
@@ -731,6 +780,7 @@ bare.textContent = 'body #hud { visibility: hidden !important; }';
 const viewSet = {
   view: 'room' as View,
   panels: true,
+  trace: false,
   room: () => void setView('room'),
   monitor: () => void setView('monitor'),
   scope: () => void setView('scope'),
@@ -739,6 +789,11 @@ const viewSet = {
 mView.add(viewSet, 'room').name('the room (1)');
 mView.add(viewSet, 'monitor').name("the machine's screen (2)");
 mView.add(viewSet, 'scope').name('the scope (3)');
+mView
+  .add(viewSet, 'trace')
+  .name('the trace: what they are, as it happens (T)')
+  .listen()
+  .onChange((on: boolean) => showTrace(on));
 {
   const fCamera = mView.addFolder('Camera');
   const says = document.createElement('div');
@@ -1282,18 +1337,33 @@ const interview: Interview = new Interview(
   {
     seat: (profile, character, smoker) => seatSubject(profile, character, smoker),
     perform,
-    onAnswerStart: () => ambience.breath('in'),
+    onAnswerStart: () => {
+      ambience.breath('in');
+      traceLog.mark({ t: sim.time, kind: 'answer' });
+    },
     stimulate,
     // (how wound up and how angry they say they are: the body comes to it over the next few seconds;
     // and how much they are at the cigarette, which is theirs to say and is done as they say)
     onState: (state) => {
+      saidMood = { nerves: state.nerves, anger: state.anger };
+      traceLog.mark({
+        t: sim.time,
+        kind: 'felt',
+        text: `${state.feeling} · hit ${state.hit.toFixed(1)}${state.lying ? ' · lying' : ''}${state.intent && state.intent !== 'stay' ? ` · ${state.intent}` : ''}`,
+      });
       sim.setMood(state);
       if (state.urge !== undefined) cigarette.setUrge(state.urge);
       ui.says = formatState(state);
     },
     smoke: smokes,
     // (their voice goes by what the body has come to, as far as this body shows such things: voice/strain.ts)
-    voiced: (spec) => voiceUnder(spec, sim.moodNow, sim.model.strain, interview.stateNow),
+    voiced: (spec) => {
+      const under = voiceUnder(spec, sim.moodNow, sim.model.strain, interview.stateNow);
+      // (A last warning is not shouted. Whoever gives one goes flat and quiet, and a little slow: and
+      // that is how it is known for what it is.)
+      if (interview.stance !== 'reaching') return under;
+      return { ...under, rate: under.rate * 0.9, scylla: { ...under.scylla, intensity: -1.4 } };
+    },
     // (and what has gone past the windows while they sat there, which they saw as well as the examiner did)
     noticed: () => witness.report(),
     // (and what of it they might pass a remark on unasked, in a quiet moment)
@@ -1301,9 +1371,13 @@ const interview: Interview = new Interview(
     onRound: (round) => hud.setRound(round),
     onQuestion: (text) => {
       lastQuestion = text;
+      traceLog.mark({ t: sim.time, kind: 'asked', text });
       hud.showQuestion(text);
     },
-    onAnswer: (text, done) => hud.showAnswer(text, done),
+    onAnswer: (text, done) => {
+      if (done) traceLog.mark({ t: sim.time, kind: 'answered', text });
+      hud.showAnswer(text, done);
+    },
     onBusy: (busy) => hud.setBusy(busy),
     onNotice: (message) => hud.showNotice(message),
     onStance: stanceChanged,
@@ -1314,6 +1388,9 @@ const interview: Interview = new Interview(
     },
     onWalkout: () => {
       subjectGone = true;
+      // (the arm has lost them: it comes back down to where it is kept)
+      posture.stand = posture.away = 0;
+      readouts.lock = false;
       Object.assign(stilled, sim.bio, { heartPhase: 0 });
       machine.setSignal(false);
       cigarette.light(false);
@@ -1408,6 +1485,10 @@ window.addEventListener('keydown', (e) => {
     // (everything that is not the picture is put away, and brought back by the same key)
     e.preventDefault();
     hideEverythingButThePicture();
+  } else if (plain && consoleShown && e.key.toLowerCase() === 't') {
+    // (the developer's trace: only with the console up, since it says what the subject is)
+    e.preventDefault();
+    showTrace(!traceView.shown);
   } else if (plain && (e.key === '1' || e.key === '2' || e.key === '3')) {
     e.preventDefault();
     setView(VIEWS[Number(e.key) - 1]);
@@ -1591,35 +1672,47 @@ const AT_EXAMINER = (() => {
   return { x: g.x, y: g.y + 0.1 };
 })();
 /**
- * How things stand has changed: the figure in the room does it, and it is heard. Resolves when it has
- * been done far enough for them to speak. (A hand going under the table takes no time, and is not
- * waited for: it is there to be seen by an examiner who looks up from the lens, and is otherwise missed.)
+ * How things stand has changed. The subject is never in the picture, so none of it is seen directly: it
+ * is heard (a chair, a weapon), it is said, and the machine shows it. The arm goes up after an eye that
+ * has left its place; the eye, once up, is on the examiner and not on the lens; and while it is, the
+ * machine has no reading (standAbout). Resolves when it has been done far enough for them to speak.
  */
 function stanceChanged(to: Stance, was: Stance, signal: AbortSignal): Promise<void> | void {
-  if (to !== 'gone') {
-    // (one who brings it out while on their feet stays on them; one who does it from the chair stays in it)
-    posture.stand = to === 'standing' || ((to === 'drawn' || to === 'fired') && posture.stand === 1) ? 1 : 0;
-    posture.reach = to === 'reaching' ? 1 : 0;
-    posture.draw = to === 'drawn' || to === 'fired' ? 1 : 0;
-  }
-  if (to === 'standing' || to === 'drawn') sim.regard(AT_EXAMINER.x, AT_EXAMINER.y);
-  else sim.regard();
   telemetry.event('stance', { to, was });
+  traceLog.mark({ t: sim.time, kind: 'note', text: `stance: ${to}` });
+  if (to === 'gone') {
+    // They go: up out of the chair if they were in it, and away toward the door. The arm goes after them
+    // as far as it can, loses them, and only then does the screen go to snow (onWalkout).
+    posture.stand = 1;
+    posture.away = 1;
+    if (was !== 'standing' && was !== 'drawn') ambience.scrape();
+    sim.regard(AT_EXAMINER.x, AT_EXAMINER.y);
+    return wait((postureNow.stand < 0.5 ? POSTURE_TAKES.stand * 1000 : 0) + POSTURE_TAKES.away * 1000, signal);
+  }
+  // (one who brings it out while on their feet stays on them; one who does it from the chair stays in it)
+  posture.stand = to === 'standing' || ((to === 'drawn' || to === 'fired') && posture.stand === 1) ? 1 : 0;
+  posture.away = 0;
+  if (posture.stand === 1) sim.regard(AT_EXAMINER.x, AT_EXAMINER.y);
+  else sim.regard();
   switch (to) {
     case 'standing':
       ambience.scrape();
+      ambience.whirr('run');
       sim.stare(2.5);
       return wait(POSTURE_TAKES.stand * 1000 + 250, signal);
     case 'reaching':
-      ambience.rustle();
+      // (the last warning: they go very still, and the chair takes their weight as they shift)
+      ambience.creak();
+      sim.stare(5);
       return;
     case 'drawn':
       ambience.cock();
       sim.stare(4);
-      return wait(POSTURE_TAKES.hand * 1000 + 200, signal);
+      return wait(900, signal);
     case 'seated':
       if (was !== 'standing') return;
       ambience.creak();
+      ambience.whirr('run');
       return wait(POSTURE_TAKES.stand * 1000, signal);
     case 'fired':
       // nothing is shown of it: the picture goes, and it is heard
@@ -1628,36 +1721,50 @@ function stanceChanged(to: Stance, was: Stance, signal: AbortSignal): Promise<vo
       return;
   }
 }
-/** Bring the figure, the arm and the scope's view of the eye up to where the subject has got to. */
+/** The eye of somebody on their way to the door: where it is when the lens last has it. */
+const TOWARD_THE_DOOR = new THREE.Vector3(-3, 6.5, 9);
+const eyeNow = new THREE.Vector3();
+/** Bring the arm, and the scope's view of the eye, up to where the subject has got to. */
 function standAbout(dt: number): void {
-  const before = postureNow.stand + postureNow.reach + postureNow.draw;
+  const before = postureNow.stand + postureNow.away;
   const toward = (now: number, to: number, takes: number) =>
     now < to ? Math.min(to, now + dt / takes) : Math.max(to, now - dt / takes);
   postureNow.stand = toward(postureNow.stand, posture.stand, POSTURE_TAKES.stand);
-  postureNow.reach = toward(postureNow.reach, posture.reach, POSTURE_TAKES.hand);
-  postureNow.draw = toward(postureNow.draw, posture.draw, POSTURE_TAKES.hand);
-  const moved = before !== postureNow.stand + postureNow.reach + postureNow.draw;
-  if (moved) furniture.pose(postureNow.stand, postureNow.reach, postureNow.draw);
-  // the arm goes after the head, a little behind it
+  // (they are on their feet before they are on their way)
+  postureNow.away = toward(postureNow.away, postureNow.stand > 0.6 ? posture.away : 0, POSTURE_TAKES.away);
+  const moved = before !== postureNow.stand + postureNow.away;
+  if (moved) furniture.pose(postureNow.stand);
   const up = postureNow.stand * postureNow.stand * (3 - 2 * postureNow.stand);
   const armWas = armAt;
   armAt += (up - armAt) * (1 - Math.exp(-dt / ARM_LAGS));
   if (Math.abs(up - armAt) < 1e-4) armAt = up;
   if (moved || armAt !== armWas) {
-    machine.follow(armAt, furniture.eye, lensNow);
-    followed = viewOf(furniture.eye, lensNow);
+    const off = postureNow.away * postureNow.away * (3 - 2 * postureNow.away);
+    eyeNow.copy(furniture.eye).lerp(TOWARD_THE_DOOR, 0.45 * off);
+    machine.follow(armAt, eyeNow, lensNow);
+    followed = viewOf(eyeNow, lensNow);
     eye.setFollowing(followed.up, followed.round);
+  }
+  // Up, the eye is on the examiner and the lens no longer goes after its iris; and the machine, which
+  // reads an eye that is looking into it, has nothing to read.
+  eye.onLens = 1 - up;
+  const locked = up < 0.25 && !subjectGone;
+  if (locked !== readouts.lock) {
+    readouts.lock = locked;
+    if (!subjectGone) machine.setSignal(true);
   }
 }
 /** Put whoever is in the chair back in it, as they were brought in: at once, with nothing to be seen of the change. */
 function sitAgain(): void {
-  posture.stand = posture.reach = posture.draw = 0;
-  postureNow.stand = postureNow.reach = postureNow.draw = 0;
+  posture.stand = posture.away = 0;
+  postureNow.stand = postureNow.away = 0;
   armAt = 0;
-  furniture.pose(0, 0, 0);
+  furniture.pose(0);
   machine.follow(0, furniture.eye, lensNow);
   followed = { up: 0, round: 0, near: 1 };
   eye.setFollowing(0, 0);
+  eye.onLens = 1;
+  readouts.lock = true;
   sim.regard();
   document.body.classList.remove('shot');
 }
@@ -1798,6 +1905,22 @@ function newCase(forced?: SubjectProfile, smokes?: boolean, limit?: Limit, who?:
   if (!interview.newRound(ui.difficulty, given, smokes, goes, who))
     seatSubject(forced ?? rollProfile(), undefined, smokes);
   telemetry.event('round', { difficulty: ui.difficulty, console: true });
+}
+
+/**
+ * Save the interview that is going on, or has just been closed, as a file: the questions and the replies
+ * as they came. Put in src/sim/recordings it is one of the recordings, to be played again and tested.
+ */
+function saveInterview(): void {
+  const taken = interview.takenDown();
+  if (!taken) return hud.showNotice('Nothing has been asked yet: there is no interview to save.');
+  const { file, ...recording } = taken;
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([`${JSON.stringify(recording, null, 2)}\n`], { type: 'application/json' }));
+  link.download = file;
+  link.click();
+  URL.revokeObjectURL(link.href);
+  hud.showNotice(`Saved as ${file}. Put it in src/sim/recordings to keep it.`);
 }
 
 /**
@@ -2031,6 +2154,23 @@ function frame(): void {
     }
   sim.see(passing, ACROSS_THE_ROOM);
   sim.update(dt);
+  {
+    const body = sim.moodNow;
+    traceLog.sample({
+      t: sim.time,
+      pupil: sim.bio.pupil,
+      bpm: sim.bio.bpm,
+      blush: sim.bio.blush,
+      nerves: body.nerves,
+      anger: body.anger,
+      saidNerves: saidMood?.nerves,
+      saidAnger: saidMood?.anger,
+    });
+    if (traceView.shown) {
+      if (traceLog.subject) traceLog.subject.about = aboutSubject();
+      traceView.draw(sim.time, sim.expression.log);
+    }
+  }
   const bio = sim.bio;
   // One who has got up has taken the eye out of where the lens was set to look. The arm goes after it;
   // until it has caught up the eye is out toward the top of the lens's picture, and when it has, the
@@ -2038,9 +2178,11 @@ function frame(): void {
   standAbout(dt);
   if (postureNow.stand > 0 || armAt > 0) {
     const up = postureNow.stand * postureNow.stand * (3 - 2 * postureNow.stand);
+    // (and one on their way to the door goes out of the side of the picture, faster than the arm can turn)
+    const off = postureNow.away * postureNow.away;
     bio.headY += LEFT_BEHIND.up * (up - armAt);
-    bio.headX += LEFT_BEHIND.across * (up - armAt);
-    bio.headScale *= 1 + (followed.near - 1) * up;
+    bio.headX += LEFT_BEHIND.across * (up - armAt) + LEFT_BEHIND.away * off;
+    bio.headScale *= (1 + (followed.near - 1) * up) * (1 - 0.35 * off);
   }
 
   // (they smoke of their own accord while they wait, and not across the middle of an answer)
@@ -2247,6 +2389,7 @@ requestAnimationFrame(frame);
 Object.assign(window, {
   vk: {
     sim,
+    trace: { log: traceLog, view: traceView, show: showTrace },
     eye,
     machine,
     camera,
@@ -2278,6 +2421,13 @@ Object.assign(window, {
     frame,
     // (and the interviews that go wrong, written out: to be played by name, or all of them in turn)
     scenarios: { list: SCENARIOS, run: runScenario, runAll: runScenarios, stop: stopScenarios },
+    // (interviews taken down from the real model: the list, what they come to, and this one as it stands)
+    recordings: {
+      list: RECORDINGS,
+      report: () => separationTable(separation(RECORDINGS)),
+      take: () => interview.takenDown(),
+      save: saveInterview,
+    },
     film: {
       shafts,
       shaftsPass,

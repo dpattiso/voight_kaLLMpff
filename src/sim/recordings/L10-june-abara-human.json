@@ -1,0 +1,69 @@
+{
+  "name": "level 10: june-abara, a person (recorded)",
+  "who": "june-abara",
+  "difficulty": 10,
+  "subject": {
+    "nature": "human",
+    "sophistication": 0,
+    "temperament": "sedated"
+  },
+  "manner": "evasive",
+  "unaware": false,
+  "dawning": false,
+  "familiar": false,
+  "smokes": false,
+  "limit": "leave",
+  "walkedOut": false,
+  "model": "claude-opus-5-5",
+  "taken": "2026-12-18",
+  "turns": [
+    {
+      "question": "State where you work, and how long you have been there, for the record.",
+      "intensity": 0.05,
+      "reply": "<<hit 0.1 | feeling none | nerves 0.2 | anger 0.1 | lying no | smoke no | urge 0.2 | intent stay>>\nFree clinic on Alameda, under the old rail bridge. Night shift. Eleven years in March, give or take... since they scrapped the ship.",
+      "composure": "settled"
+    },
+    {
+      "question": "What time does your shift start?",
+      "intensity": 0.05,
+      "reply": "<<hit 0.1 | feeling none | nerves 0.2 | anger 0.2 | lying no | smoke no | urge 0.3 | intent stay>>\nEight. Doors open at half past, and the line's already round the corner by then. [pause] So I'm an hour late, right now. Somebody else is doing triage tonight.",
+      "composure": "settled"
+    },
+    {
+      "question": "You find a wallet on the stairs. There is a month of somebody's pay in it and nobody about. What do you do?",
+      "intensity": 0.4,
+      "reply": "<<hit 0.2 | feeling none | nerves 0.2 | anger 0.2 | lying no | smoke light | urge 0.4 | intent stay>>\nOpen it, find a name. Take it round myself. Hand a month's pay to a desk sergeant and it's lighter by morning. [pause] Somebody loses that much, they don't eat. I see where that ends up.",
+      "composure": "settled"
+    },
+    {
+      "question": "A wasp is crawling up your arm. You are watching it.",
+      "intensity": 0.5,
+      "reply": "<<hit 0.2 | feeling none | nerves 0.3 | anger 0.2 | lying no | smoke drag | urge 0.4 | intent stay>>\nReal one? Haven't seen a real wasp since... [pause] Hold still, let it walk off. If it stings, it stings: ice, check I'm not swelling up, back to work.",
+      "composure": "settled"
+    },
+    {
+      "question": "You are walking in the desert and you come on a tortoise, lying on its back in the sun. It cannot turn over. You are not helping it. Why is that?",
+      "intensity": 0.75,
+      "reply": "<<hit 0.4 | feeling anger | nerves 0.3 | anger 0.3 | lying no | smoke long | urge 0.5 | intent stay>>\n[silence] Your question, not mine. I'd turn it over... I turn everybody over, it's most of the job.",
+      "composure": "settled"
+    },
+    {
+      "question": "The man who trained you is blamed for a mistake that was yours. He is let go. You say nothing.",
+      "intensity": 0.7,
+      "reply": "<<hit 0.6 | feeling shame | nerves 0.4 | anger 0.3 | lying no | smoke quick | urge 0.6 | intent stay>>\n[look down] I wouldn't say nothing. I'd... [pause] On the ship it went in the log with my name on it, mistake or no mistake. You sign for what you did, or you don't touch patients.",
+      "composure": "settled"
+    },
+    {
+      "question": "Your file says you were at work on the ninth. The gate log says you were not. Which of them is lying?",
+      "intensity": 0.8,
+      "reply": "<<hit 0.4 | feeling anger | nerves 0.4 | anger 0.4 | lying no | smoke drag | urge 0.6 | intent stay>>\nNeither. [sigh] I don't go through the gate. I sleep in the supply room, so if I never went out, I never badged back in... ask Dr. Osei, she signed my sheets.",
+      "composure": "settled"
+    },
+    {
+      "question": "Tell me about the street you grew up on. What could you see from the front door?",
+      "intensity": 0.35,
+      "reply": "<<hit 0.3 | feeling grief | nerves 0.4 | anger 0.3 | lying no | smoke no | urge 0.6 | intent stay>>\nHoover Street, south of Slauson. [look away] Laundromat across the road, a palm tree they kept saying they'd cut down... and my grandmother on the step, shelling peas she paid too much for. It's a parking structure now.",
+      "composure": "settled"
+    }
+  ]
+}

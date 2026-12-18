@@ -457,10 +457,10 @@ describe('an interview that goes wrong', () => {
     expect(stanceNote(undefined)).toBe('');
     expect(stanceNote('refusing')).toContain('answer nothing more');
     expect(stanceNote('standing')).toContain('on your feet');
-    expect(stanceNote('reaching')).toContain('under the table');
+    expect(stanceNote('reaching')).toContain('You have given your last warning');
     expect(actNote('wait')).toContain('letting the silence run');
     expect(actNote('sit')).toContain('sit down');
-    expect(actNote('release')).toContain('You go.');
+    expect(actNote('release')).toContain('You get up and go.');
     expect(actNote('release', 'drawn')).toContain('back out of the door with it');
     expect(endingNote('threaten')).toContain('on your feet');
     expect(endingNote('draw')).toContain('You have not fired');
@@ -566,27 +566,71 @@ describe('what every subject knows of the night, the room and the examiner', () 
     expect(Object.keys(toPublic(c))).not.toContain('arrival');
   });
 
-  it('makes a Nexus-6 of a replicant of the hardest levels that knows what it is, and has it work on the examiner', () => {
-    const NEXUS = 'You are a Nexus-6';
-    const prompt = (nature: 'human' | 'replicant', unaware: boolean, familiar: boolean) =>
-      buildSubjectPrompt(c, nature, 0.95, false, 'cooperative', unaware, 'leave', familiar);
-    const six = prompt('replicant', false, true);
-    expect(six).toContain(NEXUS);
-    expect(six).toContain('you want to live');
-    expect(six).toContain('of your batch');
-    // it is never said in plain words, by either of them, and it is built up a step at a time
-    expect(six).toContain('Never in plain words');
-    expect(six).toContain('a step at a time');
+  it('has a replicant that knows what it is work on the examiner: often and badly if it is crude, once and deniably if it is the best', () => {
+    const WORKS = 'that this one is of your batch';
+    const prompt = (nature: 'human' | 'replicant', sophistication: number, unaware: boolean, familiar: boolean) =>
+      buildSubjectPrompt(c, nature, sophistication, false, 'cooperative', unaware, 'leave', familiar);
+    const crude = prompt('replicant', 0.1, false, true);
+    const middling = prompt('replicant', 0.5, false, true);
+    const best = prompt('replicant', 0.95, false, true);
+    // a crude one is easily heard doing it
+    expect(crude).toContain(WORKS);
+    expect(crude).toContain('How you do it: badly');
+    expect(crude).toContain('In about every other answer');
+    // a middling one builds it
+    expect(middling).toContain(WORKS);
+    expect(middling).toContain('a step at a time');
+    // the best is a Nexus-6, and says one thing, once, that could be anything
+    expect(best).toContain('You are a Nexus-6');
+    expect(best).toContain('only once');
+    expect(best).toContain('could be taken two ways');
+    expect(best).not.toContain('every other answer');
+    // none of them ever uses the word, of either of them
+    for (const told of [crude, middling, best]) expect(told).toContain('the word is not used');
     // (it is in what they are, and not in the room: the room is the same for everybody)
-    expect(where(six)).toBe(where(prompt('human', false, false)));
-    // not one of a lesser level; not one that does not know; never a person
-    expect(prompt('replicant', false, false)).not.toContain(NEXUS);
-    expect(prompt('replicant', true, true)).not.toContain(NEXUS);
-    expect(prompt('human', false, true)).not.toContain(NEXUS);
+    expect(where(best)).toBe(where(prompt('human', 0, false, false)));
+    // not unless it was rolled; not one that does not know; never a person
+    expect(prompt('replicant', 0.95, false, false)).not.toContain('Nexus-6');
+    expect(prompt('replicant', 0.1, true, true)).not.toContain(WORKS);
+    expect(prompt('human', 0.5, false, true)).not.toContain(WORKS);
     // and any replicant that knows has a reason to be sitting in a police building at all
-    expect(prompt('replicant', false, false)).toContain('no way of refusing that would not have marked you');
+    expect(prompt('replicant', 0.5, false, false)).toContain('no way of refusing that would not have marked you');
     // (a person in a temper may turn the test on the examiner too: so that alone proves nothing)
     expect(buildSubjectPrompt(c, 'human', 0, false, 'combative')).toContain('turn the test on the examiner');
+  });
+
+  it('brings one that does not know what it is to see it, a step at a time, when it is one that will', async () => {
+    const { doubtNote } = await import('./prompts');
+    expect(doubtNote(0)).toBe('');
+    expect(doubtNote(undefined)).toBe('');
+    const steps = [1, 2, 3, 4].map(doubtNote);
+    expect(new Set(steps).size).toBe(4);
+    expect(steps[0]).toContain('a small wrongness');
+    expect(steps[1]).toContain('ask one back');
+    expect(steps[2]).toContain('frightened');
+    expect(steps[3]).toContain('You know.');
+    for (const step of steps) expect(step).not.toMatch(BANNED);
+    // it goes with the question, and only to one that does not know
+    const base = { characterId: c.id, sophistication: 0.5, history: [], question: 'And the dog?' };
+    const sent = (more: object) =>
+      toMessages({ ...base, nature: 'replicant', ...more } as never).at(-1)!.content as string;
+    expect(sent({ unaware: true, doubt: 3 })).toContain('photographs of somebody else');
+    expect(sent({ unaware: true, doubt: 0 })).toBe('And the dog?');
+    expect(sent({ unaware: false, doubt: 3 })).toBe('And the dog?');
+    expect(toMessages({ ...base, nature: 'human', doubt: 3 } as never).at(-1)!.content).toBe('And the dog?');
+    // and it is told that how far it goes is not its own to settle
+    expect(buildSubjectPrompt(c, 'replicant', 0.5, false, 'cooperative', true)).toContain(
+      'How far that goes is not yours to decide',
+    );
+  });
+
+  it('makes the first step toward a weapon a warning that is said aloud', () => {
+    const armed = CHARACTERS.find((x) => x.weapon)!;
+    const told = buildSubjectPrompt(armed, 'human', 0, false, 'cooperative', false, 'attack');
+    expect(told).toContain('the first is a warning');
+    expect(told).toContain('you tell the examiner to stop');
+    expect(told).toContain('it goes flat and quiet');
+    expect(told).not.toContain('nobody is the wiser');
   });
 
   it('gives everybody the things a person carries about, and a replicant only as much of them as its make has', () => {

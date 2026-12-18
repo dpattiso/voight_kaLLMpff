@@ -39,6 +39,12 @@ export class Readouts {
   readonly ledTexture: THREE.CanvasTexture;
   /** 2: latency readout and response deltas. 1: latency readout only. 0: raw traces. */
   aidLevel: AidLevel = 2;
+  /**
+   * Whether the lens has the eye: it has, while the subject sits with their eye at it. One who has got up
+   * has taken it away, and the machine says so: its red display reads LOST, and the pupil's strip stops
+   * where it was, marked as no reading at all.
+   */
+  lock = true;
   private readonly pulse: CanvasRenderingContext2D;
   private readonly blush: CanvasRenderingContext2D;
   private readonly led: CanvasRenderingContext2D;
@@ -89,9 +95,10 @@ export class Readouts {
       this.pupilHist.copyWithin(0, 1);
       this.markHist.copyWithin(0, 1);
       this.glareHist.copyWithin(0, 1);
-      this.glareHist[HISTORY - 1] = bio.glare > 0.6 ? 1 : 0; // a flyer's beam, not a passing shadow
+      // (a flyer's beam, not a passing shadow: and no reading is a spoiled one too)
+      this.glareHist[HISTORY - 1] = bio.glare > 0.6 || !this.lock ? 1 : 0;
       this.blushHist[HISTORY - 1] = bio.blush;
-      this.pupilHist[HISTORY - 1] = bio.pupil;
+      this.pupilHist[HISTORY - 1] = this.lock ? bio.pupil : this.pupilHist[HISTORY - 2];
       this.markHist[HISTORY - 1] = this.pendingMark ? 1 : 0;
       this.pendingMark = false;
     }
@@ -276,7 +283,8 @@ export class Readouts {
   private drawLed(count: number, last: StimulusRecord | undefined): void {
     // With aids on the LED reads out the measured latency; without, only the question count.
     let text = '--.--';
-    if (this.aidLevel === 0) text = `Q-${String(count).padStart(2, '0')}`;
+    if (!this.lock) text = 'LOST ';
+    else if (this.aidLevel === 0) text = `Q-${String(count).padStart(2, '0')}`;
     else if (last && last.latency !== null) text = last.latency.toFixed(2).padStart(5, ' ');
     if (text === this.lastLed) return;
     this.lastLed = text;

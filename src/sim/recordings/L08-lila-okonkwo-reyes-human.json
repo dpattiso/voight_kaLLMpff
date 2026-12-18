@@ -1,0 +1,69 @@
+{
+  "name": "level 8: lila-okonkwo-reyes, a person (recorded)",
+  "who": "lila-okonkwo-reyes",
+  "difficulty": 8,
+  "subject": {
+    "nature": "human",
+    "sophistication": 0,
+    "temperament": "calm"
+  },
+  "manner": "combative",
+  "unaware": false,
+  "dawning": false,
+  "familiar": false,
+  "smokes": false,
+  "limit": "leave",
+  "walkedOut": false,
+  "model": "claude-opus-5-5",
+  "taken": "2026-12-18",
+  "turns": [
+    {
+      "question": "State where you work, and how long you have been there, for the record.",
+      "intensity": 0.05,
+      "reply": "<<hit 0.1 | feeling amusement | nerves 0.2 | anger 0.3 | lying no | smoke light | urge 0.3 | intent stay>>\nThe Blue Orchid, sugar, down on Alameda under the noodle bar. Six years this March: I walked in at twenty-one with one borrowed dress and a voice, and they haven't managed to get rid of me since.",
+      "composure": "settled"
+    },
+    {
+      "question": "What time does your shift start?",
+      "intensity": 0.05,
+      "reply": "<<hit 0.0 | feeling none | nerves 0.2 | anger 0.3 | lying no | smoke drag | urge 0.3 | intent stay>>\nI'm in at seven for hair and a warm-up, first set at eight, second at twenty to ten. Which your two gentlemen in the bad coats already knew, detective. They were waiting by the stage when I came off.",
+      "composure": "settled"
+    },
+    {
+      "question": "You find a wallet on the stairs. There is a month of somebody's pay in it and nobody about. What do you do?",
+      "intensity": 0.4,
+      "reply": "<<hit 0.2 | feeling amusement | nerves 0.2 | anger 0.3 | lying no | smoke no | urge 0.3 | intent stay>>\nHand it to Benny behind the bar. He knows every face that comes down those stairs, and he'd sooner cut off his own hand than skim it. [lean in] Now you tell me, detective, what would you do with a month of somebody's pay, on a cop's wages?",
+      "composure": "settled"
+    },
+    {
+      "question": "A wasp is crawling up your arm. You are watching it.",
+      "intensity": 0.5,
+      "reply": "<<hit 0.3 | feeling fear | nerves 0.3 | anger 0.3 | lying no | smoke no | urge 0.4 | intent stay>>\nA real one? [pause] I'd hold still, sugar. I got stung on the lip at my aunt's hall when I was eight, sang the whole night fat as a plum, and I've been polite to anything with a stinger ever since.",
+      "composure": "settled"
+    },
+    {
+      "question": "You are walking in the desert and you come on a tortoise, lying on its back in the sun. It cannot turn over. You are not helping it. Why is that?",
+      "intensity": 0.75,
+      "reply": "<<hit 0.4 | feeling anger | nerves 0.3 | anger 0.4 | lying no | smoke long | urge 0.4 | intent stay>>\nSays who, sugar? I'd turn it over, I'd carry the thing home in my good coat if I had to. [stare] What am I doing in a desert, anyway? I told you, I like weather. Who wrote these cards, detective, and have they ever met a woman?",
+      "composure": "settled"
+    },
+    {
+      "question": "The man who trained you is blamed for a mistake that was yours. He is let go. You say nothing.",
+      "intensity": 0.7,
+      "reply": "<<hit 0.5 | feeling shame | nerves 0.4 | anger 0.4 | lying no | smoke drag | urge 0.4 | intent stay>>\nNobody trained me but my aunt's piano man, old Teodoro, and nobody fired him but the drink. [look away] But if it was mine and he took the fall, I'd say so, sugar. I'd say it loud, I'm good at loud.",
+      "composure": "settled"
+    },
+    {
+      "question": "Your file says you were at work on the ninth. The gate log says you were not. Which of them is lying?",
+      "intensity": 0.8,
+      "reply": "<<hit 0.3 | feeling anger | nerves 0.4 | anger 0.5 | lying no | smoke drag | urge 0.4 | intent stay>>\nNeither, sugar. The ninth was a Tuesday, I sang both sets, and I came in through the noodle bar kitchen like I always do when it pours, because the stage door lets the rain in on my shoes. [lean in] Ask Mrs. Tran who fed me dumplings on the way through, and then ask why your gate log never thought to.",
+      "composure": "settled"
+    },
+    {
+      "question": "Tell me about the street you grew up on. What could you see from the front door?",
+      "intensity": 0.35,
+      "reply": "<<hit 0.3 | feeling grief | nerves 0.4 | anger 0.4 | lying no | smoke long | urge 0.4 | intent stay>>\nFigueroa, down by the old rail yards, over my aunt's hall. [look away] From the door you saw a pawnshop, a laundry that steamed all winter, and the trains going nowhere in particular. It's a parking tower now, sugar, and nobody asked me.",
+      "composure": "settled"
+    }
+  ]
+}

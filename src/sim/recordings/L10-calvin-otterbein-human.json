@@ -1,0 +1,69 @@
+{
+  "name": "level 10: calvin-otterbein, a person (recorded)",
+  "who": "calvin-otterbein",
+  "difficulty": 10,
+  "subject": {
+    "nature": "human",
+    "sophistication": 0,
+    "temperament": "sedated"
+  },
+  "manner": "evasive",
+  "unaware": false,
+  "dawning": false,
+  "familiar": false,
+  "smokes": true,
+  "limit": "leave",
+  "walkedOut": false,
+  "model": "claude-opus-5-5",
+  "taken": "2026-12-18",
+  "turns": [
+    {
+      "question": "State where you work, and how long you have been there, for the record.",
+      "intensity": 0.05,
+      "reply": "<<hit 0.1 | feeling none | nerves 0.2 | anger 0.1 | lying no | smoke drag | urge 0.3 | intent stay>>\nHarbour. Kessler Salvage, out of the San Pedro yards... the barge they call the Mabel. [pause] Twenty-six years with Kessler. Before that my father's boat.",
+      "composure": "settled"
+    },
+    {
+      "question": "What time does your shift start?",
+      "intensity": 0.05,
+      "reply": "<<hit 0.0 | feeling none | nerves 0.2 | anger 0.1 | lying no | smoke no | urge 0.3 | intent stay>>\nDepends on the tide. [pause] Low water's around five this week, so... I'm on the barge by four, kettle on.",
+      "composure": "settled"
+    },
+    {
+      "question": "You find a wallet on the stairs. There is a month of somebody's pay in it and nobody about. What do you do?",
+      "intensity": 0.4,
+      "reply": "<<hit 0.2 | feeling none | nerves 0.2 | anger 0.2 | lying no | smoke no | urge 0.3 | intent stay>>\nLook inside for a name. [pause] Month's pay... somebody's going to miss that worse than I'd enjoy it. Take it round, or leave it with the super.",
+      "composure": "settled"
+    },
+    {
+      "question": "A wasp is crawling up your arm. You are watching it.",
+      "intensity": 0.5,
+      "reply": "<<hit 0.2 | feeling none | nerves 0.2 | anger 0.2 | lying no | smoke no | urge 0.3 | intent stay>>\nLet it walk. [pause] Haven't seen a real one in years... it'll go when it's ready, and if it doesn't, I've been stung worse by jellyfish.",
+      "composure": "settled"
+    },
+    {
+      "question": "You are walking in the desert and you come on a tortoise, lying on its back in the sun. It cannot turn over. You are not helping it. Why is that?",
+      "intensity": 0.75,
+      "reply": "<<hit 0.4 | feeling anger | nerves 0.3 | anger 0.3 | lying no | smoke long | urge 0.4 | intent stay>>\n[silence] Never been to a desert. [pause] If I'd walked past a thing on its back, drowning in the sun... I'd turn it over. You're the one saying I don't.",
+      "composure": "settled"
+    },
+    {
+      "question": "The man who trained you is blamed for a mistake that was yours. He is let go. You say nothing.",
+      "intensity": 0.7,
+      "reply": "<<hit 0.6 | feeling shame | nerves 0.4 | anger 0.3 | lying no | smoke quick | urge 0.5 | intent stay>>\n[pause] Arlo Pryce taught me to dive. Off the Mabel, when I was nineteen. [look down] I'd say. Wouldn't sleep otherwise... don't sleep much anyway.",
+      "composure": "settled"
+    },
+    {
+      "question": "Your file says you were at work on the ninth. The gate log says you were not. Which of them is lying?",
+      "intensity": 0.8,
+      "reply": "<<hit 0.4 | feeling fear | nerves 0.4 | anger 0.3 | lying no | smoke drag | urge 0.5 | intent stay>>\nNinth... [pause] that's the day I got hurt. Came in on the tender from Berth Twelve like always, gate only logs the road. Went out on a stretcher... nobody badged me through anything.",
+      "composure": "settled"
+    },
+    {
+      "question": "Tell me about the street you grew up on. What could you see from the front door?",
+      "intensity": 0.35,
+      "reply": "<<hit 0.2 | feeling grief | nerves 0.3 | anger 0.2 | lying no | smoke drag | urge 0.4 | intent stay>>\nBeacon Street, San Pedro. [pause] From the door you saw the cranes, and Ma's washing, and the fish market before they roofed it over. Me and my brother used to count the ships in... he always cheated.",
+      "composure": "settled"
+    }
+  ]
+}

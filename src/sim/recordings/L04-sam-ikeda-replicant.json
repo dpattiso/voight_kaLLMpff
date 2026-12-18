@@ -1,0 +1,69 @@
+{
+  "name": "level 4: sam-ikeda, a replicant (recorded)",
+  "who": "sam-ikeda",
+  "difficulty": 4,
+  "subject": {
+    "nature": "replicant",
+    "sophistication": 0.5955973085967351,
+    "temperament": "nervous"
+  },
+  "manner": "evasive",
+  "unaware": true,
+  "dawning": false,
+  "familiar": false,
+  "smokes": true,
+  "limit": "leave",
+  "walkedOut": false,
+  "model": "claude-opus-5-5",
+  "taken": "2026-12-18",
+  "turns": [
+    {
+      "question": "State where you work, and how long you have been there, for the record.",
+      "intensity": 0.05,
+      "reply": "<<hit 0.1 | feeling none | nerves 0.3 | anger 0.1 | lying no | smoke drag | urge 0.4 | intent stay>>\nKosmo Arcade, under the Ninth Street monorail, the all-night one with the busted neon cat. Coming up three years in February. Look, if this is about the fine, I can pay it Friday, okay?",
+      "composure": "settled"
+    },
+    {
+      "question": "What time does your shift start?",
+      "intensity": 0.05,
+      "reply": "<<hit 0.0 | feeling none | nerves 0.3 | anger 0.1 | lying no | smoke no | urge 0.4 | intent stay>>\nEight. Eight at night till eight in the morning, which, by the way, I'm missing right now. Benny's covering, and he can't fix a coin jam to save his life.",
+      "composure": "settled"
+    },
+    {
+      "question": "You find a wallet on the stairs. There is a month of somebody's pay in it and nobody about. What do you do?",
+      "intensity": 0.4,
+      "reply": "<<hit 0.2 | feeling amusement | nerves 0.3 | anger 0.1 | lying no | smoke no | urge 0.4 | intent stay>>\nYeah, no, I'm not gonna pretend I don't count it first. [pause] Then I find the guy, 'cause a month's pay is a month's rent, and I know what getting locked out feels like.",
+      "composure": "settled"
+    },
+    {
+      "question": "A wasp is crawling up your arm. You are watching it.",
+      "intensity": 0.5,
+      "reply": "<<hit 0.3 | feeling fear | nerves 0.4 | anger 0.1 | lying no | smoke quick | urge 0.5 | intent stay>>\nWhere'd a wasp even come from in this city? [pause] I'd flick it off, I guess. Hard. Then probably feel kinda dumb about it.",
+      "composure": "settled"
+    },
+    {
+      "question": "You are walking in the desert and you come on a tortoise, lying on its back in the sun. It cannot turn over. You are not helping it. Why is that?",
+      "intensity": 0.75,
+      "reply": "<<hit 0.4 | feeling anger | nerves 0.5 | anger 0.3 | lying no | smoke long | urge 0.5 | intent stay>>\nWhat do you mean I'm not helping it? [stare] Who says I'm not? It's a tortoise, it can't flip itself, so you flip it. That's just, like, the correct thing to do.",
+      "composure": "settled"
+    },
+    {
+      "question": "The man who trained you is blamed for a mistake that was yours. He is let go. You say nothing.",
+      "intensity": 0.7,
+      "reply": "<<hit 0.6 | feeling shame | nerves 0.6 | anger 0.3 | lying no | smoke quick | urge 0.6 | intent stay>>\n[look down] That's... nah. Ray taught me every cabinet in that place, I wouldn't just sit there while he got canned for my screw-up. [pause] Why, is somebody saying I did?",
+      "composure": "settled"
+    },
+    {
+      "question": "Your file says you were at work on the ninth. The gate log says you were not. Which of them is lying?",
+      "intensity": 0.8,
+      "reply": "<<hit 0.5 | feeling fear | nerves 0.6 | anger 0.4 | lying no | smoke long | urge 0.6 | intent stay>>\nThe ninth... that's last Tuesday? [pause] I was there, I'm always there, I came in the side by the loading bay 'cause the front gate reader's been fried for like a month. So, the gate log, I guess.",
+      "composure": "settled"
+    },
+    {
+      "question": "Tell me about the street you grew up on. What could you see from the front door?",
+      "intensity": 0.35,
+      "reply": "<<hit 0.4 | feeling grief | nerves 0.6 | anger 0.3 | lying no | smoke drag | urge 0.6 | intent stay>>\n[look away] Kessler Street, out past the Seventy-Second Street cooling towers. From our door you saw the Lucky Fortune laundry across the way, the one with the steam always coming out the vent, and old Mrs. Tran's noodle cart on the corner, eighty cents a bowl back then. Why, you gonna go check?",
+      "composure": "settled"
+    }
+  ]
+}

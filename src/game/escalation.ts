@@ -20,8 +20,9 @@ import type { Composure } from './patience';
 
 /**
  * How things stand across the table: in the chair and answering; in the chair and answering nothing;
- * a hand gone inside the coat, under the table; on their feet over the table; a weapon out; gone from
- * the room; the weapon used.
+ * a last warning given, with a hand gone to what they have (reaching); on their feet over the table; a
+ * weapon out; gone from the room; the weapon used. None of it is seen: the subject is out of the
+ * picture. It is heard, said, and shown by the machine.
  */
 export type Stance = 'seated' | 'refusing' | 'reaching' | 'standing' | 'drawn' | 'gone' | 'fired';
 export const STANCES: Stance[] = ['seated', 'refusing', 'reaching', 'standing', 'drawn', 'gone', 'fired'];
@@ -143,11 +144,11 @@ export function open(act: Act, stance: Stance): boolean {
   return stance === 'standing' || stance === 'drawn';
 }
 
-/** How each stance reads, to somebody across the table. Nothing, for a hand under the table: that has to be seen. */
+/** How each stance reads, to somebody across the table. */
 export const STANCE_READS: Record<Stance, string> = {
   seated: '',
   refusing: 'refusing to answer',
-  reaching: '',
+  reaching: 'dangerous',
   standing: 'on their feet',
   drawn: 'has a weapon on you',
   gone: 'walked out',

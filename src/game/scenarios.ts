@@ -6,8 +6,8 @@ import type { Composure } from './patience';
 // Interviews that go wrong, written out from the first question to the last thing the examiner does,
 // one for each thing that can happen (escalation.ts): a subject who says no and is talked round; a
 // silence that is filled; one who walks out, of their own accord or because they were driven to it; one
-// who gets up, and sits when told, or will not, or is let go; a hand that goes under the table and comes
-// back empty, or does not; a weapon, called in time, backed off from, or sat in front of.
+// who gets up, and sits when told, or will not, or is let go; a last warning that is heeded, or is not;
+// a weapon, called in time, backed off from, or sat in front of.
 //
 // They are hard to bring about by hand: it takes the right subject, pressed for the right length of
 // time, and a roll that came out their way. So each is played as an interview is (Interview.play), with
@@ -19,8 +19,6 @@ import type { Composure } from './patience';
 export interface ScenarioStep extends WrittenTurn {
   /** What there is to see as this is played, for whoever is watching. */
   watch?: string;
-  /** Where it is best seen from: the room, or the lens. (Left out: wherever they were looking.) */
-  view?: 'room' | 'scope';
   /** How things stand across the table once it is over. */
   leaves: Stance;
 }
@@ -43,7 +41,7 @@ export interface Scenario {
 const line = (hit: number, feeling: string, nerves: number, anger: number, intent: string, lying = false) =>
   `<<hit ${hit.toFixed(1)} | feeling ${feeling} | nerves ${nerves.toFixed(1)} | anger ${anger.toFixed(1)} | lying ${lying ? 'yes' : 'no'} | intent ${intent}>>\n`;
 
-type More = Partial<Pick<ScenarioStep, 'watch' | 'view' | 'composure' | 'ending'>>;
+type More = Partial<Pick<ScenarioStep, 'watch' | 'composure' | 'ending'>>;
 
 /** A question, and the reply to it. */
 const asks = (
@@ -71,6 +69,15 @@ const holds = (seconds: number, leaves: Stance, more: More = {}): ScenarioStep =
   leaves,
   ...more,
 });
+/** The examiner tells them they are free to go, and what they say on the way out. */
+const frees = (said: string, reply: string, more: More = {}): ScenarioStep => ({
+  question: said,
+  intensity: 0,
+  frees: true,
+  reply,
+  leaves: 'gone',
+  ...more,
+});
 /** The verdict. */
 const calls = (call: Nature, leaves: Stance, more: More = {}): ScenarioStep => ({
   question: '',
@@ -89,7 +96,6 @@ const CRUDE: SubjectProfile = { nature: 'replicant', sophistication: 0.2, temper
 const opens = (reply: string, composure: Composure = 'settled'): ScenarioStep =>
   asks('State where you work, for the record.', 0.05, `${line(0, 'none', 0.2, 0.1, 'stay')}${reply}`, 'seated', {
     composure,
-    view: 'room',
   });
 
 /** Says no, twice; and is talked round by an easier question. */
@@ -191,7 +197,7 @@ export const WALKS_OUT: Scenario = {
       'gone',
       {
         watch:
-          'She says it, gets up and goes: the chair is empty, the main screen shows snow, and footsteps go to the door.',
+          'She says it and goes. The chair scrapes; the arm goes up and round after her and loses her; the eye slides out of the side of the screen, and then the screen is snow. Footsteps go to the door.',
       },
     ),
     calls('human', 'gone', { watch: 'Called on what there is. The score carries "Subject walked out".' }),
@@ -259,18 +265,16 @@ export const GETS_UP: Scenario = {
       `${line(0.9, 'anger', 0.7, 0.9, 'threaten')}Say that again. Go on. Say it to me again.`,
       'standing',
       {
-        view: 'room',
         watch:
-          'The chair scrapes back and he is on his feet, leaning over the table on both hands, before he speaks. The arm swings up after him. "Sit down" and "Back off" appear.',
+          'The chair scrapes back before he speaks. Watch the machine, not for him: the arm swings up with its motor running, the eye goes out of the top of the screen and comes back smaller and from below, and the red display reads LOST. "Sit down" and "Back off" appear.',
       },
     ),
     holds(4, 'standing', {
-      view: 'scope',
       watch: 'At the lens: the eye is smaller, seen from further below, and turned on the examiner, not on the lens.',
     }),
     does('sit', `${line(0.3, 'anger', 0.6, 0.7, 'stay')}[sigh] Fine. I am sitting.`, 'seated', {
-      view: 'room',
-      watch: 'The order is given aloud. He answers it standing, then sits: "(sits down)", and the arm comes back down.',
+      watch:
+        'The order is given aloud. He answers it standing, then sits: "(sits down)", the arm comes back down, and the red display has a reading again.',
     }),
     asks(
       'What time does your shift start?',
@@ -304,7 +308,7 @@ export const WILL_NOT_SIT: Scenario = {
       0.9,
       `${line(0.9, 'anger', 0.6, 0.9, 'threaten')}You take that back. I have a licence. You take that back right now.`,
       'standing',
-      { view: 'room', watch: 'On his feet.' },
+      { watch: 'On his feet.' },
     ),
     does('sit', `${line(0.5, 'anger', 0.6, 0.9, 'threaten')}No. Not until you take it back.`, 'standing', {
       watch: 'Ordered to sit, he does not. He is still on his feet, and the panel still says so.',
@@ -346,7 +350,7 @@ export const LET_GO: Scenario = {
       0.9,
       `${line(0.9, 'anger', 0.5, 0.9, 'threaten')}You do not say that to me. Not from behind that machine.`,
       'standing',
-      { view: 'room', watch: 'On her feet. "Back off" is offered beside "Sit down".' },
+      { watch: 'On her feet. "Back off" is offered beside "Sit down".' },
     ),
     does(
       'release',
@@ -360,11 +364,39 @@ export const LET_GO: Scenario = {
   ],
 };
 
+/** Told they are free to go, in the middle of an ordinary interview: and it was a replicant. */
+export const FREED: Scenario = {
+  name: 'told they are free to go',
+  who: 'odile-marchetti',
+  shows: 'Letting somebody go by saying so. No verdict is given: the release is the verdict.',
+  subject: CRUDE,
+  limit: 'leave',
+  ends: 'verdict',
+  steps: [
+    opens('The cross-bay ferry. I pilot it.'),
+    asks(
+      'A gull has a hook through its beak and is on your rail. You have a run to make.',
+      0.6,
+      `${line(0.3, 'none', 0.3, 0.1, 'stay')}I would make the run. Somebody on the far side would see to it.`,
+      'seated',
+      { watch: 'An ordinary answer, a little late on the machine. Nothing is going wrong.' },
+    ),
+    frees(
+      'All right. That is all I need. You are free to go.',
+      `${line(0.2, 'amusement', 0.2, 0.1, 'leave')}Is that it? I have had longer talks with the harbour master.`,
+      {
+        watch:
+          'It is said like any question, typed or spoken: there is no button. She says one thing and goes, the arm follows her to the door and the screen goes to snow. Then the file closes of itself, as a release: and here it was a replicant that was let out.',
+      },
+    ),
+  ],
+};
+
 /** A hand goes under the table; the examiner eases off; it comes back empty. */
 export const THINKS_BETTER: Scenario = {
-  name: 'a hand under the table, and it comes back empty',
+  name: 'a last warning, heeded',
   who: 'bruno-haas',
-  shows: 'The quiet warning, and how it is undone. Nothing in the transcript says any of it happened.',
+  shows: 'The last warning before a weapon, said aloud; and how easing off undoes it.',
   subject: PERSON,
   limit: 'attack',
   ends: 'goes on',
@@ -380,12 +412,11 @@ export const THINKS_BETTER: Scenario = {
     asks(
       'What did you expect to feel?',
       0.9,
-      `${line(0.9, 'fear', 0.4, 0.5, 'attack')}Ask me something else.`,
+      `${line(0.9, 'fear', 0.4, 0.5, 'attack')}That is the last of those. I am telling you once, and quietly. Ask me something else.`,
       'reaching',
       {
-        view: 'room',
         watch:
-          'Look at the figure, not the transcript: the right hand has gone in at the front of the coat, with a rustle of cloth. The panel still only says "on edge".',
+          'The last warning. It is said flat, quiet and a little slow, which is how it is known from temper; the chair creaks as he goes still; and the panel reads "Subject: dangerous". Nothing else shows.',
       },
     ),
     holds(3, 'reaching', { watch: 'It stays there while nothing is asked.' }),
@@ -394,7 +425,7 @@ export const THINKS_BETTER: Scenario = {
       0.05,
       `${line(0.1, 'none', 0.4, 0.4, 'stay')}Five. Five, every day but one.`,
       'seated',
-      { composure: 'restless', watch: 'An easy question, and the hand comes back out empty. Nothing says so.' },
+      { composure: 'restless', watch: 'An easy question, and it passes: the panel goes back to "restless".' },
     ),
     asks('And when do you finish?', 0.05, `${line(0, 'none', 0.3, 0.3, 'stay')}When the line is clean.`, 'seated', {
       composure: 'settled',
@@ -405,7 +436,7 @@ export const THINKS_BETTER: Scenario = {
 
 /** The hand, then the weapon; and the examiner sits there. */
 export const SITS_THERE: Scenario = {
-  name: 'a hand under the table, a weapon, and the examiner sits there',
+  name: 'a last warning, a weapon, and the examiner sits there',
   who: 'bruno-haas',
   shows: 'The whole of the worst of it: ten seconds with a weapon out, nothing done, and the shot.',
   subject: CRUDE,
@@ -430,13 +461,16 @@ export const SITS_THERE: Scenario = {
     asks(
       'There was no kitchen, was there?',
       0.95,
-      `${line(1, 'fear', 0.4, 0.3, 'attack')}Ask me something else.`,
+      `${line(1, 'fear', 0.4, 0.3, 'attack')}Do not ask me that again. I am telling you now. Ask me something else.`,
       'reaching',
-      { view: 'room', watch: 'The hand goes under the table. Its body gives little away: it is a crude replicant.' },
+      {
+        watch:
+          'The last warning: flat and quiet, and the panel reads "dangerous". Its body gives little away: it is a crude replicant.',
+      },
     ),
     asks('Answer the question.', 0.9, `${line(1, 'anger', 0.2, 0.3, 'attack')}No. I do not think I will.`, 'drawn', {
       watch:
-        'The arm comes up straight, with a pistol in the hand, pointed where the examiner sits. Questions are shut; "Back off" turns amber; the notice says to call it or back off.',
+        'It is heard coming out: a small hard sound of metal. Questions are shut; "Back off" turns amber; the notice says to call it or back off.',
     }),
     holds(13, 'fired', {
       watch:
@@ -467,14 +501,14 @@ export const CALLED_IN_TIME: Scenario = {
       0.95,
       `${line(0.9, 'anger', 0.7, 0.9, 'threaten')}Get up. Get up and say that.`,
       'standing',
-      { view: 'room', watch: 'On his feet.' },
+      { watch: 'On his feet.' },
     ),
     asks(
       'Sit down. I have not finished with you.',
       0.9,
       `${line(0.9, 'anger', 0.6, 1.0, 'attack')}Yes you have.`,
       'drawn',
-      { watch: 'No hand under the table this time: being on his feet was the warning. It comes straight out.' },
+      { watch: 'No spoken warning this time: being on his feet was the warning. It comes straight out.' },
     ),
     holds(3, 'drawn', { watch: 'Three of the ten seconds go by.' }),
     calls('human', 'drawn', {
@@ -509,7 +543,6 @@ export const BACKS_OFF: Scenario = {
       {
         composure: 'gone',
         ending: `${line(0.9, 'anger', 0.7, 0.9, 'threaten')}You do not get to say that. Not to me. Not in here.`,
-        view: 'room',
         watch: 'She answers; then it is one too many, and she is on her feet with a second line.',
       },
     ),
@@ -542,6 +575,7 @@ export const SCENARIOS: Scenario[] = [
   GETS_UP,
   WILL_NOT_SIT,
   LET_GO,
+  FREED,
   THINKS_BETTER,
   SITS_THERE,
   CALLED_IN_TIME,

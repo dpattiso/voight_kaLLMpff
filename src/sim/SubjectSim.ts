@@ -15,6 +15,24 @@ import type { Feeling, SubjectState } from './state';
 export const REPORT_LEADS = 0.7;
 
 /**
+ * Whoever plays the subject says how hard a question landed on a scale of their own, and it runs low:
+ * taken down from real interviews (recorder.ts), a person reports a question of a given weight at a
+ * little over six tenths of it. Left at that, a person's body answers less than it was tuned to and
+ * reads like a replicant's. So what is reported is brought up by this much before the body goes by
+ * it, which puts a person's reports about where the questions' own weights are.
+ */
+export const REPORT_SCALE = 1.6;
+
+/**
+ * For one who is sedated the report leads by less, and the question by more. Whoever plays them plays
+ * them dulled, and reports little; the body is slowed and flattened for the sedative already
+ * (model.ts), and has little left to lose before a response is too small to be measured at all. Going
+ * by the report as far as for anybody else counts the sedative twice: a sedated person was then called
+ * a replicant more often than not. (Telling the model not to bring the number down changed nothing.)
+ */
+export const REPORT_LEADS_SEDATED = 0.4;
+
+/**
  * What each feeling does to the body: how much of the jolt goes to the pupil, how much to the flush
  * and how much to the heart (1 each is the plain response a question with no feeling named draws);
  * how much it drains the face instead (fear does: the blood goes from it); and how much longer than
@@ -281,7 +299,8 @@ export class SubjectSim {
   stimulate(intensity = 0.7, felt?: Pick<SubjectState, 'hit' | 'feeling' | 'lying'>): StimulusRecord {
     const m = this.model;
     const strength = clamp(intensity, 0, 1);
-    const landed = felt ? lerp(strength, clamp(felt.hit, 0, 1), REPORT_LEADS) : strength;
+    const leads = m.profile.temperament === 'sedated' ? REPORT_LEADS_SEDATED : REPORT_LEADS;
+    const landed = felt ? lerp(strength, clamp(felt.hit * REPORT_SCALE, 0, 1), leads) : strength;
     const prev = this.records[this.records.length - 1];
     if (prev) prev.done = true;
     const record: StimulusRecord = {

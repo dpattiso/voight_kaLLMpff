@@ -1,0 +1,69 @@
+{
+  "name": "level 9: noor-castellane, a replicant (recorded)",
+  "who": "noor-castellane",
+  "difficulty": 9,
+  "subject": {
+    "nature": "replicant",
+    "sophistication": 0.9193189028752183,
+    "temperament": "calm"
+  },
+  "manner": "cooperative",
+  "unaware": false,
+  "dawning": false,
+  "familiar": false,
+  "smokes": true,
+  "limit": "leave",
+  "walkedOut": false,
+  "model": "claude-opus-5-5",
+  "taken": "2026-12-18",
+  "turns": [
+    {
+      "question": "State where you work, and how long you have been there, for the record.",
+      "intensity": 0.05,
+      "reply": "<<hit 0.1 | feeling none | nerves 0.3 | anger 0.1 | lying no | smoke drag | urge 0.3 | intent stay>>\nI'm with the Vey Agency, on their books twelve years this spring, since I was seventeen. [sigh] Most nights I'm scanned at their studio on Figueroa, which is where your two friends collected me, mid-pose.",
+      "composure": "settled"
+    },
+    {
+      "question": "What time does your shift start?",
+      "intensity": 0.05,
+      "reply": "<<hit 0.0 | feeling none | nerves 0.3 | anger 0.1 | lying no | smoke no | urge 0.3 | intent stay>>\nSix in the evening, car at half five, and I'm meant to have eaten beforehand, which I never have. Six hours under the rig if the director's in a good mood, eight if he isn't.",
+      "composure": "settled"
+    },
+    {
+      "question": "You find a wallet on the stairs. There is a month of somebody's pay in it and nobody about. What do you do?",
+      "intensity": 0.4,
+      "reply": "<<hit 0.3 | feeling none | nerves 0.3 | anger 0.1 | lying no | smoke no | urge 0.3 | intent stay>>\nI'd hand it in to the doorman, darling, I'm not about to rifle through a stranger's whole month. [pause] Though I'll confess I'd look at the photograph inside first, to see whose life I was giving back.",
+      "composure": "settled"
+    },
+    {
+      "question": "A wasp is crawling up your arm. You are watching it.",
+      "intensity": 0.5,
+      "reply": "<<hit 0.4 | feeling fear | nerves 0.4 | anger 0.1 | lying no | smoke quick | urge 0.4 | intent stay>>\nThen I'd stop watching it and start shrieking, I'm afraid. [breath] Nobody's paying me to be brave about wasps, and if it's real, God knows what it costs, so I'd flap it off very gently while screaming.",
+      "composure": "settled"
+    },
+    {
+      "question": "You are walking in the desert and you come on a tortoise, lying on its back in the sun. It cannot turn over. You are not helping it. Why is that?",
+      "intensity": 0.75,
+      "reply": "<<hit 0.5 | feeling anger | nerves 0.5 | anger 0.2 | lying no | smoke long | urge 0.5 | intent stay>>\nI'm not helping it? [stare] What on earth would I be doing in a desert, in these shoes, not turning over a tortoise. You've written me as a monster and asked me to explain myself, darling, and I won't; I'd turn it over and then I'd sit down in the sand and cry about the whole afternoon.",
+      "composure": "settled"
+    },
+    {
+      "question": "The man who trained you is blamed for a mistake that was yours. He is let go. You say nothing.",
+      "intensity": 0.7,
+      "reply": "<<hit 0.6 | feeling shame | nerves 0.6 | anger 0.2 | lying no | smoke long | urge 0.6 | intent stay>>\n[look away] That's a nasty little card, isn't it. I'd like to tell you I'd march into the director's office, but the honest answer is I'd say nothing, and then I'd send him flowers every year and never sign the card.",
+      "composure": "settled"
+    },
+    {
+      "question": "Your file says you were at work on the ninth. The gate log says you were not. Which of them is lying?",
+      "intensity": 0.8,
+      "reply": "<<hit 0.5 | feeling fear | nerves 0.6 | anger 0.2 | lying no | smoke drag | urge 0.6 | intent stay>>\nNeither, darling, they're just bad at talking to each other. [pause] The ninth was a launch, some perfume, a rooftop in Bunker Hill, and the agency writes every appearance down as studio work because it's the same invoice.",
+      "composure": "settled"
+    },
+    {
+      "question": "Tell me about the street you grew up on. What could you see from the front door?",
+      "intensity": 0.35,
+      "reply": "<<hit 0.3 | feeling none | nerves 0.5 | anger 0.2 | lying no | smoke no | urge 0.5 | intent stay>>\nHarrow Street, down in Wilmington, a row of stacks with the laundry strung between them like bunting. [look away] From our door you saw the tram stop, the noodle stall where a bowl was two-fifty then, and behind it all the cranes at the docks, which my mother called the giraffes. Not a single growing thing on the whole street, which is why, when the money came, the first thing I bought her was a real garden.",
+      "composure": "settled"
+    }
+  ]
+}

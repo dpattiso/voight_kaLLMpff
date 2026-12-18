@@ -1,0 +1,69 @@
+{
+  "name": "level 7: lucian-varga, a person (recorded)",
+  "who": "lucian-varga",
+  "difficulty": 7,
+  "subject": {
+    "nature": "human",
+    "sophistication": 0,
+    "temperament": "guarded"
+  },
+  "manner": "combative",
+  "unaware": false,
+  "dawning": false,
+  "familiar": false,
+  "smokes": true,
+  "limit": "leave",
+  "walkedOut": false,
+  "model": "claude-opus-5-5",
+  "taken": "2026-12-18",
+  "turns": [
+    {
+      "question": "State where you work, and how long you have been there, for the record.",
+      "intensity": 0.05,
+      "reply": "<<hit 0.1 | feeling none | nerves 0.3 | anger 0.2 | lying no | smoke drag | urge 0.3 | intent stay>>\nThe Polytechnic, down on Figueroa: philosophy faculty, memory ethics, which is a grand title for a room that seats ninety and rarely holds thirty. Nineteen years this January, and before that eleven in neurology at County General, if the record has an appetite for that sort of thing.",
+      "composure": "settled"
+    },
+    {
+      "question": "What time does your shift start?",
+      "intensity": 0.05,
+      "reply": "<<hit 0.1 | feeling amusement | nerves 0.3 | anger 0.2 | lying no | smoke no | urge 0.3 | intent stay>>\nShift. [pause] Lecturers don't have shifts, Officer, we have timetables, which are shifts with pretensions. Mondays and Wednesdays I'm on at six in the evening, Room 4C, two hours; tonight's ran to ten past eight, and your car was at the kerb by the time I had my coat on.",
+      "composure": "settled"
+    },
+    {
+      "question": "You find a wallet on the stairs. There is a month of somebody's pay in it and nobody about. What do you do?",
+      "intensity": 0.4,
+      "reply": "<<hit 0.2 | feeling amusement | nerves 0.3 | anger 0.2 | lying no | smoke drag | urge 0.3 | intent stay>>\nI hand it in, Officer, with a faint and entirely unearned glow of virtue. Though I notice your question assumes the test is whether I'd keep it, when the more interesting one is whether I'd look at the photographs inside first. [pause] I would, as it happens; I always do.",
+      "composure": "settled"
+    },
+    {
+      "question": "A wasp is crawling up your arm. You are watching it.",
+      "intensity": 0.5,
+      "reply": "<<hit 0.3 | feeling fear | nerves 0.4 | anger 0.3 | lying no | smoke quick | urge 0.4 | intent stay>>\nI keep very still and let it make up its mind, which is more courtesy than I'm being shown in this chair. [stare] Though I'd like to know where you found a wasp in this city, Officer; I haven't seen a live one since I was a boy in Pasadena, and that one stung me on the wrist, here, so you may take my stillness as experience rather than virtue.",
+      "composure": "settled"
+    },
+    {
+      "question": "You are walking in the desert and you come on a tortoise, lying on its back in the sun. It cannot turn over. You are not helping it. Why is that?",
+      "intensity": 0.75,
+      "reply": "<<hit 0.4 | feeling anger | nerves 0.4 | anger 0.3 | lying no | smoke long | urge 0.5 | intent stay>>\nBecause you've told me I'm not, Officer; the question has already done my sinning for me and now wants a motive. [pause] If I must supply one: I'd be standing there deciding whether it's real or one of those manufactured ones the zoos sell, as if that should change the arithmetic, and I'd turn it over all the same.",
+      "composure": "settled"
+    },
+    {
+      "question": "The man who trained you is blamed for a mistake that was yours. He is let go. You say nothing.",
+      "intensity": 0.7,
+      "reply": "<<hit 0.6 | feeling shame | nerves 0.5 | anger 0.3 | lying no | smoke long | urge 0.5 | intent stay>>\n[look away] The man who trained me was Abel Kessler, at County, and he retired with his name intact, so your hypothetical misses by a whisker. But I've sat in a meeting while a junior took the blame for a dosage I'd signed off, and I let the silence do its work. I wrote a chapter about guilt afterwards; it was very well reviewed.",
+      "composure": "settled"
+    },
+    {
+      "question": "Your file says you were at work on the ninth. The gate log says you were not. Which of them is lying?",
+      "intensity": 0.8,
+      "reply": "<<hit 0.3 | feeling anger | nerves 0.5 | anger 0.4 | lying no | smoke drag | urge 0.5 | intent stay>>\nNeither, I should think, Officer; documents don't lie, they merely disagree, which is more than can be said for the people who keep them. The ninth was a Tuesday, I don't teach on Tuesdays, and if I went in at all it was to collect papers, through the library entrance on Hope Street, which has no gate and therefore no opinion. [lean in] Now you tell me: who has been reading my gate log, and why?",
+      "composure": "settled"
+    },
+    {
+      "question": "Tell me about the street you grew up on. What could you see from the front door?",
+      "intensity": 0.35,
+      "reply": "<<hit 0.3 | feeling grief | nerves 0.5 | anger 0.3 | lying no | smoke drag | urge 0.5 | intent stay>>\nMarengo Avenue, in Pasadena, a narrow green house with a porch that sagged on the left. [look away] From the front door you saw a pepper tree, Mrs Okafor's washing, and on a clear day the San Gabriels, which I'm told are still there, though I haven't seen them since the sky closed over. It's a car park now; I went back once, in about 'thirty-one, and wished I hadn't.",
+      "composure": "settled"
+    }
+  ]
+}

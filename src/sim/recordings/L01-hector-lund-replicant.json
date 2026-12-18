@@ -1,0 +1,69 @@
+{
+  "name": "level 1: hector-lund, a replicant (recorded)",
+  "who": "hector-lund",
+  "difficulty": 1,
+  "subject": {
+    "nature": "replicant",
+    "sophistication": 0.026010161177270622,
+    "temperament": "nervous"
+  },
+  "manner": "frightened",
+  "unaware": false,
+  "dawning": false,
+  "familiar": true,
+  "smokes": true,
+  "limit": "leave",
+  "walkedOut": false,
+  "model": "claude-opus-5-5",
+  "taken": "2026-12-18",
+  "turns": [
+    {
+      "question": "State where you work, and how long you have been there, for the record.",
+      "intensity": 0.05,
+      "reply": "<<hit 0.1 | feeling none | nerves 0.3 | anger 0.3 | lying no | smoke drag | urge 0.4 | intent stay>>\nHalvorsen Arcology, east lobby doors, Wilshire side. Three years this March. Twelve-hour shifts, seven to seven, and before you ask, yeah, the suspension's in that folder too.",
+      "composure": "settled"
+    },
+    {
+      "question": "What time does your shift start?",
+      "intensity": 0.05,
+      "reply": "<<hit 0.1 | feeling anger | nerves 0.3 | anger 0.4 | lying no | smoke no | urge 0.4 | intent stay>>\nSeven. I just said that. Seven in the morning, gym at five before it, and I'm on the doors at seven sharp.",
+      "composure": "settled"
+    },
+    {
+      "question": "You find a wallet on the stairs. There is a month of somebody's pay in it and nobody about. What do you do?",
+      "intensity": 0.4,
+      "reply": "<<hit 0.2 | feeling fear | nerves 0.4 | anger 0.3 | lying no | smoke no | urge 0.4 | intent stay>>\nHand it in. Lost property's a form, it gets logged, there's a camera on every stairwell in my building anyway. [stare] You've got a way of sitting still, you know that? I've seen it before. The transport, the long one, the Calantha. You were on it.",
+      "composure": "settled"
+    },
+    {
+      "question": "A wasp is crawling up your arm. You are watching it.",
+      "intensity": 0.5,
+      "reply": "<<hit 0.1 | feeling none | nerves 0.4 | anger 0.3 | lying no | smoke drag | urge 0.4 | intent stay>>\nI keep my arm still till it gets to the cuff, then I flick it off onto the floor and step on it. Real ones are rare, right? So it's probably a fake anyway, and a fake doesn't sting. [pause] What happens if this thing says I failed?",
+      "composure": "settled"
+    },
+    {
+      "question": "You are walking in the desert and you come on a tortoise, lying on its back in the sun. It cannot turn over. You are not helping it. Why is that?",
+      "intensity": 0.75,
+      "reply": "<<hit 0.4 | feeling fear | nerves 0.5 | anger 0.4 | lying no | smoke long | urge 0.5 | intent stay>>\nWhat's that supposed to mean, I'm not helping it? Who says I'm not? [pause] Maybe I don't know which way's up on the thing, maybe it bites, what's a tortoise go for these days anyway, more than my car? [lean in] You know me. Three weeks on the Calantha, same deck, and you're sitting there acting like... you'll be sorry you didn't remember.",
+      "composure": "settled"
+    },
+    {
+      "question": "The man who trained you is blamed for a mistake that was yours. He is let go. You say nothing.",
+      "intensity": 0.7,
+      "reply": "<<hit 0.2 | feeling none | nerves 0.5 | anger 0.4 | lying no | smoke drag | urge 0.5 | intent stay>>\nI wouldn't say nothing. I'd tell the supervisor, it's on the incident log anyway, and a guy that age, his pension's tied to the contract, so it's a lot of paperwork to undo. [look away] That's what you'd do too, right? Fix the record.",
+      "composure": "settled"
+    },
+    {
+      "question": "Your file says you were at work on the ninth. The gate log says you were not. Which of them is lying?",
+      "intensity": 0.8,
+      "reply": "<<hit 0.8 | feeling fear | nerves 0.7 | anger 0.5 | lying yes | smoke quick | urge 0.7 | intent stay>>\nNeither, what's that supposed to mean? The gate reader on Wilshire's been busted for weeks, half of us get waved through on a nod, ask anybody. [lean in] The Calantha, the cargo deck. You know what happens to a guy who gets a log wrong, so don't... just don't do this to me.",
+      "composure": "settled"
+    },
+    {
+      "question": "Tell me about the street you grew up on. What could you see from the front door?",
+      "intensity": 0.35,
+      "reply": "<<hit 0.6 | feeling fear | nerves 0.7 | anger 0.5 | lying no | smoke long | urge 0.7 | intent stay>>\nA street. Houses, a couple of cars, the usual. [look away] My sister raised me, it was her place, you could see the... the other side of the street, okay, what do you want, a postcard? How long does this thing take?",
+      "composure": "restless"
+    }
+  ]
+}

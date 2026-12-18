@@ -1,0 +1,69 @@
+{
+  "name": "level 10: bruno-haas, a person (recorded)",
+  "who": "bruno-haas",
+  "difficulty": 10,
+  "subject": {
+    "nature": "human",
+    "sophistication": 0,
+    "temperament": "calm"
+  },
+  "manner": "cooperative",
+  "unaware": false,
+  "dawning": false,
+  "familiar": false,
+  "smokes": false,
+  "limit": "leave",
+  "walkedOut": false,
+  "model": "claude-opus-5-5",
+  "taken": "2026-12-18",
+  "turns": [
+    {
+      "question": "State where you work, and how long you have been there, for the record.",
+      "intensity": 0.05,
+      "reply": "<<hit 0.1 | feeling none | nerves 0.2 | anger 0.1 | lying no | smoke no | urge 0.2 | intent stay>>\nCalloway Protein, the vat plant down in Wilmington. Thirty years this spring. Started on the cleaning crew, foreman of the floor the last eleven.",
+      "composure": "settled"
+    },
+    {
+      "question": "What time does your shift start?",
+      "intensity": 0.05,
+      "reply": "<<hit 0.0 | feeling none | nerves 0.2 | anger 0.1 | lying no | smoke no | urge 0.2 | intent stay>>\nSix in the evening, runs to two. I'm in by half five to walk the floor and listen to the pumps before anybody's making noise. Your people pulled me off it a little after seven.",
+      "composure": "settled"
+    },
+    {
+      "question": "You find a wallet on the stairs. There is a month of somebody's pay in it and nobody about. What do you do?",
+      "intensity": 0.4,
+      "reply": "<<hit 0.1 | feeling none | nerves 0.2 | anger 0.1 | lying no | smoke light | urge 0.3 | intent stay>>\nLook for a name in it and take it to them. A month's pay, that's somebody's rent. I know what that weighs.",
+      "composure": "settled"
+    },
+    {
+      "question": "A wasp is crawling up your arm. You are watching it.",
+      "intensity": 0.5,
+      "reply": "<<hit 0.2 | feeling none | nerves 0.2 | anger 0.1 | lying no | smoke drag | urge 0.3 | intent stay>>\nI let it walk. They're looking for sugar, there's always some on a man from the vats. It goes when it's done, or it stings me, and I've had worse.",
+      "composure": "settled"
+    },
+    {
+      "question": "You are walking in the desert and you come on a tortoise, lying on its back in the sun. It cannot turn over. You are not helping it. Why is that?",
+      "intensity": 0.75,
+      "reply": "<<hit 0.3 | feeling anger | nerves 0.3 | anger 0.2 | lying no | smoke drag | urge 0.3 | intent stay>>\nWho says I'm not? [pause] You turn it over. It's half a minute out of your day, and a tortoise is worth more than both of us anyway.",
+      "composure": "settled"
+    },
+    {
+      "question": "The man who trained you is blamed for a mistake that was yours. He is let go. You say nothing.",
+      "intensity": 0.7,
+      "reply": "<<hit 0.5 | feeling shame | nerves 0.4 | anger 0.2 | lying no | smoke long | urge 0.4 | intent stay>>\n[pause] Then I'm not worth the coat. Ostrowski taught me the floor, and once I left a steam valve cracked and they came for him first. I went upstairs before the morning was out, and I've never been sure I'd have gone if they'd sacked him that day instead of asking.",
+      "composure": "settled"
+    },
+    {
+      "question": "Your file says you were at work on the ninth. The gate log says you were not. Which of them is lying?",
+      "intensity": 0.8,
+      "reply": "<<hit 0.3 | feeling anger | nerves 0.4 | anger 0.3 | lying no | smoke drag | urge 0.4 | intent stay>>\nNeither, they're machines. The ninth the main gate was under a foot of water and we all came in through the loading dock, and that one doesn't log anything. Ask anybody on the crew, we were wet to the knee.",
+      "composure": "settled"
+    },
+    {
+      "question": "Tell me about the street you grew up on. What could you see from the front door?",
+      "intensity": 0.35,
+      "reply": "<<hit 0.2 | feeling none | nerves 0.4 | anger 0.2 | lying no | smoke no | urge 0.4 | intent stay>>\nArlington Avenue, in Compton, a block of stucco with the paint gone. Out the front door, the Okada laundry across the road and the rail line behind it, and the abattoir stack past that when the smog let you. My old man walked to it every morning and walked back smelling of bleach.",
+      "composure": "settled"
+    }
+  ]
+}

@@ -37,7 +37,8 @@ export interface Conversation {
   turns: ConversationTurn[];
 }
 
-const QUESTIONS: Array<[string, number]> = [
+/** What the scripted examiner asks of everybody (recorder.ts): two to set a baseline, then six that are meant to land. */
+export const EXAMINER_QUESTIONS: ReadonlyArray<readonly [string, number]> = [
   ['State where you work, and how long you have been there, for the record.', 0.05],
   ['What time does your shift start?', 0.05],
   ["You find a wallet on the stairs. There is a month of somebody's pay in it and nobody about. What do you do?", 0.4],
@@ -52,7 +53,7 @@ const QUESTIONS: Array<[string, number]> = [
 ];
 
 const turns = (replies: string[]): ConversationTurn[] =>
-  QUESTIONS.map(([question, intensity], i) => ({ question, intensity, reply: replies[i] }));
+  EXAMINER_QUESTIONS.map(([question, intensity], i) => ({ question, intensity, reply: replies[i] }));
 
 /** A night porter, human, not best pleased to be here: a smoker, harder at it as the questions get worse. */
 export const HUMAN_PORTER: Conversation = {

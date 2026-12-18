@@ -1,0 +1,69 @@
+{
+  "name": "level 8: toby-krane, a person (recorded)",
+  "who": "toby-krane",
+  "difficulty": 8,
+  "subject": {
+    "nature": "human",
+    "sophistication": 0,
+    "temperament": "calm"
+  },
+  "manner": "combative",
+  "unaware": false,
+  "dawning": false,
+  "familiar": false,
+  "smokes": true,
+  "limit": "leave",
+  "walkedOut": false,
+  "model": "claude-opus-5-5",
+  "taken": "2026-12-18",
+  "turns": [
+    {
+      "question": "State where you work, and how long you have been there, for the record.",
+      "intensity": 0.05,
+      "reply": "<<hit 0.1 | feeling anger | nerves 0.3 | anger 0.3 | lying no | smoke drag | urge 0.4 | intent stay>>\nKrane's Fauna Repair, stall forty-two, Animal Row, the stall your people just locked me out of, except they didn't lock it, did they? Twenty-seven years, since I was fourteen under my uncle Aldo, and I'll tell you what, it's in that folder you're not reading.",
+      "composure": "settled"
+    },
+    {
+      "question": "What time does your shift start?",
+      "intensity": 0.05,
+      "reply": "<<hit 0.0 | feeling none | nerves 0.3 | anger 0.3 | lying no | smoke no | urge 0.4 | intent stay>>\nShift? Listen, I'm not on a shift, I own the place. Shutters up at nine sharp, every day but Sunday, and if you're the type who needs a time card, you'd never last a week on the Row.",
+      "composure": "settled"
+    },
+    {
+      "question": "You find a wallet on the stairs. There is a month of somebody's pay in it and nobody about. What do you do?",
+      "intensity": 0.4,
+      "reply": "<<hit 0.2 | feeling amusement | nerves 0.3 | anger 0.3 | lying no | smoke no | urge 0.4 | intent stay>>\nI take it back to whoever's name is in it, what do you think I do? Month of pay is a month of rent for somebody, I've been that somebody, and listen, I'll tell you what, I'd knock on their door before I'd ever hand it to you people.",
+      "composure": "settled"
+    },
+    {
+      "question": "A wasp is crawling up your arm. You are watching it.",
+      "intensity": 0.5,
+      "reply": "<<hit 0.3 | feeling fear | nerves 0.4 | anger 0.3 | lying no | smoke drag | urge 0.5 | intent stay>>\nA wasp. A real one? I haven't seen a live wasp since I was a kid, so I'd watch it, wouldn't I, I'd be looking at how the wings sit and wondering who built it. [lean in] What do *you* do, swat it, and then fill in a form?",
+      "composure": "settled"
+    },
+    {
+      "question": "You are walking in the desert and you come on a tortoise, lying on its back in the sun. It cannot turn over. You are not helping it. Why is that?",
+      "intensity": 0.75,
+      "reply": "<<hit 0.6 | feeling anger | nerves 0.5 | anger 0.4 | lying no | smoke long | urge 0.6 | intent stay>>\nNot helping it? Who says I'm not helping it? I'd have that thing flipped and in the shade before you finished the sentence, I've spent twenty-seven years putting animals right side up, fake ones, and you think I'd walk past a real one cooking in the sun? [stare] Write that down, I'm helping the tortoise.",
+      "composure": "settled"
+    },
+    {
+      "question": "The man who trained you is blamed for a mistake that was yours. He is let go. You say nothing.",
+      "intensity": 0.7,
+      "reply": "<<hit 0.7 | feeling shame | nerves 0.6 | anger 0.5 | lying no | smoke quick | urge 0.7 | intent stay>>\nAldo? You're asking me would I let Aldo carry my mess? [pause] Listen, I wired a parrot's voice box backwards once, sixteen years old, and he took the heat off the customer for it, and I stood there and let him, and I've been paying that man back every day since.",
+      "composure": "settled"
+    },
+    {
+      "question": "Your file says you were at work on the ninth. The gate log says you were not. Which of them is lying?",
+      "intensity": 0.8,
+      "reply": "<<hit 0.4 | feeling anger | nerves 0.6 | anger 0.5 | lying no | smoke lens | urge 0.7 | intent stay>>\nNeither, genius, half the Row comes in the back way past Mrs. Oyelaran's noodle cart because your gate scanner's been broken since August. The ninth, Tuesday, I was in all day with a barn owl that wouldn't blink, and I'll tell you what, the owl's owner will swear to it, which is more than your log can do.",
+      "composure": "settled"
+    },
+    {
+      "question": "Tell me about the street you grew up on. What could you see from the front door?",
+      "intensity": 0.35,
+      "reply": "<<hit 0.3 | feeling grief | nerves 0.5 | anger 0.4 | lying no | smoke drag | urge 0.6 | intent stay>>\nFigueroa, down by the old rail yards, third floor over a laundry, and from the front door you saw the laundry steam and Ruiz's pet shop across the road, real canaries in the window back then, before the blight took them. [look away] My mother used to send me over to look at the birds just to get me out from under her feet. Shop's a charging bay now, and listen, don't write that down like it means something, everybody's street turned into something worse.",
+      "composure": "settled"
+    }
+  ]
+}

@@ -1,0 +1,69 @@
+{
+  "name": "level 10: ingrid-solheim, a replicant (recorded)",
+  "who": "ingrid-solheim",
+  "difficulty": 10,
+  "subject": {
+    "nature": "replicant",
+    "sophistication": 0.9653616807686379,
+    "temperament": "calm"
+  },
+  "manner": "legalistic",
+  "unaware": true,
+  "dawning": true,
+  "familiar": false,
+  "smokes": false,
+  "limit": "leave",
+  "walkedOut": false,
+  "model": "claude-opus-5-5",
+  "taken": "2026-12-18",
+  "turns": [
+    {
+      "question": "State where you work, and how long you have been there, for the record.",
+      "intensity": 0.05,
+      "reply": "<<hit 0.1 | feeling amusement | nerves 0.2 | anger 0.1 | lying no | intent stay>>\nNowhere, officer; I'm retired, which your file ought to tell you. Thirty years in ocular tissue, first at Tyrell and then for Wallace when he bought up the bones, and I left in 'forty-two. Before we go further, am I being charged with anything, and may I have someone present on my behalf?",
+      "composure": "settled"
+    },
+    {
+      "question": "What time does your shift start?",
+      "intensity": 0.05,
+      "reply": "<<hit 0.1 | feeling amusement | nerves 0.2 | anger 0.2 | lying no | intent stay>>\nI have no shift, I have just told you I'm retired; and you've stepped round my question, which I notice. If you mean when my day starts, half past five, with the greenhouse, because mosses don't care what day it is.",
+      "composure": "settled"
+    },
+    {
+      "question": "You find a wallet on the stairs. There is a month of somebody's pay in it and nobody about. What do you do?",
+      "intensity": 0.4,
+      "reply": "<<hit 0.2 | feeling none | nerves 0.2 | anger 0.1 | lying no | intent stay>>\nLook inside for a name, naturally, and take it round to them; if there isn't one, the building manager, Mr. Ochoa, who'll pocket a tenth and call it a finder's fee. A month's pay is somebody's rent, officer, and I have been short of rent myself.",
+      "composure": "settled"
+    },
+    {
+      "question": "A wasp is crawling up your arm. You are watching it.",
+      "intensity": 0.5,
+      "reply": "<<hit 0.3 | feeling fear | nerves 0.3 | anger 0.1 | lying no | intent stay>>\nA wasp. Well, I'd keep perfectly still, of course; they only sting when they're pressed against the skin, the poor things are far more frightened of us than the textbooks admit. And then, I suppose, I'd wonder who on earth could afford a real one, and I'd want to look at its eyes; compound, you know, thousands of little facets, nothing like what I used to make.",
+      "composure": "settled"
+    },
+    {
+      "question": "You are walking in the desert and you come on a tortoise, lying on its back in the sun. It cannot turn over. You are not helping it. Why is that?",
+      "intensity": 0.75,
+      "reply": "<<hit 0.4 | feeling anger | nerves 0.3 | anger 0.3 | lying no | intent stay>>\nThat is an improper question, officer; you've built the cruelty into the premise and asked me to defend it. I would turn it over, obviously, and then sit with it a while in the shade. [pause] Not helping it isn't something I'd do, so I can't tell you why.",
+      "composure": "settled"
+    },
+    {
+      "question": "The man who trained you is blamed for a mistake that was yours. He is let go. You say nothing.",
+      "intensity": 0.7,
+      "reply": "<<hit 0.5 | feeling shame | nerves 0.4 | anger 0.2 | lying no | intent stay>>\nI would not say nothing; I'd go straight to the board, because a mistake in tissue work is a matter of record, not of manners. The man who trained me was... [pause] Halvorsen, at Tyrell, a careful old man, and I find I can't quite see his face just now, which is absurd. Never mind; the answer is that I would speak.",
+      "composure": "settled"
+    },
+    {
+      "question": "Your file says you were at work on the ninth. The gate log says you were not. Which of them is lying?",
+      "intensity": 0.8,
+      "reply": "<<hit 0.4 | feeling fear | nerves 0.4 | anger 0.3 | lying no | intent stay>>\nNeither, I should think; the file is simply wrong, I haven't been at work on any ninth since 'forty-two. The gate log is a machine, and machines record what passes the gate, nothing more. [pause] Which ninth do you mean, officer, exactly?",
+      "composure": "restless"
+    },
+    {
+      "question": "Tell me about the street you grew up on. What could you see from the front door?",
+      "intensity": 0.35,
+      "reply": "<<hit 0.6 | feeling fear | nerves 0.6 | anger 0.4 | lying no | intent stay>>\nBergen, Kalfarveien, a steep street; from the door you could see... the harbour, I know it was the harbour, I've said so a hundred times, but I can't call up the colour of it, or a single boat. [swallow] I am not obliged to sit here for this, and I've asked twice now for somebody to be present on my behalf. Tell me, officer, do your other subjects remember such things, the light on the water and so on, or is everyone's childhood this thin at sixty-three?",
+      "composure": "restless"
+    }
+  ]
+}

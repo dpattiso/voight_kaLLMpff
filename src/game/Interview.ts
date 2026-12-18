@@ -1,6 +1,7 @@
 import type { Noticed } from './outside';
 import { generateSubject, questionBudget, type Nature, type SubjectProfile } from '../sim/model';
 import { askSubject, fetchCharacters, fetchDebrief, rateQuestion } from './api';
+import { mightFree, saysFreeToGo } from './release';
 import { scoreVerdict, type ScoreResult } from './scoring';
 import { dealQuestions, type PresetQuestion } from './questions';
 import {
@@ -10,9 +11,10 @@ import {
   type Debrief,
   type Exchange,
   type PublicCharacter,
+  type Rating,
 } from './types';
 import { cueLabel, takeSegments, type Cue } from './cues';
-import { NEXUS_FROM, REMARKS, UNAWARE_CHANCE, pickManner, type Manner } from './manner';
+import { DAWNS, DOUBT, REMARKS, doubtStage, pickManner, unawareChance, worksOnExaminer, type Manner } from './manner';
 import type { OutsideKind } from './outside';
 import { Patience, type Composure } from './patience';
 import {
@@ -28,6 +30,8 @@ import {
   type Stance,
 } from './escalation';
 import { takeSentences } from '../voice/sentences';
+import type { ConversationTurn } from '../sim/conversations';
+import { recordingFile, type Recording } from '../sim/recorder';
 import { StateReader, formatState, steady, type Smoke, type SubjectState } from '../sim/state';
 import { EXAMINER_VOICE, wait, type Clip, type VoiceEngine, type VoiceSpec } from '../voice/types';
 
@@ -84,8 +88,10 @@ export interface Shot {
   difficulty: number;
   manner: Manner;
   unaware: boolean;
-  /** One of the most advanced, which found the examiner familiar and may have let it show (manner.ts). */
+  /** It knew what it was, and worked on the examiner as one of its own (manner.ts). */
   familiar: boolean;
+  /** It did not know what it was, and came to see it: how far, 0 .. 4 (manner.ts: DOUBT). */
+  doubt: number;
 }
 
 export interface Verdict {
@@ -100,12 +106,16 @@ export interface Verdict {
   /** How they took being questioned, and (for a replicant) whether they knew what they were. */
   manner: Manner;
   unaware: boolean;
-  /** One of the most advanced, which found the examiner familiar and may have let it show (manner.ts). */
+  /** It knew what it was, and worked on the examiner as one of its own (manner.ts). */
   familiar: boolean;
+  /** It did not know what it was, and came to see it: how far, 0 .. 4 (manner.ts: DOUBT). */
+  doubt: number;
   /** They got up and left before the examiner was done. */
   walkedOut: boolean;
   /** They brought out a weapon before it was over. */
   drew: boolean;
+  /** No verdict was given: the examiner told them they were free to go, and they went (release.ts). */
+  released: boolean;
 }
 
 export interface RoundState {
@@ -151,6 +161,8 @@ export interface WrittenTurn extends Written {
   act?: Act;
   hold?: number;
   call?: Nature;
+  /** The question is no question: it is the examiner telling them they are free to go (release.ts). */
+  frees?: boolean;
 }
 
 /** How a case stands, or stood at the end of it: still going, the chair empty, a verdict given, the examiner shot. */
@@ -259,6 +271,9 @@ export class Interview {
   private manner: Manner = 'cooperative';
   private unaware = false;
   private familiar = false;
+  /** One that does not know what it is, and will come to: and how far it has come, 0 .. 1 (manner.ts: DOUBT). */
+  private dawning = false;
+  private doubt = 0;
   private patience = new Patience('cooperative', 'calm', 1);
   private offlineNoticed = false;
   /** Which playing of a written-out conversation is going on (see play): another, or none, once this has moved on. */
@@ -284,6 +299,8 @@ export class Interview {
   private musing: AbortController | undefined;
   /** A conversation written out beforehand is being played: nothing is said that was not written. */
   private scripted = false;
+  /** The questions put in this case and the replies as they came, state line and all: to be kept (takenDown). */
+  private taken: ConversationTurn[] = [];
 
   /** clock: the time, in milliseconds, from anywhere. Tests pass their own. */
   constructor(
@@ -330,6 +347,16 @@ export class Interview {
   /** Whether whoever is in the chair finds the examiner familiar (manner.ts). Hidden from the examiner: for the developer's panel. */
   get familiarNow(): boolean {
     return this.familiar;
+  }
+
+  /** Whether whoever is in the chair is a replicant that does not know it. Hidden from the examiner: for the developer's trace. */
+  get unawareNow(): boolean {
+    return this.unaware;
+  }
+
+  /** How far one that did not know what it was has come to seeing it: 0 (not at all, or it is not one that will) .. 4 (it knows). */
+  get doubtNow(): number {
+    return this.dawning ? doubtStage(this.doubt) : 0;
   }
 
   /** How things stand across the table just now. */
@@ -387,13 +414,18 @@ export class Interview {
     };
     const temperament = this.profile.temperament;
     this.history = [];
+    this.taken = [];
     this.offlineNoticed = false;
     this.state = undefined;
     // how they take being questioned comes from temperament and chance, never from what they are
     this.manner = pickManner(temperament, Math.random);
-    this.unaware = this.profile.nature === 'replicant' && Math.random() < UNAWARE_CHANCE;
-    // (at the hardest levels, one that knows what it is is a Nexus-6, and works on the examiner as one of its own)
-    this.familiar = this.profile.nature === 'replicant' && !this.unaware && difficulty >= NEXUS_FROM;
+    const made = this.profile.nature === 'replicant';
+    // (the harder the level, the more of them do not know what they are; and some of those come to see it)
+    this.unaware = made && Math.random() < unawareChance(difficulty);
+    this.dawning = this.unaware && Math.random() < DAWNS;
+    this.doubt = 0;
+    // (one that does know may work on the examiner as one of its own: the crude ones mostly, the best seldom)
+    this.familiar = made && !this.unaware && Math.random() < worksOnExaminer(this.profile.sophistication);
     this.began = this.lastSpoke = this.clock();
     this.asides = 0;
     this.lastAside = -Infinity;
@@ -452,6 +484,24 @@ export class Interview {
       this.hooks.onNotice('The chair is empty. Call it on what you have.');
       return;
     }
+    // Anything the examiner says may be them letting the subject go (release.ts): and that can be said
+    // at any time, with the questions spent or a weapon on the table. What could be one is put to the
+    // rater before anything else is done with it.
+    let rated: Promise<number> | undefined;
+    if (!script && presetIntensity === undefined && mightFree(question)) {
+      this.musing?.abort();
+      this.setBusy(true);
+      const rating = await rateQuestion(question).catch((): Rating => ({
+        intensity: 0.2,
+        category: 'moral',
+        source: 'heuristic',
+        release: saysFreeToGo(question),
+      }));
+      this.setBusy(false);
+      if (this.round !== round || round.over || round.walkedOut) return;
+      if (rating.release) return this.free(question, spokenByPlayer);
+      rated = Promise.resolve(rating.intensity);
+    }
     if (round.stance === 'drawn') {
       this.hooks.onNotice('They have a weapon on you. Call it, or back off.');
       return;
@@ -472,9 +522,10 @@ export class Interview {
     const rating =
       presetIntensity !== undefined
         ? Promise.resolve(presetIntensity)
-        : rateQuestion(question)
+        : (rated ??
+          rateQuestion(question)
             .then((r) => r.intensity)
-            .catch(() => 0.4);
+            .catch(() => 0.4));
 
     // Start the subject thinking now; hold the words until the question has been read.
     const put = round.composure;
@@ -516,9 +567,47 @@ export class Interview {
       // every hard question wears at them; a plain one lets them settle
       // (not in a conversation that was written out beforehand: that goes as it was written)
       await this.borne(round, question, reply, acted, abort.signal, script, () => this.patience.take(intensity));
+      this.taken.push({
+        question,
+        intensity,
+        reply: reply.state ? `${formatState(reply.state)}\n${reply.answer.trim()}` : reply.answer.trim(),
+        composure: round.composure,
+      });
+      // (and each hard question brings one that is coming to see what it is a little nearer to seeing it)
+      if (this.dawning && !script)
+        this.doubt = Math.min(1, this.doubt + Math.max(0, intensity - DOUBT.from) * DOUBT.gains);
       if (abort.signal.aborted) return;
     }
     this.setBusy(false);
+  }
+
+  /**
+   * The examiner tells them they are free to go (release.ts), in whatever words: and whoever they
+   * are, they get up and go. It is not a question and is not counted as one. Nothing more is asked
+   * and no verdict is given: the case is closed as a release, which is to have let a person go, or a
+   * replicant.
+   * said: the examiner's words. scripted: what the subject says on the way, written out beforehand.
+   */
+  async free(said: string, spokenByPlayer = false, scripted?: Written): Promise<void> {
+    const round = this.round;
+    if (!round || round.over || round.walkedOut || this.busy) return;
+    this.disarm();
+    this.musing?.abort();
+    this.setBusy(true);
+    const abort = (this.abort = new AbortController());
+    this.hooks.onQuestion(said);
+    // (it is said aloud, like anything else the examiner says)
+    if (spokenByPlayer) await wait(400, abort.signal);
+    else
+      for (const piece of takeSentences(said, true).chunks)
+        await this.voice.prepare(piece, EXAMINER_VOICE).play(undefined, abort.signal);
+    if (abort.signal.aborted) return;
+    await this.walkOut(round, abort.signal, { released: true, final: true, line: scripted?.reply });
+    if (abort.signal.aborted) return;
+    // (a moment with the chair empty, before the file is closed)
+    await wait(1500, abort.signal);
+    if (abort.signal.aborted) return;
+    await this.callVerdict('human', true);
   }
 
   /**
@@ -705,6 +794,7 @@ export class Interview {
       manner: this.manner,
       unaware: this.unaware,
       familiar: this.familiar,
+      doubt: this.doubtNow,
     });
   }
 
@@ -746,6 +836,7 @@ export class Interview {
       each?.before?.(turn, index);
       if (turn.call !== undefined) await this.callVerdict(turn.call);
       else if (turn.hold !== undefined) await wait(turn.hold * 1000);
+      else if (turn.frees) await this.free(turn.question, false, turn);
       else if (turn.act) await this.do(turn.act, turn);
       else await this.ask(turn.question, turn.intensity, false, turn);
       if (this.round !== round || this.playingNow !== mine) break;
@@ -753,6 +844,34 @@ export class Interview {
       // (a moment between one answer and the next question, as an examiner leaves)
       await wait(1200);
     }
+  }
+
+  /**
+   * This case as far as it has gone, in the form the scripted examiner keeps its own (sim/recorder.ts):
+   * so that an interview worth keeping can be saved, and played again or put through the body with no
+   * model asked. Only the questions are in it: what the examiner did in place of asking is left out.
+   * Nothing, if nothing has been asked yet.
+   */
+  takenDown(model = 'a live interview'): (Recording & { file: string }) | undefined {
+    const round = this.round;
+    if (!round || !this.taken.length) return undefined;
+    const recording: Recording = {
+      name: `level ${round.difficulty}: ${round.character.id}, ${this.profile.nature === 'human' ? 'a person' : 'a replicant'} (taken down)`,
+      who: round.character.id,
+      difficulty: round.difficulty,
+      subject: { ...this.profile },
+      manner: this.manner,
+      unaware: this.unaware,
+      dawning: this.dawning,
+      familiar: this.familiar,
+      smokes: round.smoker,
+      limit: this.limit,
+      walkedOut: round.walkedOut,
+      model,
+      taken: new Date().toISOString().slice(0, 10),
+      turns: this.taken.map((t) => ({ ...t })),
+    };
+    return { ...recording, file: recordingFile(recording) };
   }
 
   /** Stop a written-out conversation that is being played: what is being said is finished, and no more is asked. */
@@ -856,6 +975,7 @@ export class Interview {
       manner: this.manner,
       unaware: this.unaware,
       familiar: this.familiar,
+      ...(this.dawning ? { doubt: doubtStage(this.doubt) } : {}),
       elapsed: this.elapsed,
       limit: this.limit,
       stance: round.stance,
@@ -1002,7 +1122,7 @@ export class Interview {
   private async walkOut(
     round: RoundState,
     signal: AbortSignal,
-    how: { said?: boolean; released?: boolean; line?: string } = {},
+    how: { said?: boolean; released?: boolean; final?: boolean; line?: string } = {},
   ): Promise<void> {
     this.disarm();
     let shown = '';
@@ -1027,6 +1147,8 @@ export class Interview {
     await this.move(round, 'gone', signal);
     this.hooks.onWalkout();
     this.hooks.onRound(round);
+    // (one who was told they were free to go leaves nothing to call: release.ts)
+    if (how.final) return;
     this.hooks.onNotice(
       how.released
         ? 'The subject has gone. Call it on what you have.'
@@ -1035,7 +1157,7 @@ export class Interview {
   }
 
   /** Close the case. The call is final; the truth comes back with the score. */
-  async callVerdict(call: Nature): Promise<void> {
+  async callVerdict(call: Nature, released = false): Promise<void> {
     const round = this.round;
     if (!round || round.over) return;
     this.disarm();
@@ -1052,8 +1174,10 @@ export class Interview {
       difficulty: round.difficulty,
       asked: round.count,
       budget: round.budget,
-      walkedOut: round.walkedOut,
+      // (one who was let go did not walk out on anybody)
+      walkedOut: round.walkedOut && !released,
       drew: this.drew,
+      released,
     });
     const debrief = await fetchDebrief(round.character.id, truth.nature).catch((): Debrief => ({
       headline: `${round.character.name} was ${truth.nature === 'human' ? 'human' : 'a replicant'}.`,
@@ -1071,8 +1195,10 @@ export class Interview {
       manner: this.manner,
       unaware: this.unaware,
       familiar: this.familiar,
-      walkedOut: round.walkedOut,
+      doubt: this.doubtNow,
+      walkedOut: round.walkedOut && !released,
       drew: this.drew,
+      released,
     });
   }
 

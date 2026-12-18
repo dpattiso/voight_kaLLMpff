@@ -15,13 +15,13 @@ export const FOLLOWS_MOST = { up: 13, round: 7 };
 /** How long the arm is in catching up with a head that has moved, in seconds: it is a motor on a hinge. */
 export const ARM_LAGS = 0.8;
 /** How long it takes somebody to get up out of a chair, or back down into one; and to put a hand somewhere, or bring it out. */
-export const POSTURE_TAKES = { stand: 1.2, hand: 0.7 };
+export const POSTURE_TAKES = { stand: 1.2, away: 1.4 };
 /**
  * How far out of the middle of the lens's picture the eye goes, when it has gone all the way up and the
  * arm has not yet moved at all: in the picture's own measure (its height is about one). It is out of
  * the top of it. As the arm catches up, it comes back.
  */
-export const LEFT_BEHIND = { up: 0.95, across: 0.22 };
+export const LEFT_BEHIND = { up: 0.95, across: 0.22, away: 1.9 };
 
 const level = (from: THREE.Vector3, to: THREE.Vector3) => Math.hypot(to.x - from.x, to.z - from.z);
 

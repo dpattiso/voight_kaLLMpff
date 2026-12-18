@@ -945,14 +945,95 @@ export class Ambience {
     this.blip(1250, 0.03, 0.035, 'square', 0.3);
   }
 
-  /** A shot, in a small room: the crack, the thump of it in the chest, and the room ringing after. */
+  /** What a small hard room does to a loud noise: made once, and kept. */
+  private roomRing: AudioBuffer | undefined;
+
+  /**
+   * A shot, in a small room. Four things, as a shot is: the crack (a few thousandths of a second of every
+   * pitch at once, as loud as there is), the body of it (noise that starts bright and goes dull within a
+   * tenth of a second), the thump in the chest (a low note falling), and the room, which throws all of it
+   * back off its walls for a second and more. It is held under what the sound can carry without breaking
+   * up, and what an ear does afterwards is left ringing.
+   */
   shot(): void {
-    this.burst(0, 0.09, 2200, 0.5, 0.9);
-    this.burst(0, 0.5, 300, 0.7, 0.8, 'lowpass', true);
-    this.blip(62, 0.5, 0.6, 'sine');
-    this.burst(0.05, 1.6, 900, 0.4, 0.1);
+    if (!this.ctx || !this.master || !this.enabled) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime + 0.02;
+    // (held together: it is many times louder than anything else here)
+    const hold = ctx.createDynamicsCompressor();
+    hold.threshold.value = -10;
+    hold.knee.value = 6;
+    hold.ratio.value = 12;
+    hold.attack.value = 0.001;
+    hold.release.value = 0.25;
+    const out = ctx.createGain();
+    out.gain.value = 1.6;
+    hold.connect(out).connect(this.master);
+    // the room: a second and a bit of noise dying away, duller as it goes, early and uneven at the start
+    if (!this.roomRing) {
+      const rate = ctx.sampleRate,
+        long = Math.floor(1.3 * rate);
+      const ring = (this.roomRing = ctx.createBuffer(2, long, rate));
+      for (let ch = 0; ch < 2; ch++) {
+        const data = ring.getChannelData(ch);
+        let dull = 0;
+        for (let i = 0; i < long; i++) {
+          const at = i / rate;
+          const smooth = Math.min(0.9, 0.15 + at * 0.9);
+          dull = dull * smooth + (Math.random() * 2 - 1) * (1 - smooth);
+          // (the first walls come back as separate slaps, a few hundredths of a second apart)
+          const slaps = at < 0.09 ? 1 + 2.5 * Math.max(0, Math.sin(at * 310 + ch * 1.7)) ** 8 : 1;
+          data[i] = dull * slaps * Math.exp(-at / 0.28) * 1.8;
+        }
+      }
+    }
+    const room = ctx.createConvolver();
+    room.buffer = this.roomRing;
+    const wet = ctx.createGain();
+    wet.gain.value = 0.55;
+    room.connect(wet).connect(hold);
+    const dry = ctx.createGain();
+    dry.connect(hold);
+    dry.connect(room);
+    // the crack
+    const crack = this.noise(0.2, false);
+    const crackEnv = ctx.createGain();
+    crackEnv.gain.setValueAtTime(0.0001, ctx.currentTime);
+    crackEnv.gain.setValueAtTime(1.6, t);
+    crackEnv.gain.exponentialRampToValueAtTime(0.0001, t + 0.012);
+    const crackTop = ctx.createBiquadFilter();
+    crackTop.type = 'highpass';
+    crackTop.frequency.value = 900;
+    crack.connect(crackTop).connect(crackEnv).connect(dry);
+    crack.stop(t + 0.1);
+    // its body: bright, then dull, in a tenth of a second
+    const body = this.noise(0.5, false);
+    const bodyTone = ctx.createBiquadFilter();
+    bodyTone.type = 'lowpass';
+    bodyTone.Q.value = 0.8;
+    bodyTone.frequency.setValueAtTime(7000, t);
+    bodyTone.frequency.exponentialRampToValueAtTime(260, t + 0.14);
+    const bodyEnv = ctx.createGain();
+    bodyEnv.gain.setValueAtTime(0.0001, ctx.currentTime);
+    bodyEnv.gain.setValueAtTime(1.3, t);
+    bodyEnv.gain.exponentialRampToValueAtTime(0.0001, t + 0.3);
+    body.connect(bodyTone).connect(bodyEnv).connect(dry);
+    body.stop(t + 0.4);
+    // the thump
+    const thump = ctx.createOscillator();
+    thump.type = 'sine';
+    thump.frequency.setValueAtTime(140, t);
+    thump.frequency.exponentialRampToValueAtTime(38, t + 0.22);
+    const thumpEnv = ctx.createGain();
+    thumpEnv.gain.setValueAtTime(0.0001, ctx.currentTime);
+    thumpEnv.gain.setValueAtTime(1.2, t);
+    thumpEnv.gain.exponentialRampToValueAtTime(0.0001, t + 0.38);
+    thump.connect(thumpEnv).connect(hold);
+    thump.start(t);
+    thump.stop(t + 0.45);
     // (and what an ear does after it)
-    this.blip(3900, 2.6, 0.012, 'sine', 0.12);
+    this.blip(4100, 3.2, 0.014, 'sine', 0.15);
+    this.blip(3650, 2.4, 0.008, 'sine', 0.15);
   }
 
   questionCue(): void {

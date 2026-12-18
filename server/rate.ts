@@ -1,3 +1,4 @@
+import { saysFreeToGo } from '../src/game/release';
 import type { QuestionCategory, Rating } from '../src/game/types';
 
 const STRONG =
@@ -24,5 +25,5 @@ export function heuristicRating(question: string): Rating {
   if (strong === 0 && mild === 0) intensity = NEUTRAL.test(question) ? 0.05 : 0.2;
   else intensity = Math.min(0.9, 0.3 + 0.22 * strong + 0.08 * mild);
   const category = CATEGORY.find(([re]) => re.test(question))?.[1] ?? (intensity < 0.15 ? 'calibration' : 'moral');
-  return { intensity, category, source: 'heuristic' };
+  return { intensity, category, source: 'heuristic', release: saysFreeToGo(question) };
 }

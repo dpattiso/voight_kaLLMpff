@@ -1,5 +1,5 @@
 import type { Rng } from '../sim/rng';
-import type { Temperament } from '../sim/model';
+import { MAX_DIFFICULTY, MIN_DIFFICULTY, type Temperament } from '../sim/model';
 
 // How a subject takes being questioned. Some get on with it; some turn the
 // questions round, go quiet, stand on their rights or simply want to leave.
@@ -42,16 +42,43 @@ export function pickManner(temperament: Temperament, rng: Rng = Math.random): Ma
   return 'cooperative';
 }
 
-/** The chance that a replicant does not know it is one. */
-export const UNAWARE_CHANCE = 0.35;
+// What a replicant knows of itself, and what it does about it. The harder the level, the less there is
+// to hear: so the kinds that give themselves away in what they say are the common ones at the bottom, and
+// at the top most of them are telling the truth as they know it.
+//
+//   One that does not know it is one answers sincerely: its words give nothing away, only its body. They
+//   are few at the easy levels and most of them at the hard ones (unawareChance). Some of those come, under
+//   the questions, to see what they are (DAWNS): slowly, a hard question at a time (DOUBT).
+//
+//   One that does know may work on the examiner: that the two of them have met, that they are of one
+//   batch. A crude make does it often and badly, and is easily heard doing it; the best does it rarely,
+//   once, and deniably (worksOnExaminer). So it is a tell that fades as the level rises, like the others.
+
+/** How many of the replicants do not know they are: of all of them, at the easiest level and at the hardest. */
+export const UNAWARE = { easiest: 0.15, hardest: 0.7 };
+/** The chance that a replicant met at this difficulty does not know it is one. */
+export function unawareChance(difficulty: number): number {
+  const t = Math.min(1, Math.max(0, (difficulty - MIN_DIFFICULTY) / (MAX_DIFFICULTY - MIN_DIFFICULTY)));
+  return UNAWARE.easiest + (UNAWARE.hardest - UNAWARE.easiest) * t;
+}
+
+/** Of those that do not know, how many come to see it under the questions. */
+export const DAWNS = 0.4;
+/**
+ * How the seeing comes. Each question loaded more than `from` adds to a doubt, by how far over it is
+ * times `gains`; the doubt goes from nothing to 1, and is told to whoever plays them in `stages` steps
+ * (server/prompts.ts: doubtNote). About six hard questions bring it all the way.
+ */
+export const DOUBT = { from: 0.3, gains: 0.42, stages: 4 };
+/** Which step of it a doubt has come to: 0 none .. DOUBT.stages, when they know. */
+export const doubtStage = (doubt: number): number =>
+  Math.min(DOUBT.stages, Math.max(0, Math.floor(doubt * DOUBT.stages + 1e-9)));
 
 /**
- * From this difficulty up, a replicant that knows what it is is a Nexus-6: the most capable make there is,
- * clever, cold, and set on living. It does not expect the test to save it. What it works on is the examiner:
- * that the two of them are of one batch, that they have known each other, and that the examiner has only
- * forgotten (server/prompts.ts). Nothing in the game ever settles whether it is right.
+ * The chance that a replicant that knows what it is works on the examiner as one of its own: most of
+ * the crude ones, few of the best. (How it goes about it is its make's as well: server/prompts.ts.)
  */
-export const NEXUS_FROM = 8;
+export const worksOnExaminer = (sophistication: number): number => 0.7 - 0.4 * Math.min(1, Math.max(0, sophistication));
 
 /**
  * How ready each manner is to pass a remark of their own on what is going on round them, when nobody is

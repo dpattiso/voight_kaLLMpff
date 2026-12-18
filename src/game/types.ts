@@ -77,8 +77,13 @@ export interface AskRequest {
   manner?: Manner;
   /** A replicant that does not know it is one. */
   unaware?: boolean;
-  /** A Nexus-6: one of the hardest levels' replicants that knows what it is, and works on the examiner as one of its own (manner.ts). */
+  /** A replicant that knows what it is, and works on the examiner as one of its own: how well goes by its make (manner.ts). */
   familiar?: boolean;
+  /**
+   * A replicant that did not know what it was, and is coming to: how far it has come, 0 (not at all)
+   * .. 4 (it knows). manner.ts: DOUBT.
+   */
+  doubt?: number;
   /** Seconds since the questions began: they know the time, as anybody does. */
   elapsed?: number;
   /**
@@ -110,6 +115,8 @@ export interface Rating {
   category: QuestionCategory;
   /** 'model' when Claude rated it, 'heuristic' when the offline fallback did. */
   source: 'model' | 'heuristic' | 'preset';
+  /** It is no question: the examiner is telling the subject they are free to go (release.ts). */
+  release?: boolean;
 }
 
 /** One line of the newline-delimited JSON stream from /api/ask. */

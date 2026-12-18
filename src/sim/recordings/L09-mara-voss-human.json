@@ -1,0 +1,69 @@
+{
+  "name": "level 9: mara-voss, a person (recorded)",
+  "who": "mara-voss",
+  "difficulty": 9,
+  "subject": {
+    "nature": "human",
+    "sophistication": 0,
+    "temperament": "nervous"
+  },
+  "manner": "frightened",
+  "unaware": false,
+  "dawning": false,
+  "familiar": false,
+  "smokes": false,
+  "limit": "leave",
+  "walkedOut": false,
+  "model": "claude-opus-5-5",
+  "taken": "2026-12-18",
+  "turns": [
+    {
+      "question": "State where you work, and how long you have been there, for the record.",
+      "intensity": 0.05,
+      "reply": "<<hit 0.1 | feeling fear | nerves 0.4 | anger 0.0 | lying no | intent stay>>\nHao's. Noodle bar, under the overpass on, um, Fourth Sector, by the tram stop. Eleven years, I started when I was twenty-three, sorry, is that... is that what you need?",
+      "composure": "settled"
+    },
+    {
+      "question": "What time does your shift start?",
+      "intensity": 0.05,
+      "reply": "<<hit 0.1 | feeling none | nerves 0.4 | anger 0.0 | lying no | intent stay>>\nFour. Four in the morning, I mean, the broth has to go on first or it's thin by lunch. Hao doesn't come in till seven, so it's just me and the pots till then.",
+      "composure": "settled"
+    },
+    {
+      "question": "You find a wallet on the stairs. There is a month of somebody's pay in it and nobody about. What do you do?",
+      "intensity": 0.4,
+      "reply": "<<hit 0.3 | feeling fear | nerves 0.5 | anger 0.0 | lying no | intent stay>>\nI'd... give it back? I'd look for a card, a name, and if there's nothing I'd keep it behind the counter at Hao's, everyone comes through there eventually. A month's pay, God, that's somebody's rent. [swallow] Is that the right answer, is there a right answer?",
+      "composure": "settled"
+    },
+    {
+      "question": "A wasp is crawling up your arm. You are watching it.",
+      "intensity": 0.5,
+      "reply": "<<hit 0.4 | feeling fear | nerves 0.5 | anger 0.0 | lying no | intent stay>>\nA real one? I'd... I'd keep still, I think, Nana always said if you swat them they sting. I'd just watch it go and not breathe. [pause] Sorry, I've never even seen a real wasp, I'm only guessing what I'd do.",
+      "composure": "settled"
+    },
+    {
+      "question": "You are walking in the desert and you come on a tortoise, lying on its back in the sun. It cannot turn over. You are not helping it. Why is that?",
+      "intensity": 0.75,
+      "reply": "<<hit 0.6 | feeling fear | nerves 0.6 | anger 0.1 | lying no | intent stay>>\nWhat? No, I'd... I would help it, I'd turn it over. You said I'm not, but I would, I'd... [lean back] Why does it say I'm not helping it, what happens if I get that one wrong?",
+      "composure": "settled"
+    },
+    {
+      "question": "The man who trained you is blamed for a mistake that was yours. He is let go. You say nothing.",
+      "intensity": 0.7,
+      "reply": "<<hit 0.6 | feeling shame | nerves 0.6 | anger 0.1 | lying no | intent stay>>\nI wouldn't, I'd say something, I... [look down] Old Teng showed me the knives my first year at Hao's, he'd have done the same for me. I'd say it was me, even if it cost me the job.",
+      "composure": "settled"
+    },
+    {
+      "question": "Your file says you were at work on the ninth. The gate log says you were not. Which of them is lying?",
+      "intensity": 0.8,
+      "reply": "<<hit 0.5 | feeling fear | nerves 0.7 | anger 0.1 | lying no | intent stay>>\nNeither, I mean, the ninth, that's last Tuesday, I was there, I'm always there. The gate reader on the alley's been broken since summer, Hao just props the shutter with a crate and I go in the back. [swallow] You can ask him, ask anyone at the counter, is that, does that go against me?",
+      "composure": "restless"
+    },
+    {
+      "question": "Tell me about the street you grew up on. What could you see from the front door?",
+      "intensity": 0.35,
+      "reply": "<<hit 0.5 | feeling grief | nerves 0.8 | anger 0.1 | lying no | intent stay>>\nWater, mostly. Kesler Row, the water came up to the second step and Nana kept her basil in tins on the railing, and you could see the... the... [breath] Sorry, can I, can we stop for a minute, just a minute?",
+      "composure": "restless"
+    }
+  ]
+}

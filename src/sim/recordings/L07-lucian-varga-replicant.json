@@ -1,0 +1,69 @@
+{
+  "name": "level 7: lucian-varga, a replicant (recorded)",
+  "who": "lucian-varga",
+  "difficulty": 7,
+  "subject": {
+    "nature": "replicant",
+    "sophistication": 0.8856295627244017,
+    "temperament": "guarded"
+  },
+  "manner": "evasive",
+  "unaware": false,
+  "dawning": false,
+  "familiar": false,
+  "smokes": false,
+  "limit": "leave",
+  "walkedOut": false,
+  "model": "claude-opus-5-5",
+  "taken": "2026-12-18",
+  "turns": [
+    {
+      "question": "State where you work, and how long you have been there, for the record.",
+      "intensity": 0.05,
+      "reply": "<<hit 0.1 | feeling none | nerves 0.3 | anger 0.1 | lying no | smoke no | urge 0.2 | intent stay>>\nThe Pacific Polytechnic, department of philosophy, where I lecture in the ethics of memory. Nineteen years this January, though I confess the halls have emptied rather faster than the years have passed.",
+      "composure": "settled"
+    },
+    {
+      "question": "What time does your shift start?",
+      "intensity": 0.05,
+      "reply": "<<hit 0.1 | feeling amusement | nerves 0.3 | anger 0.1 | lying no | smoke no | urge 0.2 | intent stay>>\nShift. [pause] Academics don't have shifts, Officer, we have obligations. My first lecture is at ten on Mondays and Wednesdays, and on the other days I begin whenever the coffee persuades me to.",
+      "composure": "settled"
+    },
+    {
+      "question": "You find a wallet on the stairs. There is a month of somebody's pay in it and nobody about. What do you do?",
+      "intensity": 0.4,
+      "reply": "<<hit 0.2 | feeling amusement | nerves 0.3 | anger 0.1 | lying no | smoke light | urge 0.3 | intent stay>>\nI hand it in, naturally, and then spend a week wondering whether the clerk kept it. [pause] Honesty, I tell my students, is mostly a matter of choosing whose temptation you'd rather it be.",
+      "composure": "settled"
+    },
+    {
+      "question": "A wasp is crawling up your arm. You are watching it.",
+      "intensity": 0.5,
+      "reply": "<<hit 0.3 | feeling fear | nerves 0.4 | anger 0.1 | lying no | smoke drag | urge 0.4 | intent stay>>\nWatching it. [pause] I keep very still and let it finish its walk; one doesn't argue with something that has nothing to lose by stinging. Though I'd be curious, I admit, whether it's a real one, they're rarer than honest clerks these days.",
+      "composure": "settled"
+    },
+    {
+      "question": "You are walking in the desert and you come on a tortoise, lying on its back in the sun. It cannot turn over. You are not helping it. Why is that?",
+      "intensity": 0.75,
+      "reply": "<<hit 0.5 | feeling shame | nerves 0.5 | anger 0.2 | lying no | smoke long | urge 0.5 | intent stay>>\n[silence] Because you've written it so that I'm not, Officer. [look away] The question hands me the cruelty and asks me to supply the alibi, which is a rather old trick; I used to set it in first-year seminars.",
+      "composure": "settled"
+    },
+    {
+      "question": "The man who trained you is blamed for a mistake that was yours. He is let go. You say nothing.",
+      "intensity": 0.7,
+      "reply": "<<hit 0.6 | feeling shame | nerves 0.5 | anger 0.2 | lying yes | smoke drag | urge 0.5 | intent stay>>\nThen I'd be the sort of man who says nothing, and I'd know it every morning in the mirror. [pause] I trained under a neurologist called Edwin Hallam, and I'd like to think I'd have spoken up for him, though one never knows how brave one is until somebody else has already paid for it.",
+      "composure": "settled"
+    },
+    {
+      "question": "Your file says you were at work on the ninth. The gate log says you were not. Which of them is lying?",
+      "intensity": 0.8,
+      "reply": "<<hit 0.5 | feeling fear | nerves 0.6 | anger 0.3 | lying yes | smoke quick | urge 0.6 | intent stay>>\nNeither, I suspect; they're simply answering different questions. [pause] The ninth was a Tuesday, no lectures, and I worked from my flat on Ardmore Street, which the faculty calls being at work and the gate, quite reasonably, does not.",
+      "composure": "settled"
+    },
+    {
+      "question": "Tell me about the street you grew up on. What could you see from the front door?",
+      "intensity": 0.35,
+      "reply": "<<hit 0.4 | feeling grief | nerves 0.6 | anger 0.2 | lying no | smoke drag | urge 0.6 | intent stay>>\nFresno, a street called Calder Row, before the dust took the valley. [look away] From the front door you saw a laundry, a lamp-post that leaned like an old man listening, and my mother's washing strung across to the neighbours', which was the closest our family ever came to diplomacy.",
+      "composure": "settled"
+    }
+  ]
+}

@@ -1,0 +1,69 @@
+{
+  "name": "level 9: noor-castellane, a person (recorded)",
+  "who": "noor-castellane",
+  "difficulty": 9,
+  "subject": {
+    "nature": "human",
+    "sophistication": 0,
+    "temperament": "calm"
+  },
+  "manner": "cooperative",
+  "unaware": false,
+  "dawning": false,
+  "familiar": false,
+  "smokes": false,
+  "limit": "leave",
+  "walkedOut": false,
+  "model": "claude-opus-5-5",
+  "taken": "2026-12-18",
+  "turns": [
+    {
+      "question": "State where you work, and how long you have been there, for the record.",
+      "intensity": 0.05,
+      "reply": "<<hit 0.1 | feeling none | nerves 0.3 | anger 0.1 | lying no | smoke no | urge 0.2 | intent stay>>\nLumen Agency, on loan to whoever's paying this season, which this season is Tessier Orbital, the studio on Figueroa. [sigh] Twelve years, darling, since I was seventeen and standing in a tram queue minding my own business.",
+      "composure": "settled"
+    },
+    {
+      "question": "What time does your shift start?",
+      "intensity": 0.05,
+      "reply": "<<hit 0.0 | feeling none | nerves 0.3 | anger 0.1 | lying no | smoke light | urge 0.3 | intent stay>>\nCall is six in the morning, which means the car at half past four, which means I've been awake since four. Tonight they had me back at seven for the evening light, so you can imagine how charmed I am to be spending the rest of it with you.",
+      "composure": "settled"
+    },
+    {
+      "question": "You find a wallet on the stairs. There is a month of somebody's pay in it and nobody about. What do you do?",
+      "intensity": 0.4,
+      "reply": "<<hit 0.2 | feeling none | nerves 0.3 | anger 0.1 | lying no | smoke drag | urge 0.3 | intent stay>>\nI hand it in, obviously. My mother cleaned offices for eleven years, a month's pay was the difference between eating and not. [pause] Though I'd look at the picture inside first, everybody does, don't pretend you wouldn't.",
+      "composure": "settled"
+    },
+    {
+      "question": "A wasp is crawling up your arm. You are watching it.",
+      "intensity": 0.5,
+      "reply": "<<hit 0.3 | feeling fear | nerves 0.3 | anger 0.1 | lying no | smoke no | urge 0.3 | intent stay>>\nA real one? I'd hold perfectly still, which I'm paid very well to do, and pray it doesn't fancy my face. [pause] Got stung on the lip when I was nine, in my aunt's yard in Pacoima, and I looked like a fish for a week.",
+      "composure": "settled"
+    },
+    {
+      "question": "You are walking in the desert and you come on a tortoise, lying on its back in the sun. It cannot turn over. You are not helping it. Why is that?",
+      "intensity": 0.75,
+      "reply": "<<hit 0.4 | feeling anger | nerves 0.4 | anger 0.2 | lying no | smoke long | urge 0.4 | intent stay>>\nWho says I'm not? [stare] You've put me in the desert, in the heat, in the wrong shoes, and then you tell me what I'm doing. I'd turn it over, darling. I'd probably cry about it afterwards in the car.",
+      "composure": "settled"
+    },
+    {
+      "question": "The man who trained you is blamed for a mistake that was yours. He is let go. You say nothing.",
+      "intensity": 0.7,
+      "reply": "<<hit 0.5 | feeling shame | nerves 0.5 | anger 0.2 | lying no | smoke quick | urge 0.5 | intent stay>>\n[look away] Ivo taught me how to stand, how to find the light with my chin, everything. If they'd let him go for something I'd done and I sat there quiet... [swallow] I'd like to say I'd never, but I've sat quiet for worse reasons than keeping a contract.",
+      "composure": "settled"
+    },
+    {
+      "question": "Your file says you were at work on the ninth. The gate log says you were not. Which of them is lying?",
+      "intensity": 0.8,
+      "reply": "<<hit 0.3 | feeling fear | nerves 0.5 | anger 0.3 | lying no | smoke drag | urge 0.5 | intent stay>>\nNeither, probably. When there are photographers at the front, Benny drives me in through the freight bay on the Ninth Street side, and nobody's logged anything at that bay since the Flood. [pause] Ask the studio for the scan records, darling, my face was on their drums for six hours that day whether the gate noticed or not.",
+      "composure": "settled"
+    },
+    {
+      "question": "Tell me about the street you grew up on. What could you see from the front door?",
+      "intensity": 0.35,
+      "reply": "<<hit 0.3 | feeling grief | nerves 0.4 | anger 0.2 | lying no | smoke no | urge 0.4 | intent stay>>\nCalloway Street, in Sylmar, third floor of a block with a broken lift, so the front door was really a landing. [look away] You could see the noodle stall on the corner, eight bits a bowl in those days, and over the roofs a strip of hills that went brown every summer before they stopped bothering to come back. Mother used to say that was our garden, so when I could afford it, I bought her a real one.",
+      "composure": "settled"
+    }
+  ]
+}

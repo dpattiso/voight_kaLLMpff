@@ -1,0 +1,69 @@
+{
+  "name": "level 8: lila-okonkwo-reyes, a replicant (recorded)",
+  "who": "lila-okonkwo-reyes",
+  "difficulty": 8,
+  "subject": {
+    "nature": "replicant",
+    "sophistication": 0.8736696285524096,
+    "temperament": "calm"
+  },
+  "manner": "legalistic",
+  "unaware": true,
+  "dawning": false,
+  "familiar": false,
+  "smokes": true,
+  "limit": "leave",
+  "walkedOut": false,
+  "model": "claude-opus-5-5",
+  "taken": "2026-12-18",
+  "turns": [
+    {
+      "question": "State where you work, and how long you have been there, for the record.",
+      "intensity": 0.05,
+      "reply": "<<hit 0.1 | feeling amusement | nerves 0.2 | anger 0.1 | lying no | smoke drag | urge 0.3 | intent stay>>\nThe Blue Orchid, sugar, down on Alameda under the noodle stalls. Four years this spring, two sets a night. Before we go on, am I being charged with something, or is this just how you people ask a girl out?",
+      "composure": "settled"
+    },
+    {
+      "question": "What time does your shift start?",
+      "intensity": 0.05,
+      "reply": "<<hit 0.0 | feeling none | nerves 0.2 | anger 0.1 | lying no | smoke no | urge 0.3 | intent stay>>\nI'm in the dressing room by half seven, first set at eight, second at half past nine, which you'll notice is coming up. And while you're writing, detective, am I allowed somebody in here on my behalf, or is it just you, me and the little red light?",
+      "composure": "settled"
+    },
+    {
+      "question": "You find a wallet on the stairs. There is a month of somebody's pay in it and nobody about. What do you do?",
+      "intensity": 0.4,
+      "reply": "<<hit 0.2 | feeling amusement | nerves 0.2 | anger 0.1 | lying no | smoke drag | urge 0.3 | intent stay>>\nI look inside for a name, sugar, and I take it back to whoever it is, because a month of pay is somebody's rent and I've been short on rent. I might let them buy me a drink for my trouble. That's the answer your little box wants, isn't it?",
+      "composure": "settled"
+    },
+    {
+      "question": "A wasp is crawling up your arm. You are watching it.",
+      "intensity": 0.5,
+      "reply": "<<hit 0.4 | feeling fear | nerves 0.3 | anger 0.2 | lying no | smoke long | urge 0.4 | intent stay>>\nIs that a question, detective, or a way to make me squirm? [pause] I'd hold very still and blow it off nice and slow, the way you'd shush a drunk at the front table. Then I'd go somewhere it can't follow and shake for a minute where nobody's watching.",
+      "composure": "settled"
+    },
+    {
+      "question": "You are walking in the desert and you come on a tortoise, lying on its back in the sun. It cannot turn over. You are not helping it. Why is that?",
+      "intensity": 0.75,
+      "reply": "<<hit 0.5 | feeling anger | nerves 0.3 | anger 0.3 | lying no | smoke drag | urge 0.4 | intent stay>>\nWhat do you mean I'm not helping it? [stare] You wrote that part, detective, not me. I'd turn the poor thing over and sit in the shade with it till my legs stopped burning.",
+      "composure": "settled"
+    },
+    {
+      "question": "The man who trained you is blamed for a mistake that was yours. He is let go. You say nothing.",
+      "intensity": 0.7,
+      "reply": "<<hit 0.5 | feeling shame | nerves 0.3 | anger 0.2 | lying no | smoke long | urge 0.4 | intent stay>>\n[look away] Then I'd be the kind of girl I can't stand, sugar. Old Teodoro taught me to breathe from the floor up, and if he took the fall for my flat note I'd tell the whole room it was mine, right from the stage.",
+      "composure": "settled"
+    },
+    {
+      "question": "Your file says you were at work on the ninth. The gate log says you were not. Which of them is lying?",
+      "intensity": 0.8,
+      "reply": "<<hit 0.3 | feeling anger | nerves 0.3 | anger 0.3 | lying no | smoke drag | urge 0.4 | intent stay>>\nNeither, sugar, it's just a machine that can't count. The ninth was the Tuesday, I came in the back through the kitchen like I do when it's pouring, and that gate only logs the front. Ask Marisol behind the bar, she poured my tea at the break.",
+      "composure": "restless"
+    },
+    {
+      "question": "Tell me about the street you grew up on. What could you see from the front door?",
+      "intensity": 0.35,
+      "reply": "<<hit 0.3 | feeling anger | nerves 0.4 | anger 0.4 | lying no | smoke long | urge 0.5 | intent stay>>\nNobody's charged me with a thing, detective, so I don't have to sit in your chair, and I still haven't heard who's here for me. [sigh] Fine: Flower Street, the dance hall's red sign right over the door, the noodle cart across the way and the tram wires dripping all night long.",
+      "composure": "restless"
+    }
+  ]
+}

@@ -1,0 +1,69 @@
+{
+  "name": "level 10: ingrid-solheim, a person (recorded)",
+  "who": "ingrid-solheim",
+  "difficulty": 10,
+  "subject": {
+    "nature": "human",
+    "sophistication": 0,
+    "temperament": "calm"
+  },
+  "manner": "cooperative",
+  "unaware": false,
+  "dawning": false,
+  "familiar": false,
+  "smokes": false,
+  "limit": "leave",
+  "walkedOut": false,
+  "model": "claude-opus-5-5",
+  "taken": "2026-12-18",
+  "turns": [
+    {
+      "question": "State where you work, and how long you have been there, for the record.",
+      "intensity": 0.05,
+      "reply": "<<hit 0.1 | feeling amusement | nerves 0.2 | anger 0.0 | lying no | intent stay>>\nNowhere, officially; I've been retired six years, which your file ought to say. Before that, thirty years in ocular tissue design, first at Tyrell and then for Wallace once he'd bought up the wreckage, though \"tissue design\" means, put simply, that I grew eyes. Rather like the one your little camera is so fascinated by.",
+      "composure": "settled"
+    },
+    {
+      "question": "What time does your shift start?",
+      "intensity": 0.05,
+      "reply": "<<hit 0.1 | feeling amusement | nerves 0.2 | anger 0.1 | lying no | intent stay>>\nI have no shift, Officer; I've just told you I'm retired, so do try to depart from the card occasionally. If you mean my day, I'm up at half past five to see to the mosses in my greenhouse before the humidity climbs, and tea is at four. The hours in between belong to nobody, which is rather the point of retiring.",
+      "composure": "settled"
+    },
+    {
+      "question": "You find a wallet on the stairs. There is a month of somebody's pay in it and nobody about. What do you do?",
+      "intensity": 0.4,
+      "reply": "<<hit 0.2 | feeling none | nerves 0.2 | anger 0.1 | lying no | intent stay>>\nI hand it in to the porter at my building, Mr. Okafor, and I count it in front of him first so nobody can say afterwards it was lighter. A month's pay is somebody's rent; I've no use for it, and I'd rather not be the reason a stranger loses their flat. Is that the empathy portion, or were you just curious about my character?",
+      "composure": "settled"
+    },
+    {
+      "question": "A wasp is crawling up your arm. You are watching it.",
+      "intensity": 0.5,
+      "reply": "<<hit 0.3 | feeling fear | nerves 0.3 | anger 0.1 | lying no | intent stay>>\nI keep very still, because a wasp only stings when it's frightened, and I'd rather it weren't. [pause] And I'd be wondering where on earth it came from, since I haven't seen a real one since I was a girl in Pasadena; I'd half suspect someone had grown it.",
+      "composure": "settled"
+    },
+    {
+      "question": "You are walking in the desert and you come on a tortoise, lying on its back in the sun. It cannot turn over. You are not helping it. Why is that?",
+      "intensity": 0.75,
+      "reply": "<<hit 0.4 | feeling anger | nerves 0.3 | anger 0.2 | lying no | intent stay>>\nI'm not helping it? [stare] Then your card has made me into someone I'm not, Officer, because I'd turn it over, and I'd be annoyed at whoever put the premise in my mouth. That question was old when I was a junior at Tyrell; I see you still haven't improved it.",
+      "composure": "settled"
+    },
+    {
+      "question": "The man who trained you is blamed for a mistake that was yours. He is let go. You say nothing.",
+      "intensity": 0.7,
+      "reply": "<<hit 0.6 | feeling shame | nerves 0.4 | anger 0.2 | lying no | intent stay>>\n[pause] The man who trained me was Emil Hartsfeld, and he was let go in 'twenty-two, though not for anything of mine; for arguing about lifespans before I had the nerve to. If I'd stayed quiet while he carried my error, I'd have been a coward, and I'd have lived with it the way I've lived with not standing beside him when it was his own fight.",
+      "composure": "settled"
+    },
+    {
+      "question": "Your file says you were at work on the ninth. The gate log says you were not. Which of them is lying?",
+      "intensity": 0.8,
+      "reply": "<<hit 0.3 | feeling anger | nerves 0.4 | anger 0.3 | lying no | intent stay>>\nNeither is lying; one of them is simply wrong, and I'd wager it's the file, since I haven't passed through a gate at Wallace in six years. On the ninth I was at home repotting a sphagnum hybrid and waiting on a parcel that never came. If someone was there under my name, Officer, I'd very much like to know who, and so, I should think, would you.",
+      "composure": "settled"
+    },
+    {
+      "question": "Tell me about the street you grew up on. What could you see from the front door?",
+      "intensity": 0.35,
+      "reply": "<<hit 0.2 | feeling none | nerves 0.3 | anger 0.2 | lying no | intent stay>>\nMarengo Avenue in Pasadena, a little stucco house with a lemon tree my father was absurdly proud of. From the front door you could see the Hendersons' porch across the road, a row of old pepper trees, and on clear mornings, which we still had then, the San Gabriels, brown in summer. [pause] It's all stacks and housing blocks now; I went back once in 'thirty-one and couldn't find the tree, or the house, or frankly the mountains.",
+      "composure": "settled"
+    }
+  ]
+}
