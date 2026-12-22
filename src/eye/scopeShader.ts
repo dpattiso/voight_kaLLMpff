@@ -59,6 +59,8 @@ uniform float uPupilMm;   // how wide the pupil is, in millimetres
 uniform float uMm;        // a millimetre at the eye, in half-heights of the picture
 uniform float uSharp;     // 0 the lens still hunting .. 1 sharp
 uniform float uLidsShut;  // 0 the eye open .. 1 shut
+uniform float uLock;      // 1 the machine has the pupil .. 0 it has lost it (smoke before the lens, or the eye gone)
+uniform vec3  uTaken;     // what it has closed on instead: where, from the eyepiece's centre (xy), and its radius
 
 // The print: how hard it is (0 as the film has it .. 1 a full S of contrast), and how far the blacks are
 // let fall away; and the casts of its shadows and of its lights.
@@ -87,10 +89,11 @@ float strokeTo(vec2 p, vec2 a, vec2 b) {
   return length(pa - ba * clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0));
 }
 // One figure of a seven-bar readout, in a box half as wide as it is tall (p: 0..0.5 across, 0..1 up):
-// how far this point is from the nearest bar that is lit.
+// how far this point is from the nearest bar that is lit. (Less than nought: no figure, and only the
+// middle bar is lit, which is how such a readout says it has nothing to read.)
 float figure(vec2 p, int n) {
   const int LIT[10] = int[10](0x3F, 0x06, 0x5B, 0x4F, 0x66, 0x6D, 0x7D, 0x07, 0x7F, 0x6F);
-  int on = LIT[clamp(n, 0, 9)];
+  int on = n < 0 ? 0x40 : LIT[clamp(n, 0, 9)];
   float d = 1e3;
   if ((on & 1) != 0) d = min(d, strokeTo(p, vec2(0.08, 1.0), vec2(0.42, 1.0)));     // top
   if ((on & 2) != 0) d = min(d, strokeTo(p, vec2(0.5, 0.92), vec2(0.5, 0.58)));     // upper right
@@ -113,6 +116,11 @@ float figure(vec2 p, int n) {
 //                            millimetres and tenths.
 //   a rule                   under the ring: a centimetre at the eye, in millimetres.
 //   a sweep                  going round the iris, to say the machine is reading it.
+// All of that is for a pupil the machine can see. When it cannot (smoke blown across the lens, or the
+// subject up out of the chair), it has lost it, and shows that it has: the ring of hours and the sweep
+// go out, for there is no iris to put them on; the caliper goes hunting, closing for a moment on
+// whatever in the picture it takes for a pupil and then jumping to the next; and beside it, where the
+// width was, are two bars and a point, which is no reading at all.
 // v: this point, from the eyepiece's centre. Returns how much of the machine's own light is here
 // (x), and how much of its warning colour (y).
 vec2 reticle(vec2 v, float px) {
@@ -146,18 +154,20 @@ vec2 reticle(vec2 v, float px) {
   lit += 0.30 * rule;
   // ---- riding on the eye ----
   float open = 1.0 - smoothstep(0.25, 0.7, uLidsShut);
-  vec2 w = v - uIrisAt.xy;
+  bool has = uLock > 0.5;
+  vec2 rides = has ? uIrisAt.xy : uTaken.xy;                // where what it has hold of is
+  vec2 w = v - rides;
   float rw = length(w);
   float aw = atan(w.y, w.x);
-  float iris = uIrisAt.z, pupil = uPupilR;
+  float iris = uIrisAt.z, pupil = has ? uPupilR : uTaken.z;
   // the ring of hours, broken, a little outside the iris's edge
   float hours = hair(rw - iris, px) * step(0.5, fract(aw / TURN * 60.0));
   float hourAt = abs(fract(aw / TURN * 12.0 + 0.5) - 0.5) / 12.0 * TURN * rw;
   float quarter = step(abs(fract(aw / TURN * 4.0 + 0.5) - 0.5), 0.02);
   hours += hair(hourAt, px) * step(iris, rw) * step(rw, (1.035 + 0.035 * quarter) * iris);
   // (and a small mark at its middle, with a fine broken line back to the cross when the eye has moved off it)
-  float off = length(uIrisAt.xy);
-  float lead = hair(strokeTo(v, vec2(0.0), uIrisAt.xy), px) * step(0.5, fract(r / 0.018)) * smoothstep(0.03, 0.06, off) * step(0.04, r);
+  float off = length(rides);
+  float lead = hair(strokeTo(v, vec2(0.0), rides), px) * step(0.5, fract(r / 0.018)) * smoothstep(0.03, 0.06, off) * step(0.04, r);
   float mark = hair(abs(w.x) + abs(w.y) - 0.012, px);
   // the caliper: four arcs on the pupil's edge, two jaws, and the width read out beside it
   float arcs = hair(rw - pupil, px) * step(abs(fract(aw / TURN * 4.0 + 0.5) - 0.5), 0.3);
@@ -166,14 +176,17 @@ vec2 reticle(vec2 v, float px) {
   const float TALL = 0.034;                                 // how tall the figures are
   vec2 at = (w - vec2(pupil + 0.062, -0.5 * TALL)) / TALL;
   float mm = clamp(uPupilMm, 0.0, 9.9);
-  float figures = min(figure(at, int(floor(mm))), figure(at - vec2(0.95, 0.0), int(floor(fract(mm) * 10.0 + 1e-3))));
+  float figures = min(figure(at, has ? int(floor(mm)) : -1), figure(at - vec2(0.95, 0.0), has ? int(floor(fract(mm) * 10.0 + 1e-3)) : -1));
   figures = min(figures, max(length(at - vec2(0.725, 0.03)) - 0.03, 0.0));   // the point between them
   float read = smoothstep(0.075 + 1.2 * px / TALL, 0.075, figures);
   // the sweep, between the pupil and the iris's edge
   float behind = fract((aw - uTime * 1.3) / TURN);
   float sweep = exp(-behind * 14.0) * step(1.08 * pupil, rw) * step(rw, iris);
-  lit += open * (0.20 * hours + 0.26 * lead + 0.34 * mark + 0.5 * arcs + 0.5 * jaws + 0.06 * sweep);
-  return vec2(lit, open * 0.75 * read);
+  // (hunting, it is shown whatever the lids are doing, and it flickers: it is not sure of what it has)
+  float hunts = 0.55 + 0.45 * step(0.5, fract(uTime * 7.0));
+  if (has) lit += open * (0.20 * hours + 0.26 * lead + 0.34 * mark + 0.5 * arcs + 0.5 * jaws + 0.06 * sweep);
+  else lit += hunts * (0.26 * lead + 0.34 * mark + 0.5 * arcs + 0.5 * jaws);
+  return vec2(lit, (has ? open : hunts) * 0.75 * read);
 }
 
 // Radius, in pixels, of the disc a point at this depth is smeared into.

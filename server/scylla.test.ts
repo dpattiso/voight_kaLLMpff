@@ -85,7 +85,7 @@ describe("the cast, in Scylla's Band's voices", () => {
   });
 
   it('gives the older of two people the voice that sounds no younger', () => {
-    // (the voices run from twenty-nine to fifty and the cast from nineteen to seventy-one, so nobody old
+    // (the voices run from twenty-nine to fifty and the cast from nineteen to seventy-nine, so nobody old
     // sounds their age: but nobody is to sound younger than somebody half a generation their junior)
     for (const a of CHARACTERS)
       for (const b of CHARACTERS) {
@@ -117,9 +117,23 @@ describe("the cast, in Scylla's Band's voices", () => {
         .map((c) => c.id)
         .sort();
     // (British: those who came from somewhere else, and the two the cast was first written with British voices for)
-    expect(who('en_gb')).toEqual(['agnes-mbeki', 'desmond-achterberg', 'edgar-whitlow', 'yusuf-darzi']);
-    expect(who('de')).toEqual(['ingrid-solheim', 'lucian-varga']);
-    expect(who('en_us')).toHaveLength(CHARACTERS.length - 6);
+    expect(who('en_gb')).toEqual([
+      'agnes-mbeki',
+      'alistair-quine',
+      'anjali-mistry',
+      'cyril-banerjee',
+      'desmond-achterberg',
+      'edgar-whitlow',
+      'philippa-caruana',
+      'rafi-nasser',
+      'soraya-farahani',
+      'yusuf-darzi',
+    ]);
+    expect(who('de')).toEqual(['ingrid-solheim', 'katja-brandt', 'konrad-weiss', 'lucian-varga']);
+    // (and the two voices that keep their English clear with an Italian or a Spanish colouring have one each)
+    expect(who('it')).toEqual(['nico-ferrante']);
+    expect(who('es')).toEqual(['valeria-quintero']);
+    expect(who('en_us')).toHaveLength(CHARACTERS.length - 16);
     // (and the examiner speaks in his own)
     expect(EXAMINER_VOICE.scylla.sound).toBeUndefined();
   });

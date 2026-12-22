@@ -81,7 +81,8 @@ describe('the city', () => {
   });
 
   it('lies along the way the examiner looks out of its window, and keeps to its own side of what is outside', () => {
-    const city = new City(seededRng(5));
+    // (in its parts, each tower and each lamp a thing of its own to be looked at: in the room they are drawn as a few, fuse.test.ts)
+    const city = new City(seededRng(5), false);
     city.group.updateMatrixWorld(true);
     // straight out along it, from the window's middle, is straight away from the examiner's seat through that middle
     const out = new THREE.Vector3(-100, 0, 0).applyMatrix4(city.group.matrixWorld);
@@ -586,7 +587,8 @@ describe('the city', () => {
   });
 
   it('stacks separate screens up the next tower, each its own, and leaves its balconies and ledges without windows', () => {
-    const city = new City(seededRng(5));
+    // (in its parts, each tower and each lamp a thing of its own to be looked at: in the room they are drawn as a few, fuse.test.ts)
+    const city = new City(seededRng(5), false);
     let shader = '';
     let plain = 0,
       signs = 0;
@@ -627,7 +629,8 @@ describe('the city', () => {
   });
 
   it('hangs the blimp with lamps and aerials, and gives it six searchlights that each go round a cone of their own', () => {
-    const city = new City(seededRng(5));
+    // (in its parts, each tower and each lamp a thing of its own to be looked at: in the room they are drawn as a few, fuse.test.ts)
+    const city = new City(seededRng(5), false);
     city.sendBlimp(0.4);
     // six of them, each a cone of lit air (not a flat sheet), three turned down and three up
     expect(BLIMP.searchlights).toBe(6);
@@ -724,7 +727,8 @@ describe('the city', () => {
   });
 
   it('dresses the windows of its towers: curtains, blinds, shades, a screen, and now and then somebody', () => {
-    const city = new City(seededRng(5));
+    // (in its parts, each tower and each lamp a thing of its own to be looked at: in the room they are drawn as a few, fuse.test.ts)
+    const city = new City(seededRng(5), false);
     let tower = '';
     city.group.traverse((o) => {
       const material = (o as THREE.Mesh).material as THREE.ShaderMaterial | undefined;

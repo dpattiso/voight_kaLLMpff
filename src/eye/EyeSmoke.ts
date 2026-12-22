@@ -64,7 +64,91 @@ export const EYE_SMOKE = {
   strays: 0.12,
   /** How long after a breath the sheet is still worked out: the room's smoke may be a while coming by. */
   watches: 16,
+  /** How often the sheet is looked at from this side, to tell how much of the eye it hides (seconds). */
+  looked: 0.1,
 };
+
+/**
+ * What the eye's picture makes of the sheet (eyeShader.ts: the same figures, kept the same by a test):
+ * five sheets of it between the face and the lens, each so far toward the lens (at), holding so much of
+ * the smoke (share), and being such a part of the fluid's own sheet (from); how thick a given amount of
+ * smoke is to look through (hides); how far out of focus it is for each part of the way (blurs); and
+ * the fog on the lens, for the smoke about the middle of the picture (how much, and the most).
+ */
+export const SMOKE_SEEN = {
+  at: [0.03, 0.09, 0.17, 0.28, 0.45],
+  share: [0.44, 0.36, 0.3, 0.26, 0.22],
+  from: [
+    [0, 0],
+    [0.7, -0.45],
+    [-0.8, 0.5],
+    [1, 0.6],
+    [-0.6, -0.7],
+  ],
+  hides: 1.7,
+  blurs: 0.9,
+  fogs: [1.1, 0.72],
+};
+
+const smooth = (from: number, to: number, x: number) => {
+  const t = Math.min(1, Math.max(0, (x - from) / (to - from)));
+  return t * t * (3 - 2 * t);
+};
+const RING = [
+  [1, 0],
+  [0.71, 0.71],
+  [0, 1],
+  [-0.71, 0.71],
+  [-1, 0],
+  [-0.71, -0.71],
+  [0, -1],
+  [0.71, -0.71],
+];
+
+/**
+ * How much of what is at a place in the eye's picture the smoke hides from the lens: 0 none of it .. 1
+ * all. It is what the eye's shader does with the sheet at that place (the five sheets one over another,
+ * and the fog on the lens), without the grain, which is too fine to matter to whether a thing can be seen.
+ * smokeAt: how much smoke the sheet holds at a place on it (0..1 across, 0..1 up).
+ * at: the place, and frame: the middle of the picture, both in the picture's own units.
+ */
+export function smokeHides(
+  smokeAt: (u: number, v: number) => number,
+  at: { x: number; y: number },
+  frame: { x: number; y: number },
+): number {
+  const { min, size } = EYE_AIR;
+  let through = 1;
+  for (let i = 0; i < SMOKE_SEEN.at.length; i++) {
+    const toLens = SMOKE_SEEN.at[i];
+    const u = (frame.x + (at.x - frame.x) * (1 - toLens) + SMOKE_SEEN.from[i][0] - min.x) / size.x;
+    const v = (frame.y + (at.y - frame.y) * (1 - toLens) + SMOKE_SEEN.from[i][1] - min.y) / size.y;
+    const within = Math.min(u, 1 - u, v, 1 - v);
+    if (within <= 0) continue;
+    let air = smokeAt(u, v);
+    const spreadX = (SMOKE_SEEN.blurs * toLens) / size.x,
+      spreadY = (SMOKE_SEEN.blurs * toLens) / size.y;
+    if (spreadX > 0.006) {
+      RING.forEach(
+        ([x, y], k) => (air += smokeAt(u + x * spreadX * (k % 2 ? 0.55 : 1), v + y * spreadY * (k % 2 ? 0.55 : 1))),
+      );
+      air /= 9;
+    }
+    // (its grain taken at its middling: see smokeDensity)
+    let density = air * 1.15 * smooth(0, 0.05, within);
+    density *= smooth(0.02, 0.2, density);
+    through *= 1 - Math.min(Math.max(1 - Math.exp(-SMOKE_SEEN.hides * density * SMOKE_SEEN.share[i]), 0), 0.97);
+  }
+  const midU = (frame.x - min.x) / size.x,
+    midV = (frame.y - min.y) / size.y;
+  let haze = 0;
+  for (let i = 0; i < 6; i++) {
+    const out = i % 2 ? 0.5 : 1.1;
+    haze += smokeAt(midU + (Math.cos(1.047 * i) * out) / size.x, midV + (Math.sin(1.047 * i) * out) / size.y);
+  }
+  through *= 1 - Math.min(1 - Math.exp((-SMOKE_SEEN.fogs[0] * haze) / 6), SMOKE_SEEN.fogs[1]);
+  return 1 - through;
+}
 
 const common = /* glsl */ `
 const vec2 SHEET = vec2(${EYE_AIR.across}.0, ${EYE_AIR.up}.0);
@@ -279,6 +363,11 @@ export class EyeSmoke {
   private readonly yields: THREE.ShaderMaterial;
   /** How much of the room's smoke on the line of sight is let before the eye: all of it, or (of a breath sent aside) a stray wisp. */
   private lets = 1;
+  /** The sheet as it was when last read back (see look): four numbers to a cell, the first how much smoke. */
+  private readonly seen = new Uint16Array(EYE_AIR.across * EYE_AIR.up * 4);
+  private seenAny = false;
+  private looking = false;
+  private sinceLooked = 0;
   /** Cells to one unit of the eye's picture. */
   private readonly perUnit = EYE_AIR.across / EYE_AIR.size.x;
 
@@ -382,6 +471,47 @@ export class EyeSmoke {
     return this.held || this.room.sinceBreath < EYE_SMOKE.watches;
   }
 
+  /**
+   * How much of a thing in the eye's picture the smoke hides from the lens just now, 0 none .. 1 all: a
+   * round thing at this place, of this radius (the pupil, say), with the middle of the picture at frame.
+   * All in the picture's own units. (From the sheet as it was last looked at: a tenth of a second ago, at most.)
+   */
+  hides(at: { x: number; y: number }, radius: number, frame: { x: number; y: number }): number {
+    if (!this.active || !this.seenAny) return 0;
+    const { across, up } = EYE_AIR;
+    const seen = this.seen;
+    const smokeAt = (u: number, v: number) => {
+      if (u < 0 || u >= 1 || v < 0 || v >= 1) return 0;
+      const held = THREE.DataUtils.fromHalfFloat(seen[4 * (Math.floor(v * up) * across + Math.floor(u * across))]);
+      return Number.isFinite(held) ? Math.max(held, 0) : 0;
+    };
+    // (over the thing's middle and four places half way to its edge: it is hidden when most of it is)
+    let hidden = 0;
+    for (const [x, y] of [
+      [0, 0],
+      [0.5, 0],
+      [-0.5, 0],
+      [0, 0.5],
+      [0, -0.5],
+    ])
+      hidden += smokeHides(smokeAt, { x: at.x + x * radius, y: at.y + y * radius }, frame);
+    return hidden / 5;
+  }
+
+  /** Have the sheet read back, now and then, so that it can be asked what it hides (see hides). */
+  private look(renderer: THREE.WebGLRenderer, dt: number): void {
+    this.sinceLooked += dt;
+    if (this.looking || this.sinceLooked < EYE_SMOKE.looked) return;
+    this.sinceLooked = 0;
+    this.looking = true;
+    const { across, up } = EYE_AIR;
+    void renderer
+      .readRenderTargetPixelsAsync(this.smoke[0], 0, 0, across, up, this.seen)
+      .then(() => (this.seenAny = !this.cleared))
+      .catch(() => undefined)
+      .finally(() => (this.looking = false));
+  }
+
   /** A breath has been let out, aside or at the lens: what the room has of it on the line of sight will be let before the eye accordingly. */
   breathed(aim: Aim): void {
     this.lets = aim === 'lens' ? 1 : EYE_SMOKE.strays;
@@ -415,16 +545,21 @@ export class EyeSmoke {
     renderer.setClearColor(colour, alpha);
     renderer.setRenderTarget(previous);
     this.cleared = true;
+    this.seenAny = false;
   }
 
   /** Take the sheet on by so long. (After the room's fluid has been taken on: it is that this is fed from.) */
   update(renderer: THREE.WebGLRenderer, dt: number): void {
-    if (this.held) return;
+    if (this.held) {
+      this.look(renderer, dt);
+      return;
+    }
     if (!this.active) {
       if (!this.cleared) this.clear(renderer);
       return;
     }
     this.step(renderer, Math.min(Math.max(dt, 1e-4), 1 / 30));
+    this.look(renderer, dt);
   }
 
   private step(renderer: THREE.WebGLRenderer, dt: number): void {

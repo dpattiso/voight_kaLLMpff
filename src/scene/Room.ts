@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { fuseWithin } from './fuse';
 import { CITY_WINDOW } from './layout';
 import { makeSurroundings } from './Surroundings';
 import type { LightState } from './LightRig';
@@ -414,6 +415,10 @@ export function buildRoom(scene: THREE.Scene, renderer: THREE.WebGLRenderer): Ro
   // is seen is drawn on the pane, below): they are here to throw their shadows, so that the
   // light comes into the room in stripes.
   const unseen = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
+  // (What is fixed about the windows is gathered here as it is made, and made into a few pieces at the
+  // end: fuse.ts. The slats alone were thirty drawings for every picture, and thirty more for every shadow.)
+  const fixed = new THREE.Group();
+  scene.add(fixed);
   const pitch = (2 * WINDOW.half) / WINDOW_SLATS;
   // (Both windows' blinds: a police flyer's lamps shine in at either.)
   for (const at of [WINDOW.x, CITY_WINDOW.x])
@@ -422,7 +427,7 @@ export function buildRoom(scene: THREE.Scene, renderer: THREE.WebGLRenderer): Ro
       const slat = new THREE.Mesh(new THREE.BoxGeometry(2 * WINDOW.half, hangs.solid * pitch, 0.03), unseen);
       slat.position.set(at, WINDOW.y - WINDOW.half + (k - 0.6 * hangs.sag) * pitch, WINDOW.z);
       slat.castShadow = true;
-      scene.add(slat);
+      fixed.add(slat);
     });
   // The window as a made thing: an opening through a thick wall, lined; a frame round it on
   // the room's side; a sill; glazing bars; and the rail the blind hangs from. All of it stands
@@ -439,7 +444,7 @@ export function buildRoom(scene: THREE.Scene, renderer: THREE.WebGLRenderer): Ro
     const part = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), of);
     part.position.set(x, y, z);
     part.castShadow = part.receiveShadow = true;
-    scene.add(part);
+    fixed.add(part);
   };
   const wallAt = WALL.at;
   const { deep, frame, sill, bar } = WINDOW_FIT;
@@ -472,7 +477,7 @@ export function buildRoom(scene: THREE.Scene, renderer: THREE.WebGLRenderer): Ro
     ]) {
       const rod = new THREE.Mesh(new THREE.TubeGeometry(barWay(from, to), 72, bar * WINDOW_BARS.round, 10), steel);
       rod.castShadow = true;
-      scene.add(rod);
+      fixed.add(rod);
     }
     // the rail the blind hangs from
     fitted(2 * WINDOW.half + 0.25, 0.24, 0.3, at, WINDOW.y + WINDOW.half + 0.04, WINDOW.z);
@@ -494,8 +499,9 @@ export function buildRoom(scene: THREE.Scene, renderer: THREE.WebGLRenderer): Ro
     const cord = new THREE.Mesh(new THREE.BoxGeometry(2 * CORDS.width * WINDOW.half, 2 * WINDOW.half, 0.03), unseen);
     cord.position.set(WINDOW.x + at * WINDOW.half, WINDOW.y, WINDOW.z + 0.02);
     cord.castShadow = true;
-    scene.add(cord);
+    fixed.add(cord);
   }
+  fuseWithin(fixed);
 
   // Outside the first window: a lamp, and the wet air it shines through. The city is out there, as
   // it is outside the second window; but a great lamp is turned on this window from above and a
@@ -653,6 +659,12 @@ export function buildRoom(scene: THREE.Scene, renderer: THREE.WebGLRenderer): Ro
   policeLamp.shadow.radius = 3;
   policeLamp.shadow.autoUpdate = false;
   scene.add(policeLamp, policeLamp.target);
+  // Every lamp is on the layer of what is outside, as well as its own. The picture of the window that the
+  // eye mirrors (WindowView.ts) is drawn of that layer alone, and nothing in it is lit by a lamp: but a
+  // drawing with no lamps in it at all had the renderer take the room's lighting to have changed, twice in
+  // every picture (to none, and back), and look up the shader of every lit thing in the room afresh each
+  // time. With the lamps there in both drawings nothing changes, and nothing is looked up.
+  for (const lamp of [key, hemi, fill, policeLamp]) lamp.layers.enable(OUTSIDE_LAYER);
 
   const applyLight = (light: LightState, time = 0) => {
     // A passing flyer rides on the window light rather than adding a light of its

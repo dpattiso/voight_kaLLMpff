@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { Lamps, fuseColours, fuseWithin } from './fuse';
 import { designs } from './craft';
 import { CITY_WINDOW, EXAMINER, cityEdge } from './layout';
 import { WALL } from './windowPattern';
@@ -533,6 +535,124 @@ void main() {
   gl_FragColor = vec4(mix(col, uGlow, uHaze), 1.0);
 }
 `;
+
+// The towers as one thing to draw (see City.fuse). Each tower is a box with a look of its own: how its
+// windows are spaced, how many are lit, its colours, its sign. Drawn one by one, that look is told to
+// the shader for each box in turn. Drawn as one, it is written at every corner of each box, and reaches
+// the shader from there, unchanged across each face (flat): the same numbers, by another road.
+/** What of a tower's look goes where: each of these is told to the shader per tower, or written at its corners. */
+const TOWER_LOOK = [
+  'uSeed',
+  'uCell',
+  'uLit',
+  'uBody',
+  'uWarm',
+  'uCool',
+  'uNeon',
+  'uBands',
+  'uFrame',
+  'uPlain',
+  'uSign',
+  'uSignCol',
+  'uHaze',
+] as const;
+const FUSED_LOOK = /* glsl */ `
+flat varying vec4 vLookA;   // seed, lit, bands, plain
+flat varying vec4 vLookB;   // cell, frame
+flat varying vec4 vLookSign;
+flat varying vec4 vLookBody; // body, haze
+flat varying vec3 vLookWarm;
+flat varying vec3 vLookCool;
+flat varying vec3 vLookNeon;
+flat varying vec3 vLookSignCol;
+`;
+export const fusedTowerVertex = /* glsl */ `
+attribute vec4 aLookA;
+attribute vec4 aLookB;
+attribute vec4 aLookSign;
+attribute vec4 aLookBody;
+attribute vec3 aLookWarm;
+attribute vec3 aLookCool;
+attribute vec3 aLookNeon;
+attribute vec3 aLookSignCol;
+${FUSED_LOOK}
+${vertex.replace(
+  'void main() {',
+  `void main() {
+  vLookA = aLookA; vLookB = aLookB; vLookSign = aLookSign; vLookBody = aLookBody;
+  vLookWarm = aLookWarm; vLookCool = aLookCool; vLookNeon = aLookNeon; vLookSignCol = aLookSignCol;`,
+)}`;
+/** The towers' shader, taking each tower's look from its corners in place of being told it. */
+export const fusedTowerFragment = towerFragment
+  .replace(new RegExp(`^uniform \\w+ (${TOWER_LOOK.join('|')});.*$`, 'gm'), '')
+  .replace(
+    'precision highp float;',
+    /* glsl */ `precision highp float;
+${FUSED_LOOK}
+#define uSeed vLookA.x
+#define uLit vLookA.y
+#define uBands vLookA.z
+#define uPlain vLookA.w
+#define uCell vLookB.xy
+#define uFrame vLookB.zw
+#define uSign vLookSign
+#define uBody vLookBody.rgb
+#define uHaze vLookBody.a
+#define uWarm vLookWarm
+#define uCool vLookCool
+#define uNeon vLookNeon
+#define uSignCol vLookSignCol`,
+  );
+
+/** Make one mesh of all the towers directly within a thing. Returns it (nothing, if there are none). */
+export function fuseTowers(group: THREE.Object3D): THREE.Mesh | undefined {
+  const towers = group.children.filter(
+    (o): o is THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial> =>
+      (o as THREE.Mesh).isMesh && !!((o as THREE.Mesh).material as THREE.ShaderMaterial).uniforms?.uFrame,
+  );
+  if (towers.length < 2) return undefined;
+  const shapes = towers.map((tower) => {
+    tower.updateMatrix();
+    const shape = tower.geometry.clone().applyMatrix4(tower.matrix);
+    const u = tower.material.uniforms;
+    const count = shape.getAttribute('position').count;
+    const write = (name: string, size: number, values: number[]) => {
+      const array = new Float32Array(count * size);
+      for (let i = 0; i < count; i++) array.set(values, i * size);
+      shape.setAttribute(name, new THREE.BufferAttribute(array, size));
+    };
+    const cell = u.uCell.value as THREE.Vector2,
+      frame = u.uFrame.value as THREE.Vector2,
+      sign = u.uSign.value as THREE.Vector4,
+      body = u.uBody.value as THREE.Color;
+    const colour = (c: THREE.Color) => [c.r, c.g, c.b];
+    write('aLookA', 4, [u.uSeed.value, u.uLit.value, u.uBands.value, u.uPlain.value] as number[]);
+    write('aLookB', 4, [cell.x, cell.y, frame.x, frame.y]);
+    write('aLookSign', 4, [sign.x, sign.y, sign.z, sign.w]);
+    write('aLookBody', 4, [...colour(body), u.uHaze.value as number]);
+    write('aLookWarm', 3, colour(u.uWarm.value as THREE.Color));
+    write('aLookCool', 3, colour(u.uCool.value as THREE.Color));
+    write('aLookNeon', 3, colour(u.uNeon.value as THREE.Color));
+    write('aLookSignCol', 3, colour(u.uSignCol.value as THREE.Color));
+    return shape;
+  });
+  const shape = mergeGeometries(shapes, false);
+  for (const s of shapes) s.dispose();
+  if (!shape) return undefined;
+  const first = towers[0].material.uniforms;
+  const one = new THREE.Mesh(
+    shape,
+    new THREE.ShaderMaterial({
+      vertexShader: fusedTowerVertex,
+      fragmentShader: fusedTowerFragment,
+      uniforms: { uCity: first.uCity, uTime: first.uTime, uGlow: first.uGlow },
+    }),
+  );
+  one.name = 'towers';
+  for (const tower of towers) group.remove(tower);
+  group.add(one);
+  return one;
+}
 
 // The hoarding: a wall of lamps ten storeys tall, in rows, with a picture on it that moves. The
 // picture is a photograph (one of two, turn about: see public/city/CREDITS.txt), and what moves is
@@ -1081,7 +1201,14 @@ export class City {
   private readonly leavers: Leaver[] = [];
   private nextLeaves = 0;
 
-  constructor(private readonly rng: () => number = Math.random) {
+  /**
+   * fused: its towers, its poles and its lamps are each drawn as one thing (see fuse, below), as they are
+   * in the room. Left apart, every tower and every lamp is a thing of its own, and can be counted.
+   */
+  constructor(
+    private readonly rng: () => number = Math.random,
+    fused = true,
+  ) {
     const glow = new THREE.Vector3(...CITY.glow);
     const clock = () => {
       const u = { value: 0 };
@@ -1802,6 +1929,29 @@ export class City {
       this.group.add(root);
       this.flyers.push({ root, speed: way * (16 + 22 * rng()), from, to, lamps });
     }
+    if (fused) this.fuse();
+  }
+
+  /** The lamps that go on and off, where they have been made one thing (fuse): the masts', and the blimp's. */
+  private readonly lampSets: Lamps[] = [];
+
+  /**
+   * Make the city few things to draw. It is built as some two hundred and thirty (a box for each tower,
+   * a pole and a ball for each mast, sixty parts to the blimp), each of which was a drawing of its own
+   * for every picture: a third of all the drawings in the room, for what is seen through a blind. What
+   * is done here leaves every one of them where it was and as it was, and draws them in a handful:
+   *   the towers as one (each one's own look goes with its corners: fuseTowers);
+   *   the masts' lamps as one, and the blimp's as one (Lamps: each still goes on and off in its own time);
+   *   what is of plain flat colour as one: the poles, the roofs, the blimp's hull and its aerials.
+   */
+  private fuse(): void {
+    fuseTowers(this.group);
+    if (this.beacons.length > 1) this.lampSets.push(new Lamps(this.beacons.map((b) => b.lamp)));
+    if (this.blimp.lamps.length > 1) this.lampSets.push(new Lamps(this.blimp.lamps.map((l) => l.lamp)));
+    fuseColours(this.group);
+    fuseColours(this.blimp.root);
+    fuseWithin(this.group);
+    for (const set of this.lampSets) set.sync();
   }
 
   /** Where on the highway something so far along it is, in the room's measure. way: which side of it (-1, 1). */
@@ -1892,6 +2042,7 @@ export class City {
     ship.position.y += 0.4 * Math.sin(this.time * 0.13);
     for (const l of blimp.lamps)
       l.lamp.visible = l.flash === 0 || Math.sin(this.time * l.flash * 6.283 + l.phase) > 0.1;
+    for (const set of this.lampSets) set.sync();
     for (const b of blimp.beams) {
       // Each goes round a cone of its own: leaning so far off straight down (or up), more and then
       // less, and carried round and round, at rates that are no other's. So it sweeps the roofs in
@@ -1960,6 +2111,7 @@ export class City {
         lamp.mesh.visible = lamp.flash === 0 || Math.sin(this.time * lamp.flash * 6.283 + lamp.phase) > 0.2;
     }
     for (const b of this.beacons) b.lamp.visible = Math.sin(this.time * 2.4 + b.phase) > 0.3;
+    for (const set of this.lampSets) set.sync();
     // The blimp: every five minutes it sets out from behind the towers on the left, and goes across
     // above the far roofs to the towers on the right, by a way of its own each time, taking a minute
     // over the part of that which is seen between them.

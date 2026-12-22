@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { fuseWithin } from './fuse';
 import { MACHINE } from './layout';
 import { TABLE_TOP } from './Table';
 
@@ -402,7 +403,8 @@ export function paperUnder(i: number, x: number, z: number): number {
 const sheetLies = (i: number) => DESK.folder.size[1] + PAPER_GAP + DESK.sheet.apart * i;
 
 /** The things on the table, as one group to put in the room. */
-export function buildDesk(): THREE.Group {
+/** fused: what is alike is made one piece (fuse.ts), as it is in the room. Left apart, each part can be counted. */
+export function buildDesk(fused = true): THREE.Group {
   const desk = new THREE.Group();
   const laid = (mesh: THREE.Mesh, x: number, y: number, z: number, turn: number) => {
     mesh.position.set(x, y, z);
@@ -592,5 +594,7 @@ export function buildDesk(): THREE.Group {
 
   // (the table's top is a little above nothing: they lie on it, not under it)
   desk.position.y = TABLE_TOP;
+  // (nothing on the desk is moved once it is laid there: what is alike is made one piece, fuse.ts)
+  if (fused) fuseWithin(desk, { deep: true });
   return desk;
 }

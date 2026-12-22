@@ -29,7 +29,7 @@ the panels put away. Bottom right: the scope, which shows the eye itself._
 
 ## What is in it
 
-- **A subject played by a language model.** Eighteen characters, each with a
+- **A subject played by a language model.** Thirty-six characters, each with a
   file, a past, a voice and a reason to be in the chair. Any of them may be
   human or a replicant, and some replicants do not know which they are. Ask
   the prepared questions or anything you like, typed or spoken.
@@ -278,7 +278,10 @@ are (complexion, age, the cut of the lids, what they have painted on), and
 everything else is settled from their own number: the colour and thickness of
 the lashes, the flesh of the inner corner, the grain and oil of the skin,
 freckles, the shadow under the eye, the cast of the white. The old go grey
-and their whites yellow; the tired are dark under the eye.
+and their whites yellow; the tired are dark under the eye. A handful have
+had their eyes done: iris implants the colour of the signs, which light
+themselves, and lashes dyed to match. They are bought, by people and by
+replicants alike, and tell you nothing.
 
 Each panel (the subject's file, the questions, the interview) has a **–**
 button in its title bar that folds it down out of the way of the scene; **+**

@@ -41,8 +41,9 @@ export class Readouts {
   aidLevel: AidLevel = 2;
   /**
    * Whether the lens has the eye: it has, while the subject sits with their eye at it. One who has got up
-   * has taken it away, and the machine says so: its red display reads LOST, and the pupil's strip stops
-   * where it was, marked as no reading at all.
+   * has taken it away, and so has one who has blown smoke across the lens, for as long as the smoke hides
+   * the pupil. The machine says so: its red display reads LOST, and the pupil's strip drops to nothing and
+   * runs flat along the bottom, marked as no reading at all, until it has the pupil again.
    */
   lock = true;
   private readonly pulse: CanvasRenderingContext2D;
@@ -98,7 +99,8 @@ export class Readouts {
       // (a flyer's beam, not a passing shadow: and no reading is a spoiled one too)
       this.glareHist[HISTORY - 1] = bio.glare > 0.6 || !this.lock ? 1 : 0;
       this.blushHist[HISTORY - 1] = bio.blush;
-      this.pupilHist[HISTORY - 1] = this.lock ? bio.pupil : this.pupilHist[HISTORY - 2];
+      // (no reading is not a number: the strip draws it flat along its floor)
+      this.pupilHist[HISTORY - 1] = this.lock ? bio.pupil : NaN;
       this.markHist[HISTORY - 1] = this.pendingMark ? 1 : 0;
       this.pendingMark = false;
     }
@@ -179,7 +181,7 @@ export class Readouts {
     ctx.beginPath();
     for (let i = 0; i < HISTORY; i++) {
       const px = x + (w * i) / (HISTORY - 1);
-      const v = Math.min(1, Math.max(0, (data[i] - lo) / (hi - lo)));
+      const v = Number.isNaN(data[i]) ? 0 : Math.min(1, Math.max(0, (data[i] - lo) / (hi - lo)));
       const py = y + h - 3 - v * (h - 6);
       if (i === 0) ctx.moveTo(px, py);
       else ctx.lineTo(px, py);

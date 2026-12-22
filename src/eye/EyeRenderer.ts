@@ -32,7 +32,7 @@ import { EYE_AIR } from './EyeSmoke';
 import { type Cord, growIris } from './irisFibres';
 import { IRIS_RADIUS, WINDOW_SPAN, ownNumbers, eyeFragment, eyeVertex } from './eyeShader';
 import { flareFragment, scopeFragment } from './scopeShader';
-import { between, drawingsFor, moments, travel, type Pose } from './shutter';
+import { ShutterBudget, between, drawingsFor, moments, travel, type Pose } from './shutter';
 
 /** Where the scope's eyepiece is centred: the clear part of the screen, above the console and beside the dossier. */
 const SCOPE_CENTRE = new THREE.Vector2(0.3, 0.3);
@@ -243,6 +243,12 @@ export interface IrisPreset {
   inner: [number, number, number];
   outer: [number, number, number];
   rim: [number, number, number];
+  /**
+   * An implant, and not an iris anybody was born with: how much light it gives off of itself, 0 (or left
+   * out) none .. 1 a sign in a window. It is dressing and nothing else: an implant is bought, by people and
+   * by replicants alike, and says nothing about which its owner is.
+   */
+  glow?: number;
 }
 
 export const IRIS_PRESETS: Record<string, IrisPreset> = {
@@ -251,7 +257,23 @@ export const IRIS_PRESETS: Record<string, IrisPreset> = {
   blue: { inner: [0.62, 0.5, 0.3], outer: [0.14, 0.32, 0.58], rim: [0.01, 0.03, 0.08] },
   grey: { inner: [0.55, 0.45, 0.3], outer: [0.34, 0.4, 0.44], rim: [0.03, 0.04, 0.05] },
   brown: { inner: [0.5, 0.22, 0.06], outer: [0.24, 0.11, 0.04], rim: [0.02, 0.012, 0.008] },
+  // (two more that people are born with: a brown so dark the pupil is hard to find in it, and the yellow-brown of a cat's)
+  dark: { inner: [0.26, 0.11, 0.035], outer: [0.1, 0.045, 0.018], rim: [0.008, 0.005, 0.004] },
+  amber: { inner: [0.95, 0.56, 0.1], outer: [0.62, 0.34, 0.06], rim: [0.06, 0.03, 0.008] },
+  // (and one that comes in a bottle: tinted lenses, worn for a stage)
+  violet: { inner: [0.56, 0.36, 0.62], outer: [0.3, 0.16, 0.6], rim: [0.04, 0.01, 0.09] },
+  // Implants. This is a city of signs, and some of the people who work under them have had their eyes done
+  // to match: named, in the trade, for the gas that burns that colour in a tube.
+  neon: { inner: [1.0, 0.52, 0.12], outer: [1.0, 0.13, 0.04], rim: [0.3, 0.01, 0.0], glow: 0.55 },
+  argon: { inner: [0.28, 0.7, 0.98], outer: [0.04, 0.3, 0.95], rim: [0.0, 0.03, 0.3], glow: 0.32 },
+  krypton: { inner: [0.6, 0.95, 0.22], outer: [0.1, 0.85, 0.26], rim: [0.0, 0.2, 0.05], glow: 0.3 },
+  xenon: { inner: [0.95, 0.32, 0.8], outer: [0.9, 0.07, 0.56], rim: [0.25, 0.0, 0.14], glow: 0.32 },
+  // (and the expensive kind, which does not light up: a leaf of metal, for people whose employers are paying)
+  gilt: { inner: [1.0, 0.82, 0.4], outer: [0.8, 0.52, 0.14], rim: [0.1, 0.05, 0.01], glow: 0.12 },
 };
+
+/** The irises people are born with: what somebody with no file is given. */
+export const NATURAL_IRISES = ['hazel', 'green', 'blue', 'grey', 'brown', 'dark', 'amber'] as const;
 
 /** What distinguishes one subject's eye area from another's. */
 /** The families of eye the cast is drawn from: see look.ts for what each tends to. */
@@ -481,10 +503,17 @@ export class EyeRenderer {
       uMm: { value: 0 },
       uSharp: { value: 1 },
       uLidsShut: { value: 0 },
+      uLock: { value: 1 },
+      uTaken: { value: new THREE.Vector3(0, 0, 0.1) },
     },
   });
   /** Whether the scope's reticle is drawn (see scopeShader). */
   reticle = true;
+  /**
+   * Whether the machine has the pupil (pupilLock.ts), and if it has not, what its caliper has closed on
+   * instead: where, from the middle of the eyepiece (x, y), and how big (r), in half-heights of the picture.
+   */
+  tracking = { locked: true, x: 0, y: 0, r: 0.1 };
   private reticleShown = 1;
   /** The most moments the scope may draw into one frame for motion blur. Lower it on slow graphics hardware. */
   motionSamples = 6;
@@ -631,6 +660,7 @@ export class EyeRenderer {
       uColInner: { value: new THREE.Vector3() },
       uColOuter: { value: new THREE.Vector3() },
       uColRim: { value: new THREE.Vector3() },
+      uIrisGlow: { value: 0 },
       // (the room's lights are given as the head has them; the lens looks up at the eye from a little below)
       uKeyDir: { value: asTheLensHasIt(WINDOW_LIGHT.clone()) },
       FROM_BELOW: { value: new THREE.Vector2(0.9, 1.16) },
@@ -852,6 +882,7 @@ export class EyeRenderer {
     (u.uColInner.value as THREE.Vector3).fromArray(p.inner);
     (u.uColOuter.value as THREE.Vector3).fromArray(p.outer);
     (u.uColRim.value as THREE.Vector3).fromArray(p.rim);
+    u.uIrisGlow.value = p.glow ?? 0;
     this.stale.fibres = this.stale.sclera = true;
   }
 
@@ -1174,6 +1205,43 @@ export class EyeRenderer {
     return this.focusAt;
   }
 
+  /** How many drawings of the eye the scope's pictures may have, by how well it has been keeping up (shutter.ts). */
+  private readonly shutter = new ShutterBudget(6);
+  /** How many drawings of the eye were in the scope's last picture. */
+  scopeDrew = 1;
+
+  /**
+   * The scope's last picture came so long after the one before (took, ms) when it was meant to come after
+   * so long (meant): so that the next is given no more drawings of the eye than there is time for.
+   * now: the time, in seconds. rested: this is the first picture since the scope was taken up.
+   */
+  scopeTook(took: number, meant: number, now: number, rested = false): void {
+    if (rested) this.shutter.rest();
+    else this.shutter.frame(took, meant, this.scopeDrew, now);
+  }
+
+  /** How many drawings of the eye the scope may have at the moment (for looking at). */
+  get scopeDrawings(): number {
+    return Math.min(this.motionSamples, this.shutter.allowed);
+  }
+
+  /**
+   * Where the pupil is in the eye's picture just now, and how big, in the picture's own units; and where
+   * the middle of that picture is. (For asking what stands between it and the lens: see EyeSmoke.hides.)
+   */
+  pupilSeen(): { at: { x: number; y: number }; radius: number; frame: { x: number; y: number } } {
+    const now = this.pose();
+    const frame = this.uniforms.uFrame.value as THREE.Vector3;
+    return {
+      at: {
+        x: now.headX + (PUPIL_AT + now.gazeX * this.onLens) * now.headScale,
+        y: now.headY + now.gazeY * this.onLens * now.headScale,
+      },
+      radius: now.pupil * IRIS_RADIUS * now.headScale,
+      frame: { x: frame.x, y: frame.y },
+    };
+  }
+
   renderScope(renderer: THREE.WebGLRenderer, shot: ScopeShot): void {
     this.bake(renderer);
     const size = renderer.getDrawingBufferSize(new THREE.Vector2());
@@ -1204,7 +1272,11 @@ export class EyeRenderer {
     const time = u.uTime.value as number;
     const sinceLast = THREE.MathUtils.clamp(time - this.lastScopeTime, 0, 0.1);
     const from = this.lastPose !== undefined && time - this.lastScopeTime < 0.1 ? this.lastPose : now;
-    const steps = moments(drawingsFor(travel(from, now, pixelsPerUnit), this.motionSamples));
+    // (as many drawings as the movement wants, and no more than the machine has been keeping up with: see scopeTook)
+    const steps = moments(
+      drawingsFor(travel(from, now, pixelsPerUnit), Math.min(this.motionSamples, this.shutter.allowed)),
+    );
+    this.scopeDrew = steps.length;
     const material = this.material;
     const previous = {
       target: renderer.getRenderTarget(),
@@ -1257,6 +1329,8 @@ export class EyeRenderer {
     const offFocus = Math.abs(this.focusFound - (su.uFocus.value as number));
     su.uSharp.value = 1 - THREE.MathUtils.smoothstep(offFocus, 0.04, 0.3);
     su.uLidsShut.value = now.blink;
+    su.uLock.value = this.tracking.locked ? 1 : 0;
+    (su.uTaken.value as THREE.Vector3).set(this.tracking.x, this.tracking.y, this.tracking.r);
     su.uBlur.value = APERTURE * pixelsPerUnit;
     su.uTaps.value = this.focusSamples;
     (this.flareMaterial.uniforms.uTexel.value as THREE.Vector2).set(1 / size.x, 1 / size.y);

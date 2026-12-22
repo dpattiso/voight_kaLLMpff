@@ -150,11 +150,19 @@ describe('what lies on the table beside the machine', () => {
     // (and it is on the papers, not on the bare table)
     expect(highest).toBeGreaterThan(DESK.folder.size[1]);
     // a barrel, a grip with its ribs, a band, a ferrule and a point, a cap with its clip, and a button
+    // (counted as it is made: in the room its parts of one material are one piece, fuse.ts)
     let parts = 0;
-    pen.traverse((o) => {
-      if ((o as THREE.Mesh).isMesh) parts++;
-    });
+    buildDesk(false)
+      .getObjectByName('pen')!
+      .traverse((o) => {
+        if ((o as THREE.Mesh).isMesh) parts++;
+      });
     expect(parts).toBeGreaterThan(12);
+    let pieces = 0;
+    pen.traverse((o) => {
+      if ((o as THREE.Mesh).isMesh) pieces++;
+    });
+    expect(pieces).toBeLessThan(6);
     // the shadow is on the paper, just under the pen and a little to one side of it
     expect(shadow.position.y).toBeGreaterThan(highest);
     expect(shadow.position.y - highest).toBeLessThan(0.01);

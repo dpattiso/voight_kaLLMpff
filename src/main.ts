@@ -31,6 +31,7 @@ import { loadGraphics, saveGraphics, type Graphics } from './scene/graphics';
 import { FramePacer, loadFrameCap, saveFrameCap } from './scene/frameRate';
 import { GpuTimer } from './scene/GpuTimer';
 import { compileMaterials, materialsOf } from './scene/warmUp';
+import { LoadingScreen, barAt, said, shaderWeight, whenBuilt } from './scene/loading';
 import { Connection } from './game/connection';
 import { Corridor } from './scene/Corridor';
 import { PictureCheck, lookAtPicture } from './scene/pictureCheck';
@@ -54,6 +55,7 @@ import {
   EyeRenderer,
   type EyeLook,
   IRIS_PRESETS,
+  NATURAL_IRISES,
   MACHINE_LAMP,
   gazeIntoWindow,
   scopeWide,
@@ -74,6 +76,7 @@ import { POLICE_BEHIND_THE_WALL, buildRoom } from './scene/Room';
 import { Cigarette, DRAG_SECONDS, mannerOf } from './scene/Cigarette';
 import { voiceUnder } from './voice/strain';
 import { EyeSmoke } from './eye/EyeSmoke';
+import { PupilLock } from './eye/pupilLock';
 import { wait } from './voice/types';
 import type { Cue } from './game/cues';
 import {
@@ -230,6 +233,10 @@ let closeUp = 0;
 // the part of the window the examiner's panels leave clear (the panels do not exist yet)
 let clearArea = () => ({ left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight });
 const readouts = new Readouts();
+/** The machine's hold on the pupil: lost while smoke is across the lens, or the eye is out of its picture (eye/pupilLock.ts). */
+const pupilLock = new PupilLock();
+/** Whether the subject is sitting with their eye where the lens is looking. */
+let eyeAtLens = true;
 const machine = new Machine({
   eye: eye.texture,
   pulse: readouts.pulseTexture,
@@ -343,7 +350,6 @@ function applyGraphics(level: Graphics): void {
   shaftsPass.enabled = film;
   occlusionPass.enabled = film;
   machine.setWeathered(film);
-  ashtray.setClear(film);
   room.table.wear = film ? 1 : 0;
   lensPass.enabled = film;
   halation.blendMode.opacity.value = film ? 1 : 0;
@@ -366,7 +372,6 @@ applyGraphics(graphics);
 const pictureCheck = new PictureCheck(
   [
     { name: 'smoothing', plainly: 'the smoothing of edges', set: (out) => (composer.multisampling = out ? 0 : 4) },
-    { name: 'glass', plainly: 'the clear glass of the ashtray', set: (out) => ashtray.setClear(!out) },
     { name: 'occlusion', plainly: 'the shading in corners', set: (out) => (occlusionPass.enabled = !out) },
     { name: 'lens', plainly: "the lens's depth of focus", set: (out) => (lensPass.enabled = !out) },
     {
@@ -604,8 +609,8 @@ function seatSubject(profile: SubjectProfile, character?: PublicCharacter, smoke
   readouts.aidLevel = aidLevelForDifficulty(ui.difficulty);
   readouts.reset(sim.bio);
   script.stop();
-  const irises = Object.keys(IRIS_PRESETS);
-  ui.iris = character?.iris ?? irises[Math.floor(Math.random() * irises.length)];
+  // (nobody without a file comes in with an implant)
+  ui.iris = character?.iris ?? NATURAL_IRISES[Math.floor(Math.random() * NATURAL_IRISES.length)];
   ui.seed = own;
   eye.setPreset(ui.iris);
   eye.setSeed(ui.seed);
@@ -1748,7 +1753,19 @@ function standAbout(dt: number): void {
   // Up, the eye is on the examiner and the lens no longer goes after its iris; and the machine, which
   // reads an eye that is looking into it, has nothing to read.
   eye.onLens = 1 - up;
-  const locked = up < 0.25 && !subjectGone;
+  eyeAtLens = up < 0.25 && !subjectGone;
+}
+/**
+ * Whether the machine has the pupil to read. It has not while the eye is out of the lens's picture, nor
+ * while smoke stands between the two: asked what the smoke hides of the pupil just now, as the lens sees it.
+ * Without it the instruments have no reading (the strip goes flat, the display says LOST), and in the scope
+ * the caliper goes hunting over the picture for something to close on.
+ */
+function holdThePupil(dt: number): void {
+  const pupil = eye.pupilSeen();
+  pupilLock.update(dt, eyeSmoke.hides(pupil.at, pupil.radius, pupil.frame), eyeAtLens);
+  Object.assign(eye.tracking, pupilLock.taken, { locked: pupilLock.locked });
+  const locked = eyeAtLens && pupilLock.locked;
   if (locked !== readouts.lock) {
     readouts.lock = locked;
     if (!subjectGone) machine.setSignal(true);
@@ -1764,6 +1781,9 @@ function sitAgain(): void {
   followed = { up: 0, round: 0, near: 1 };
   eye.setFollowing(0, 0);
   eye.onLens = 1;
+  eyeAtLens = true;
+  pupilLock.reset();
+  eye.tracking.locked = true;
   readouts.lock = true;
   sim.regard();
   document.body.classList.remove('shot');
@@ -2080,6 +2100,8 @@ const ACROSS_THE_ROOM = gazeAcross();
 // what the instruments are left reading once the chair is empty
 const stilled = { ...sim.bio };
 const aim = new THREE.Vector3();
+/** When the scope's last picture was begun (ms), if the picture before this one was the scope's. */
+let scopeDrawnAt = -1;
 function frame(): void {
   const frameStarted = performance.now();
   // (Every refresh of the screen is counted here, drawn or not. How sharp the picture is drawn goes by
@@ -2261,6 +2283,8 @@ function frame(): void {
     eye.uniforms.uHeadScale.value = headNearNow;
   } else headNearNow = eye.uniforms.uHeadScale.value as number;
 
+  holdThePupil(dt);
+
   // The eye camera: exposure catches up with a change in light over about a second,
   // so a flyer's beam flares the picture and its passing leaves it briefly dark;
   // focus lags when the head moves toward or away from the lens.
@@ -2327,6 +2351,7 @@ function frame(): void {
   scene.updateMatrixWorld();
 
   // ?debug&eye shows the eye texture alone, full screen
+  if (view !== 'scope') scopeDrawnAt = -1;
   if (EYE_ONLY) eye.renderToScreen(renderer, EYE_TAKES_IN, EYE_AT);
   else if (view !== 'scope') {
     // the table is lit by the machine's lamps, and takes their glow
@@ -2341,6 +2366,11 @@ function frame(): void {
     );
   } else {
     pictureCheck.frame(false, () => ({ lit: 1, black: 0, median: 255 }));
+    // (How long since the scope's last picture, against how long it was meant to be: when they come late the
+    // eye is drawn fewer times over for its blur, and the pictures come on time again. See shutter.ts.)
+    const since = frameStarted - scopeDrawnAt;
+    eye.scopeTook(since, between, t, scopeDrawnAt < 0 || since > 500);
+    scopeDrawnAt = frameStarted;
     eye.renderScope(renderer, {
       zoom: scopeZoom,
       pan: scopePan,
@@ -2355,8 +2385,12 @@ function frame(): void {
   // (a pan the scope could not use is not kept, so the picture answers at once when dragged back)
   if (view === 'scope') Object.assign(scopePan, eye.scopePan);
   cardTimer.end();
-  // (once there is a picture up, and before anybody is asked anything: every shader made ready)
+  // (once there is a picture up, and before anybody is asked anything: every shader made ready. They were
+  // set building before the first picture, behind the loading screen: this is for any that only came to
+  // be wanted once there was a picture.)
   if (frameIndex === 2) warmUp();
+  // (and with three pictures drawn, the loading screen is taken away)
+  if (frameIndex === 3) loading.done();
   telemetry.frameWork(performance.now() - frameStarted);
   requestAnimationFrame(frame);
 }
@@ -2383,7 +2417,27 @@ function warmUp(): void {
     shaders: (renderer.info.programs?.length ?? 0) - before,
   });
 }
-requestAnimationFrame(frame);
+
+// The loading screen (scene/loading.ts). Every shader is set building now, before any picture is asked
+// for, and the page is left free while they build: a picture asked for first would stop everything until
+// its shaders were done, which for the eye's is a minute or more of black screen the first time.
+const loading = new LoadingScreen(document.getElementById('loading'));
+{
+  loading.show(barAt(0), said(0, 0, 0));
+  warmUp();
+  const gl = renderer.getContext();
+  const building = (renderer.info.programs ?? []).map((program) => ({
+    // (a browser that cannot say, or a three.js that cannot ask, is taken to be done: the first picture then waits as it always did)
+    ready: () => (program as unknown as { isReady?: () => boolean }).isReady?.() ?? true,
+    weight: shaderWeight(gl.getShaderSource(program.fragmentShader)?.length ?? 0),
+  }));
+  void whenBuilt(building, (done, ready, waited) =>
+    loading.show(barAt(done), said(ready, building.length, waited)),
+  ).then((seconds) => {
+    telemetry.event('loaded', { shaders: building.length, seconds: Math.round(seconds * 10) / 10 });
+    requestAnimationFrame(frame);
+  });
+}
 
 // handles for console tuning during development
 Object.assign(window, {
@@ -2400,6 +2454,10 @@ Object.assign(window, {
     lights,
     traffic,
     cigarette,
+    // (for building: a puff now, let out and sent as given; and the machine's hold on the pupil, to be looked at)
+    puff: forcePuff,
+    pupilLock,
+    eyeSmoke,
     perform,
     readouts,
     seatSubject,

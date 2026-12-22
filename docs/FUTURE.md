@@ -262,7 +262,7 @@ The room is photographed in 'film' graphics (see README). Further:
   steadier.
 - Surfaces. In: the table's marks of use (scratches, rings, smears, dust),
   a wall whose paint has aged, the window's frame, sill, glazing bars and
-  blind rail, an ashtray of clear amber glass, and tube faces that mirror
+  blind rail, an ashtray of dark glass, and tube faces that mirror
   the room. Further: the table's marks are one picture, the same every
   session; the wall's are flat paint with no relief; the window's glass has
   no reflection of the room in it; the tubes mirror the rough picture of

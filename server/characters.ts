@@ -169,7 +169,8 @@ export const CHARACTERS: Character[] = [
     arrival:
       'Two plain-clothes officers were waiting at the side of the stage at the Blue Orchid when she came off after her first set. They let her fetch her coat and drove her here in an unmarked car. She is still dressed for the stage.',
     temperament: 'calm',
-    iris: 'green',
+    // (tinted lenses, violet, to go with what is on her lashes: she does not take them out between sets)
+    iris: 'violet',
     irisSeed: 3.9,
     voice: {
       gender: 'f',
@@ -218,7 +219,7 @@ export const CHARACTERS: Character[] = [
     speechStyle:
       'Slow and musical. Teasing questions back at the examiner. Calls people "detective" or "sugar". Never hurries.',
     dailyLife:
-      'Sleeps until the afternoon rain. Two sets a night at the Blue Orchid, torch songs for off-duty executives. Walks home through the market for the noise. Keeps an artificial orchid she waters anyway.',
+      'Sleeps until the afternoon rain. Two sets a night at the Blue Orchid, torch songs for off-duty executives. Walks home through the market for the noise. Keeps an artificial orchid she waters anyway. Wears violet lenses over her eyes for the stage and, these days, off it.',
     backstory:
       'Raised by an aunt who ran a dance hall. Sang for tips at nine. Turned down a recording contract that required moving off-world; says she likes weather.',
     replicant: {
@@ -682,7 +683,8 @@ export const CHARACTERS: Character[] = [
     arrival:
       'Two officers came on to the studio floor in the middle of a session and waited, in shot, until the director gave up. She was driven here with a coat over what she was being photographed in. Her agency has been telephoned.',
     temperament: 'calm',
-    iris: 'blue',
+    // (implants: the agency's blue, which is on every hoarding, and now lights itself)
+    iris: 'argon',
     irisSeed: 5.1,
     voice: {
       gender: 'f',
@@ -716,7 +718,7 @@ export const CHARACTERS: Character[] = [
       pores: 0.6,
       sheen: 1.25,
       // (the look they project forty feet high: electric blue lashes, black all round the eye)
-      mascaraColor: [0.012, 0.05, 0.17],
+      mascaraColor: [0.015, 0.09, 0.36],
       lowerLiner: 0.95,
       linerColor: [0.012, 0.012, 0.016],
     },
@@ -734,7 +736,7 @@ export const CHARACTERS: Character[] = [
       'Bored, glamorous, practised at being looked at. Flirtatious out of habit rather than interest. Flashes of real wit when surprised.',
     speechStyle: 'Languid, ironic, a little theatrical. Sighs. Answers as if being interviewed for a magazine.',
     dailyLife:
-      'Scanned in a studio for six hours at a time. Driven everywhere. Eats very little, complains about it constantly. Watches her own face sell things from the car window.',
+      'Scanned in a studio for six hours at a time. Driven everywhere. Eats very little, complains about it constantly. Watches her own face sell things from the car window. Her eyes are implants, an electric blue that the agency chose and paid for, and her lashes are dyed to go with them: it is in the contract.',
     backstory:
       'Discovered at seventeen in a tram queue. Bought her mother a real garden. Says the only thing she ever chose herself was her name.',
     replicant: {
@@ -886,7 +888,8 @@ export const CHARACTERS: Character[] = [
     arrival:
       'Two officers came into the arcade halfway through his shift. He took it to be about the fine, got his jacket and went with them without asking, and only began to wonder in the lift.',
     temperament: 'nervous',
-    iris: 'brown',
+    // (implants, acid green: cheap ones, from a stall, and the brightest thing about him)
+    iris: 'krypton',
     irisSeed: 29.3,
     voice: {
       gender: 'm',
@@ -932,7 +935,7 @@ export const CHARACTERS: Character[] = [
     speechStyle:
       'Quick, slangy, sarcastic. "Yeah, no", "whatever". Voice cracks into honesty for a second, then the jokes come back.',
     dailyLife:
-      'Hands out tokens and fixes jammed cabinets at an all-night arcade under the monorail. Lives on vending-machine noodles. Holds the high score on a game nobody else plays and guards it like money.',
+      'Hands out tokens and fixes jammed cabinets at an all-night arcade under the monorail. Lives on vending-machine noodles. Holds the high score on a game nobody else plays and guards it like money. His eyes are implants, acid green, done at a stall under the monorail for three weeks of his pay, and he is still pleased with them.',
     backstory:
       'Left home at sixteen after a fight he will not describe. An older cousin got him the job. Has a little sister he calls on Sundays from the arcade phone.',
     replicant: {
@@ -1016,7 +1019,8 @@ export const CHARACTERS: Character[] = [
     arrival:
       'She was arrested at her kiosk on the concourse this afternoon, in front of a queue. They let her lock the shutter. She came in a police flyer and has been in a holding room downstairs since, where she did her face again.',
     temperament: 'calm',
-    iris: 'blue',
+    // (implants, a leaf of gold: the company's colour, and the company paid)
+    iris: 'gilt',
     irisSeed: 16.8,
     voice: {
       gender: 'f',
@@ -1059,7 +1063,7 @@ export const CHARACTERS: Character[] = [
     speechStyle:
       'Upbeat brochure language, warm and fast. Turns every question into an opportunity. Says "a new life awaits" without irony, mostly.',
     dailyLife:
-      'Twelve hours under an advertising blimp, handing out leaflets and closing contracts. Practises her smile on the train. Has a wall of postcards from colonists she placed.',
+      'Twelve hours under an advertising blimp, handing out leaflets and closing contracts. Practises her smile on the train. Has a wall of postcards from colonists she placed. Her eyes are implants, gold, the colour of the company: every recruiter on the concourse has them, and the company paid.',
     backstory:
       'Won a regional sales award three years running. Applied to emigrate herself and was turned down on a medical. Tells everyone she chose to stay.',
     replicant: {
@@ -1195,6 +1199,1166 @@ export const CHARACTERS: Character[] = [
       implants:
         'the nephew and the training are implants; the hospital ship is real, and it is the only part she describes with any feeling',
       secret: 'nineteen nights is nothing to her. She takes the stimulants so that someone will see her take them.',
+    },
+  },
+  {
+    id: 'nico-ferrante',
+    name: 'Nico Ferrante',
+    age: 26,
+    occupation: 'Night baker, Canal Street ovens',
+    dossier:
+      'Reported by the day shift, who say he lifts trays out of the deck oven without a cloth. Came in with flour still on his sleeves and has apologised to everybody he has met.',
+    arrival:
+      'An officer came to the bakery door at the start of the night shift, with the dough already proving. The owner told him to go and get it over with. He walked here behind the officer, in his apron, and left it folded on a chair downstairs.',
+    temperament: 'nervous',
+    iris: 'hazel',
+    irisSeed: 2.8,
+    voice: {
+      gender: 'm',
+      pitch: 1.04,
+      rate: 1.05,
+      kokoro: 'am_adam',
+      scylla: { voice: 'orpheus', pitch: -0.5, intensity: 0.2, sound: 'it' },
+    },
+    look: {
+      heritage: 'mediterranean',
+      // (how they live, as it shows under the eye)
+      nights: 0.9,
+      sex: 'm',
+      skin: [0.52, 0.37, 0.27],
+      age: 0.15,
+      liner: 0,
+      bloodshot: 0.35,
+      veinReach: 0.45,
+      tilt: 0.03,
+      openness: 1.04,
+      roundness: 0.35,
+      hooded: 0.1,
+      shadow: 0,
+      shadowColor: [0.1, 0.09, 0.1],
+      lashes: 0.25,
+    },
+    smokeChance: 0.2,
+    blink: { rate: 1.3, flutter: 0.3, heavy: 0.1 },
+    violence: { volatility: 0.12, armed: 0.05 },
+    interview: [
+      'You bake nights on Canal Street. What goes into the oven first?',
+      'Who collects the bread, and at what hour?',
+      'Where do you go when the shift ends?',
+    ],
+    personality:
+      'Eager, talkative, anxious to be liked. Proud of the bread and embarrassed to be proud. Tells you more than you asked and then worries he has said the wrong thing.',
+    speechStyle:
+      'Quick and warm, sentences that run on with "and then", "you know?". Explains with his hands and says so. Bakery words. Apologises in the middle of answers.',
+    dailyLife:
+      'Starts at ten at night. Mixes, shapes and bakes until the vans come at five. Eats the first roll of every batch standing at the oven door. Sleeps through the day with a blanket nailed over the window, and plays five-a-side on the roof court on Sundays.',
+    backstory:
+      'The third of five brothers from a hill town that the reservoir took. Came down to the city at nineteen and was taken on by a baker who liked that he did not complain. Sends his mother a photograph of the first loaf of every month.',
+    replicant: {
+      model: 'food production model',
+      madeFor: 'running the bread ovens of a colony ship in transit',
+      age: 'two years',
+      implants:
+        'the hill town and the four brothers are implants; he can name every brother, and cannot say which of them he shared a bed with',
+      secret:
+        'he lifts the trays bare-handed because he forgets that he ought to mind. He has taken to carrying a cloth over his shoulder, and keeps forgetting to use it.',
+    },
+  },
+  {
+    id: 'dexter-pryce',
+    name: 'Dexter "Dex" Pryce',
+    age: 24,
+    occupation: 'Rooftop sign rigger',
+    dossier:
+      'Fell four storeys from a sign gantry on to an awning and walked to the tram. The ambulance crew filed the report. Thinks the whole thing is funny.',
+    arrival:
+      'He was signing for a coil of tubing at the depot when two officers asked him to step outside. He rode here in the back of their car with his harness still on, and they made him leave his tool belt at the desk.',
+    temperament: 'calm',
+    // (implants, sign-pink, and the lashes done to match: he works among the things all day)
+    iris: 'xenon',
+    irisSeed: 53.3,
+    voice: {
+      gender: 'm',
+      pitch: 0.98,
+      rate: 1.15,
+      kokoro: 'am_echo',
+      scylla: { voice: 'orpheus', pitch: -1.5, intensity: 0.3, sound: 'en_us' },
+    },
+    look: {
+      heritage: 'african',
+      sex: 'm',
+      skin: [0.24, 0.145, 0.095],
+      age: 0.1,
+      liner: 0.15,
+      bloodshot: 0.15,
+      tilt: 0.06,
+      openness: 1.06,
+      roundness: 0.15,
+      hooded: 0.15,
+      shadow: 0,
+      shadowColor: [0.1, 0.09, 0.1],
+      lashes: 0.55,
+      // (dyed, the pink of the tubes he hangs)
+      mascaraColor: [0.3, 0.02, 0.15],
+    },
+    smokeChance: 0.5,
+    blink: { rate: 1.05, flutter: 0.12, heavy: 0.1 },
+    violence: { volatility: 0.35, armed: 0.2 },
+    weapon: 'a rigging knife on a lanyard inside his jacket, which the desk took for part of the harness',
+    interview: [
+      'You hang signs for a living. What was the last one you put up?',
+      'How do you get on to a roof nobody has given you a key for?',
+      'Who holds the rope when you go over the edge?',
+    ],
+    personality:
+      'Easy, fearless, pleased with himself. Treats danger as a kind of joke he is in on. Generous with friends, careless with money, bored by anyone who is careful.',
+    speechStyle:
+      'Loose, quick, grinning. "Man", "I\'m telling you". Tells everything as a story with himself in it. Laughs before the end of his own sentences.',
+    dailyLife:
+      'Up on the roofs by seven with a coil of tube and a bag of transformers. Hangs and rewires signs forty floors above the street. Lunch with his legs over the edge. Evenings at a pool hall where he owes a little to everybody. His eyes are implants, a hot sign-pink, and he has had his lashes dyed to match: he lost a bet, he says, and then decided he liked them.',
+    backstory:
+      'Grew up on the top floor of a tower with a broken lift, and learned the outside of the building before the inside. A cousin got him on the rigging crew at seventeen. Broke a wrist once and was back up in a week.',
+    replicant: {
+      model: 'high-structure labour model',
+      madeFor: 'rigging antenna masts on an airless moon',
+      age: 'twenty months',
+      implants:
+        'the tower and the broken lift are implants; he tells the wrist story well, and holds up a different wrist each time',
+      secret:
+        'the fall did not frighten him at any point on the way down. He has been going back to that gantry at night to find out whether anything does.',
+    },
+  },
+  {
+    id: 'rafi-nasser',
+    name: 'Rafi Nasser',
+    age: 35,
+    occupation: 'Night-desk translator, Port Authority',
+    dossier:
+      'Works in eleven languages and is said to have no accent in any of them. Referred by the Port Authority after a routine audit of its night staff.',
+    arrival:
+      'The request came through his supervisor, in writing, with an apology attached. He finished the manifest he was on, took the harbour tram, and waited downstairs reading the notices on the wall in every language they were printed in.',
+    temperament: 'guarded',
+    iris: 'amber',
+    irisSeed: 31.5,
+    voice: {
+      gender: 'm',
+      pitch: 1.0,
+      rate: 1.0,
+      kokoro: 'bm_fable',
+      scylla: { voice: 'felix', pitch: 0, intensity: -0.3, sound: 'en_gb' },
+    },
+    look: {
+      // (thin gold wire: he reads small print by a desk lamp all night)
+      glasses: { kind: 'round-wire', power: 0.03 },
+      heritage: 'middle-eastern',
+      // (how they live, as it shows under the eye)
+      nights: 0.7,
+      sex: 'm',
+      skin: [0.43, 0.29, 0.2],
+      age: 0.35,
+      liner: 0,
+      bloodshot: 0.25,
+      tilt: 0.04,
+      openness: 0.94,
+      roundness: 0.05,
+      hooded: 0.35,
+      shadow: 0,
+      shadowColor: [0.1, 0.09, 0.1],
+      lashes: 0.3,
+    },
+    smokeChance: 0.6,
+    blink: { rate: 0.72, flutter: 0.04, heavy: 0.2 },
+    violence: { volatility: 0.08, armed: 0.1 },
+    interview: [
+      'You translate for the Port Authority at night. What comes across your desk?',
+      'Which language do you work in most?',
+      'What do you read when the desk is quiet?',
+    ],
+    personality:
+      'Careful, courteous, private. Weighs a word before he gives it to you. Amused by misunderstanding and very hard to draw on anything about himself.',
+    speechStyle:
+      'Precise and even. Chooses between two words aloud. Asks what exactly a question means before answering it. Now and then offers the word another language has for the thing.',
+    dailyLife:
+      "Ten at night until six, in a glass booth above the customs hall. Translates manifests, crew statements and the odd argument. Drinks black tea from a flask. Walks home along the breakwater and does the day's crossword in a language he is trying to keep.",
+    backstory:
+      'Raised by a grandfather who kept a bookstall and paid him a coin for every page he could read aloud. Studied on a scholarship, left without the degree when the money stopped. Has turned down two transfers to the day desk.',
+    replicant: {
+      model: 'linguistic liaison model',
+      madeFor: 'interpreting between crews at an off-world transfer station',
+      age: 'three years',
+      implants:
+        'the grandfather and the bookstall are implants; he remembers being paid for pages, and cannot name one book that was on the stall',
+      secret:
+        'he never learned any of the eleven: they were there when he woke. He stays on the night desk because fewer people ask where he picked them up.',
+    },
+  },
+  {
+    id: 'joaquin-estrada',
+    name: 'Joaquin Estrada',
+    age: 37,
+    occupation: 'Boxing-hall trainer',
+    dossier:
+      'Stepped between two men in a brawl outside his gym and took a bottle across the head without, a witness says, "so much as closing his eyes". Declined the hospital.',
+    arrival:
+      'He was asked to come by the patrolman who took his statement, and came the next evening when he had locked the gym. He walked. There is a strip of plaster over one eyebrow.',
+    temperament: 'calm',
+    iris: 'dark',
+    irisSeed: 46.1,
+    voice: {
+      gender: 'm',
+      pitch: 1.05,
+      rate: 0.9,
+      kokoro: 'am_fenrir',
+      scylla: { voice: 'rex', pitch: 1, intensity: -0.2 },
+    },
+    look: {
+      heritage: 'latin-american',
+      sex: 'm',
+      skin: [0.42, 0.285, 0.2],
+      age: 0.4,
+      liner: 0,
+      bloodshot: 0.3,
+      veinReach: 0.35,
+      tilt: 0.01,
+      openness: 0.88,
+      roundness: -0.15,
+      hooded: 0.55,
+      shadow: 0,
+      shadowColor: [0.1, 0.09, 0.1],
+      lashes: 0.1,
+      // (twenty years of being hit there)
+      fleshGrain: 1.3,
+    },
+    smokeChance: 0.1,
+    blink: { rate: 0.68, flutter: 0.03, heavy: 0.25 },
+    violence: { volatility: 0.4, armed: 0.05 },
+    interview: [
+      'You train fighters. What time is the gym unlocked?',
+      'Who is the best you have in there at the moment?',
+      'What do you do on a fight night, while it is going on?',
+    ],
+    personality:
+      'Patient, watchful, hard to provoke and not to be pushed twice. Speaks to everyone as if they could be taught. Gentle in the way of a man who knows exactly how much he could do.',
+    speechStyle:
+      'Low, slow, sparing. Short instructions, the way he talks to a fighter between rounds. "Listen." "Again." Lets a silence sit.',
+    dailyLife:
+      "Opens the gym at six for the ones who work days. Holds pads, tapes hands, sweeps the ring himself. Eats rice and eggs at the counter next door. Works the corner on fight nights and does not watch the other man's face.",
+    backstory:
+      'Fought as a welterweight for nine years and was never stopped. Quit after a fight he won and will not discuss. Took over the gym from the old man who trained him, and kept the old man on the door.',
+    replicant: {
+      model: 'combat training model',
+      madeFor: 'sparring with garrison troops at an off-world post',
+      age: 'three years',
+      implants:
+        'the nine years in the ring are implants, with the records to match; he can give the round every fight ended in, and nothing about any dressing room',
+      secret:
+        'he was built to be hit, and to hold back. He stepped in outside the gym before he had decided to, and he has not been able to account for the bottle.',
+    },
+  },
+  {
+    id: 'alistair-quine',
+    name: 'Alistair Quine',
+    age: 48,
+    occupation: 'Night manager, the Meridian Hotel',
+    dossier:
+      "The hotel's insurers asked for the test after staff swore he has been at the desk every night for six years without one off. Immaculate. Mildly offended.",
+    arrival:
+      'A letter from the insurers came to the hotel, addressed to the owners, who passed it to him across his own desk. He arranged cover, changed his collar and came by cab. He has asked twice how long this is likely to take.',
+    temperament: 'guarded',
+    iris: 'blue',
+    irisSeed: 21.1,
+    voice: {
+      gender: 'm',
+      pitch: 1.0,
+      rate: 0.95,
+      kokoro: 'bm_daniel',
+      scylla: { voice: 'rex', pitch: -1, intensity: -0.4, sound: 'en_gb' },
+    },
+    look: {
+      heritage: 'northern-european',
+      // (how they live, as it shows under the eye)
+      nights: 0.85,
+      concealer: 0.3,
+      sex: 'm',
+      skin: [0.68, 0.51, 0.43],
+      age: 0.55,
+      liner: 0,
+      bloodshot: 0.2,
+      tilt: -0.02,
+      openness: 0.87,
+      roundness: -0.25,
+      hooded: 0.45,
+      shadow: 0,
+      shadowColor: [0.1, 0.09, 0.1],
+      lashes: 0.05,
+    },
+    smokeChance: 0.4,
+    // (a guest who behaved like this machine would be asked, very politely, to leave)
+    smoking: { atLens: true },
+    blink: { rate: 0.62, flutter: 0.02, heavy: 0.2 },
+    violence: { volatility: 0.08, armed: 0.25 },
+    weapon: "the hotel's own revolver from the drawer under the night desk, in his overcoat",
+    interview: [
+      'You manage the Meridian at night. What time do you come on?',
+      'What is the first thing you check?',
+      'Which rooms give you the most trouble?',
+    ],
+    personality:
+      'Discreet, exact, armoured in manners. Knows everything about his guests and says nothing. Contempt comes out as extra politeness.',
+    speechStyle:
+      'Smooth hotel English. "I\'m afraid", "if I may", "one does". Never raises his voice. Answers an insult by offering to help.',
+    dailyLife:
+      'On at nine. Walks all eleven floors before midnight, reads the register, settles whatever the bar has started. Polishes the brass bell himself at four in the morning. Breakfast in the kitchen with the cooks, then home to a single room two streets away with the curtains drawn.',
+    backstory:
+      "Started as a page at fifteen in a hotel that has since been pulled down. Worked his way up through three houses. Engaged once, long ago, to a guest's secretary who sailed. Keeps every key he has ever been issued.",
+    replicant: {
+      model: 'hospitality management model',
+      madeFor: "running the guest quarters of an off-world governor's residence",
+      age: 'three and a half years',
+      implants:
+        'the page-boy years and the engagement are implants; he has the keys, which were bought in a job lot, and cannot say what colour the first uniform was',
+      secret:
+        'he has not taken a night off because he does not know what he would do with one. He keeps the register in order, and three of its guests under names that are not theirs.',
+    },
+  },
+  {
+    id: 'konrad-weiss',
+    name: 'Konrad Weiss',
+    age: 62,
+    occupation: 'Tram driver, Line 9',
+    dossier:
+      'Ran a stop signal at the Exchange and could not say why. The transit medical board put him on tablets for his heart and ordered the test before he drives again.',
+    arrival:
+      'The board gave him a card with the address and the hour. His daughter-in-law drove him and is waiting in the car. He took his tablet in the corridor, at the time on the bottle, with water from the fountain.',
+    temperament: 'sedated',
+    iris: 'blue',
+    irisSeed: 55.3,
+    voice: {
+      gender: 'm',
+      pitch: 0.92,
+      rate: 0.88,
+      kokoro: 'bm_lewis',
+      scylla: { voice: 'stone', pitch: 0, intensity: -0.4, sound: 'de' },
+    },
+    look: {
+      heritage: 'northern-european',
+      sex: 'm',
+      skin: [0.66, 0.48, 0.4],
+      age: 0.78,
+      liner: 0,
+      bloodshot: 0.3,
+      veinReach: 0.4,
+      tilt: -0.03,
+      openness: 0.84,
+      roundness: 0.15,
+      hooded: 0.75,
+      shadow: 0,
+      shadowColor: [0.1, 0.09, 0.1],
+      lashes: 0.05,
+      lashColor: [0.27, 0.26, 0.24],
+      whiteTone: [1, 0.96, 0.87],
+    },
+    smokeChance: 0.2,
+    blink: { rate: 0.66, flutter: 0.04, heavy: 0.6 },
+    violence: { volatility: 0.05, armed: 0.05 },
+    interview: [
+      'You drive the Line 9 tram. Where does it start and where does it turn?',
+      'What do you carry in your bag on a shift?',
+      'What do you do at the far end, while you wait to go back?',
+    ],
+    personality:
+      'Steady, modest, a man of routes and timetables. Ashamed of the signal and unwilling to make excuses. Slowed by the tablets and aware of it.',
+    speechStyle:
+      'Plain and deliberate, in order, with times and stop names. Starts again when he loses his place. "So." "As I say."',
+    dailyLife:
+      'Thirty-one years on the same line, from the depot to the sea wall and back, eight times a day. Sandwiches in greaseproof paper. Feeds the gulls at the turning loop. Home to a flat over a locksmith, and a model railway that takes up the spare room.',
+    backstory:
+      'Came to the city as a young man with one suitcase and a trade certificate nobody recognised. Married a conductor on his own line; she is in a nursing home now and he visits on Tuesdays and Fridays. One son, who drives nothing.',
+    replicant: {
+      model: 'transit operations model',
+      madeFor: 'driving ore trains on a fixed track at a mining colony',
+      age: 'four years, near the end of his span',
+      implants:
+        'the thirty-one years and the wife on the line are implants; he knows every stop in order and cannot describe one passenger',
+      secret:
+        'he ran the signal because, for a moment, he could not see why he should stop. The tablets do nothing to him, and he takes them by the clock so that he is seen to.',
+    },
+  },
+  {
+    id: 'solomon-adeyemi',
+    name: 'Solomon Adeyemi',
+    age: 67,
+    occupation: 'Lift attendant, the Kessler Building',
+    dossier:
+      'Has worked the same lift for longer than the building has records. The new owners could find no file on him at all and sent him here to get one.',
+    arrival:
+      'The building manager walked him to the kerb himself and put him in a cab, paid. He came in his uniform, with the gloves, and stood until he was told he could sit.',
+    temperament: 'calm',
+    iris: 'dark',
+    irisSeed: 25.9,
+    voice: {
+      gender: 'm',
+      pitch: 0.9,
+      rate: 0.82,
+      kokoro: 'am_santa',
+      scylla: { voice: 'max', pitch: 0.5, intensity: -0.3 },
+    },
+    look: {
+      heritage: 'african',
+      sex: 'm',
+      skin: [0.15, 0.088, 0.058],
+      age: 0.85,
+      liner: 0,
+      bloodshot: 0.25,
+      veinReach: 0.4,
+      tilt: 0.01,
+      openness: 0.9,
+      roundness: 0.25,
+      hooded: 0.65,
+      shadow: 0,
+      shadowColor: [0.1, 0.09, 0.1],
+      lashes: 0.05,
+      lashColor: [0.22, 0.21, 0.2],
+      whiteTone: [1, 0.94, 0.82],
+    },
+    smokeChance: 0,
+    blink: { rate: 0.78, flutter: 0.05, heavy: 0.4 },
+    violence: { volatility: 0.03, armed: 0.02 },
+    interview: [
+      'You run the lift at the Kessler Building. How many floors is it?',
+      'Who rides with you every day?',
+      'What do you do when the lift is empty?',
+    ],
+    personality:
+      'Courtly, observant, content. Has watched forty years of people for thirty seconds at a time and drawn his conclusions. Unhurried, and quietly immovable about what is proper.',
+    speechStyle:
+      'Gentle and formal. "Sir", "if you\'ll permit me". Announces things. Tells small exact stories about people by their floor.',
+    dailyLife:
+      'Opens the cage at seven. Forty-four floors, brass lever, no buttons. Knows every tenant by their floor and their shoes. Lunch on a stool in the motor room with the wireless on. Oils the gate on Fridays. Home by tram to a room full of pot plants.',
+    backstory:
+      'Came to the building as a porter and was given the lift when the last man retired. Sang bass in a church choir for thirty years. Never married; says the building has been wife enough, and argues less.',
+    replicant: {
+      model: 'building services model, early production',
+      madeFor: 'attending the passenger lifts of an orbital hotel, and brought down when it closed',
+      age: 'four years, though built to appear old',
+      implants:
+        'the choir and the porter years are simple early implants; he can sing the bass line of anything, and cannot name the church',
+      secret:
+        'there is no file because he came with the lift, as part of the fitting. He would like, very much, to have a file.',
+    },
+  },
+  {
+    id: 'cyril-banerjee',
+    name: 'Cyril Banerjee',
+    age: 76,
+    occupation: 'Retired stage conjuror',
+    dossier:
+      'Performed for an afternoon at a seniors\' club and "did something with a lit candle that is not a trick", according to the member who rang it in. Delighted to be asked.',
+    arrival:
+      'A sergeant telephoned, embarrassed, and he said he would be charmed. He came by cab in evening dress, forty minutes early, and entertained the front desk until he was sent for. They went through his pockets and gave up.',
+    temperament: 'calm',
+    iris: 'brown',
+    irisSeed: 60.5,
+    voice: {
+      gender: 'm',
+      pitch: 0.78,
+      rate: 0.85,
+      kokoro: 'bm_george',
+      scylla: { voice: 'max', pitch: -1, intensity: 0.3, sound: 'en_gb' },
+    },
+    look: {
+      // (half-moons, for reading the small print on a contract: he looks over them)
+      glasses: { kind: 'round-wire', power: -0.025, colour: [0.82, 0.84, 0.88] },
+      heritage: 'south-asian',
+      sex: 'm',
+      skin: [0.36, 0.23, 0.15],
+      age: 0.92,
+      liner: 0.1,
+      bloodshot: 0.2,
+      veinReach: 0.45,
+      tilt: 0.02,
+      openness: 0.93,
+      roundness: 0.2,
+      hooded: 0.7,
+      shadow: 0,
+      shadowColor: [0.1, 0.09, 0.1],
+      lashes: 0.1,
+      lashColor: [0.31, 0.3, 0.28],
+      brows: 0.9,
+      whiteTone: [1, 0.95, 0.85],
+    },
+    smokeChance: 0.5,
+    // (a showman: it goes where the audience is)
+    smoking: { atLens: true },
+    blink: { rate: 0.88, flutter: 0.08, heavy: 0.35 },
+    violence: { volatility: 0.04, armed: 0.05 },
+    interview: [
+      'You were on the stage for fifty years. Where did you last perform?',
+      'What do you practise now, and when?',
+      'Who was your assistant?',
+    ],
+    personality:
+      'A performer to his fingertips: grand, sly, generous with a story and miserly with a method. Loves an audience of one. Sharper than the act lets on.',
+    speechStyle:
+      'Rolling, theatrical, full of "my dear fellow" and "observe". Builds every answer to a flourish. Says "ah" before he declines to tell you something.',
+    dailyLife:
+      'Rises late. Works a pack of cards for an hour before breakfast to keep his hands. Feeds two doves he says are retired too. Afternoons at the club, where he is not supposed to take money at whist. Writes his memoirs in green ink and has reached the year he met his wife.',
+    backstory:
+      'Ran away to a touring company at fourteen and carried trunks for a mind-reader. Topped the bill on three continents and one liner. Married his assistant, and was a widower before he was fifty; has worked alone since.',
+    replicant: {
+      model: 'entertainment model, early production',
+      madeFor: 'performing on the passenger decks of an off-world liner',
+      age: 'four years, though built to appear old',
+      implants:
+        "the touring company and the assistant are implants taken from a real conjuror's memoirs; he tells them chapter by chapter, and in the same order",
+      secret:
+        'the candle was not a trick: he held the flame and forgot to let go. Fifty years of method are in his hands and he has no memory of learning any of it.',
+    },
+  },
+  {
+    id: 'danh-truong',
+    name: 'Danh Truong',
+    age: 43,
+    occupation: 'Storm-drain inspector',
+    dossier:
+      'Came up out of a flooded culvert forty minutes after his partner gave the alarm. The Water Board wants to know how. So, he says, does he.',
+    arrival:
+      'His foreman drove him from the depot in a Water Board truck and dropped him at the steps. He has been home to change, but not to sleep, and he keeps looking at the ceiling.',
+    temperament: 'nervous',
+    iris: 'brown',
+    irisSeed: 10.7,
+    voice: {
+      gender: 'm',
+      pitch: 0.95,
+      rate: 1.1,
+      kokoro: 'am_onyx',
+      scylla: { voice: 'stone', pitch: 0.5, intensity: 0.3 },
+    },
+    look: {
+      heritage: 'southeast-asian',
+      // (how they live, as it shows under the eye)
+      nights: 0.4,
+      sex: 'm',
+      skin: [0.46, 0.32, 0.21],
+      age: 0.5,
+      liner: 0,
+      bloodshot: 0.6,
+      veinReach: 0.7,
+      tilt: 0.06,
+      openness: 0.97,
+      roundness: -0.05,
+      hooded: 0.7,
+      shadow: 0,
+      shadowColor: [0.1, 0.09, 0.1],
+      lashes: 0.1,
+    },
+    smokeChance: 0.7,
+    blink: { rate: 1.45, flutter: 0.35, heavy: 0.1 },
+    violence: { volatility: 0.25, armed: 0.15 },
+    interview: [
+      'You inspect the storm drains. How far down does a normal day take you?',
+      'What do you carry with you?',
+      'Who waits at the top?',
+    ],
+    personality:
+      'Wound tight, conscientious, a worrier with a good reason at last. Trusts gauges over people. Wants someone to tell him what happened and is afraid they will.',
+    speechStyle:
+      'Fast and jumpy, numbers and depths, corrects himself. "No, wait." "That\'s not right." Laughs once, badly, when it gets close.',
+    dailyLife:
+      'Down the access shafts at seven with a lamp, a gas meter and a clipboard. Walks the mains under the old town marking cracks in chalk. Lunch up top, always up top. Evenings he keeps tropical fish and logs the tank the way he logs a culvert.',
+    backstory:
+      'His parents ran a fishing boat until the harbour silted; he is the first of the family to work under the water instead of on it. Fifteen years with the Board. Married to a schoolteacher who has asked him to put in for a desk.',
+    replicant: {
+      model: 'subsurface survey model',
+      madeFor: 'inspecting flooded workings at a mining colony',
+      age: 'three years',
+      implants:
+        "the fishing boat and the parents are implants; he knows the boat's name and number, and not what she smelled of",
+      secret:
+        "he was under for forty minutes and it did not trouble him until he saw his partner's face. The nerves are real. They are about being found out.",
+    },
+  },
+  {
+    id: 'pia-santos',
+    name: 'Pia Santos',
+    age: 21,
+    occupation: 'Capsule-hotel cleaner',
+    dossier:
+      'Found by a guest standing in a corridor at four in the morning, "switched off". Says she was resting her eyes. No fixed address but the hotel.',
+    arrival:
+      "The hotel manager rang it in and then told her she had a doctor's appointment. Two officers met her at the staff door. She has her cleaning keys on a cord round her neck and has not been asked for them.",
+    temperament: 'nervous',
+    iris: 'brown',
+    irisSeed: 34.8,
+    voice: {
+      gender: 'f',
+      pitch: 1.12,
+      rate: 1.15,
+      kokoro: 'af_sky',
+      scylla: { voice: 'poppy', pitch: -1, intensity: -0.2 },
+    },
+    look: {
+      heritage: 'southeast-asian',
+      // (how they live, as it shows under the eye)
+      nights: 0.75,
+      sex: 'f',
+      skin: [0.48, 0.33, 0.22],
+      age: 0.05,
+      liner: 0.1,
+      bloodshot: 0.45,
+      veinReach: 0.5,
+      tilt: 0.07,
+      openness: 1.1,
+      roundness: 0.4,
+      hooded: 0.5,
+      shadow: 0,
+      shadowColor: [0.1, 0.09, 0.1],
+      lashes: 0.3,
+    },
+    smokeChance: 0.1,
+    blink: { rate: 1.55, flutter: 0.5, heavy: 0.05 },
+    violence: { volatility: 0.1, armed: 0.05 },
+    interview: [
+      'You clean at the capsule hotel. How many capsules is that in a night?',
+      'Where do you sleep yourself?',
+      'What do guests leave behind?',
+    ],
+    personality:
+      'Small-voiced, watchful, quick to agree. Used to not being noticed and alarmed to be. A sudden dry streak when she forgets to be afraid.',
+    speechStyle:
+      'Short answers, a pause, then a little more. "Yes." "I mean, yes, but." Counts things. Calls the examiner "sir" or "ma\'am" and is not sure which.',
+    dailyLife:
+      'Two hundred capsules a night, sheets and a wipe-down each, eleven minutes if nobody has been sick. Keeps the things guests leave in a shoebox, labelled. Sleeps in capsule 114 when it is not let. Eats at the noodle window across the road and has the same thing.',
+    backstory:
+      'Came in from one of the river settlements with an aunt who moved on. Has had the job since she was seventeen and has not had another. Is saving for something and has not decided what.',
+    replicant: {
+      model: 'domestic service model',
+      madeFor: 'housekeeping in the crew quarters of a long-haul freighter',
+      age: 'sixteen months',
+      implants:
+        'the river settlement and the aunt are thin implants; she can describe the boat they came on, and not one thing the aunt wore',
+      secret:
+        'she was not resting her eyes. Nobody had given her anything to do for nine minutes, and she stopped. It is the first time anybody has seen.',
+    },
+  },
+  {
+    id: 'valeria-quintero',
+    name: 'Valeria Quintero',
+    age: 25,
+    occupation: 'Cab dispatcher, Red Lantern Cabs',
+    dossier:
+      'Runs forty cabs from memory, with no board and no notes, and has not lost one in two years. A rival firm made the complaint. She has pointed that out.',
+    arrival:
+      "An officer came up the stairs to the dispatch room and stood there until she noticed him. She handed the microphone to the owner's nephew, told him he would regret it, and came down in her slippers.",
+    temperament: 'calm',
+    iris: 'amber',
+    irisSeed: 7.2,
+    voice: {
+      gender: 'f',
+      pitch: 1.04,
+      rate: 1.0,
+      kokoro: 'af_alloy',
+      scylla: { voice: 'ariadne', pitch: 0.5, intensity: 0.4, sound: 'es' },
+    },
+    look: {
+      heritage: 'latin-american',
+      // (how they live, as it shows under the eye)
+      nights: 0.55,
+      concealer: 0.4,
+      sex: 'f',
+      skin: [0.44, 0.3, 0.21],
+      age: 0.15,
+      liner: 0.75,
+      bloodshot: 0.2,
+      tilt: 0.09,
+      openness: 1.03,
+      roundness: -0.2,
+      hooded: 0.05,
+      shadow: 0.6,
+      // (red, like the lantern on the roof of every cab she sends out)
+      shadowColor: [0.34, 0.07, 0.06],
+      lashes: 0.75,
+      lowerLiner: 0.4,
+      // (and red on the lashes too)
+      mascaraColor: [0.22, 0.02, 0.03],
+    },
+    smokeChance: 0.8,
+    // (she has been complained about by experts)
+    smoking: { atLens: true },
+    blink: { rate: 0.95, flutter: 0.12, heavy: 0.15 },
+    violence: { volatility: 0.3, armed: 0.2 },
+    weapon: 'a short cosh the drivers gave her for the walk home, in her cardigan pocket',
+    interview: [
+      'You dispatch for Red Lantern. How many cabs are out on a wet night?',
+      'How do you know where each of them is?',
+      'Which driver gives you the most grief?',
+    ],
+    personality:
+      'Quick, bossy, funny, afraid of nobody on the end of a radio or off it. Loyal to her drivers and rude to them. Bored by anything she has already worked out.',
+    speechStyle:
+      'Fast and dry, radio-short. Gives orders by habit. "Copy that." "Next." Calls the examiner "chief" and makes it sound like a demotion.',
+    dailyLife:
+      'Six in the evening until the bars shut, in a room over a tyre shop with a microphone, a telephone and a window on to the rank. Forty cabs in her head. Lives on coffee and what the drivers bring up. Sleeps till noon, does her nails, argues with her sister.',
+    backstory:
+      'Her father drove for Red Lantern until his eyes went, and she took fares over the radio for him from the kitchen at twelve. The owner gave her the room at twenty-three because she was already doing the job. Has never held a licence herself.',
+    replicant: {
+      model: 'traffic coordination model',
+      madeFor: 'routing cargo tenders round an orbital dockyard',
+      age: 'two years',
+      implants:
+        'the father and the kitchen radio are implants; she can do his call sign in his voice, and cannot say what the kitchen looked out on',
+      secret:
+        'forty is nothing: she was built to hold four hundred. She loses a cab now and then, on purpose, and it never looks quite right.',
+    },
+  },
+  {
+    id: 'anjali-mistry',
+    name: 'Anjali Mistry',
+    age: 33,
+    occupation: 'Pharmacist, all-night dispensary',
+    dossier:
+      'A locum reported that she fills prescriptions without looking anything up and has never been wrong. The licensing board asked for the test. She brought her certificates.',
+    arrival:
+      'The board wrote to her at the dispensary. She closed the hatch for an hour, pinned a note to it with the address of the next nearest chemist, and came by tram with a folder under her arm.',
+    temperament: 'guarded',
+    iris: 'brown',
+    irisSeed: 42.9,
+    voice: {
+      gender: 'f',
+      pitch: 1.0,
+      rate: 0.95,
+      kokoro: 'bf_lily',
+      scylla: { voice: 'priya', pitch: 0, intensity: -0.4, sound: 'en_gb' },
+    },
+    look: {
+      // (dark frames, chosen to be taken seriously in)
+      glasses: { kind: 'horn', power: 0.035, colour: [0.07, 0.03, 0.05] },
+      heritage: 'south-asian',
+      // (how they live, as it shows under the eye)
+      nights: 0.7,
+      concealer: 0.5,
+      sex: 'f',
+      skin: [0.37, 0.24, 0.155],
+      age: 0.3,
+      liner: 0.45,
+      bloodshot: 0.15,
+      tilt: 0.07,
+      openness: 0.96,
+      roundness: -0.1,
+      hooded: 0.2,
+      shadow: 0.15,
+      shadowColor: [0.14, 0.1, 0.09],
+      lashes: 0.45,
+      lowerLiner: 0.25,
+    },
+    smokeChance: 0.1,
+    blink: { rate: 0.74, flutter: 0.04, heavy: 0.15 },
+    violence: { volatility: 0.06, armed: 0.1 },
+    interview: [
+      'You run the all-night dispensary. Who comes to the hatch after midnight?',
+      'How do you check a prescription?',
+      'What do you do between customers?',
+    ],
+    personality:
+      'Exact, reserved, tired of being doubted. Kind to the people at her hatch and short with anyone holding a clipboard. Takes a slight as a professional matter.',
+    speechStyle:
+      'Level and correct. Doses, names, hours. "As I said." "That is not what I said." Will not guess, and says so.',
+    dailyLife:
+      'Nine at night to seven in the morning behind a hatch on Tanner Row. Night workers, new parents, people who should have gone to a doctor. Does the stock by hand on the quiet hours and studies for a further certificate. Breakfast with her mother, then bed.',
+    backstory:
+      'Daughter of a hospital porter and a seamstress who put everything into her schooling. First in her year, and passed over twice for the day dispensary. Took the night hatch because it was hers alone.',
+    replicant: {
+      model: 'pharmaceutical dispensing model',
+      madeFor: 'running the medical stores of a colony transport',
+      age: 'two and a half years',
+      implants:
+        'the schooling and the parents are implants; she can recite the syllabus, and cannot name anyone who sat beside her',
+      secret:
+        'she does not look anything up because there is nothing she has to look up. The certificates are real. They belong to a woman of the same name who emigrated.',
+    },
+  },
+  {
+    id: 'mei-lin-zhou',
+    name: 'Mei-Lin Zhou',
+    age: 36,
+    occupation: 'Claims investigator, Pacific Mutual',
+    dossier:
+      'Has caught eleven false claims this year by "watching their eyes". A claimant she exposed made the accusation in return. Finds this side of the table interesting.',
+    arrival:
+      'Her firm asked her to go, to settle it, and gave her the afternoon. She drove herself, parked in the space marked for visitors, and brought a notebook she has been told she may not use.',
+    temperament: 'calm',
+    iris: 'dark',
+    irisSeed: 15.7,
+    voice: {
+      gender: 'f',
+      pitch: 1.02,
+      rate: 1.12,
+      kokoro: 'af_river',
+      scylla: { voice: 'scylla', pitch: 0.5, intensity: 0.1 },
+    },
+    look: {
+      heritage: 'east-asian',
+      sex: 'f',
+      skin: [0.58, 0.43, 0.31],
+      age: 0.35,
+      liner: 0.5,
+      bloodshot: 0.05,
+      tilt: 0.1,
+      openness: 0.93,
+      roundness: -0.35,
+      hooded: 0.75,
+      shadow: 0.5,
+      // (a grey-plum, the colour of her suits)
+      shadowColor: [0.2, 0.14, 0.2],
+      lashes: 0.6,
+      lowerLiner: 0.2,
+    },
+    smokeChance: 0.5,
+    blink: { rate: 0.82, flutter: 0.05, heavy: 0.1 },
+    violence: { volatility: 0.1, armed: 0.3 },
+    weapon: 'a slim company-issue pistol in a holster at the small of her back',
+    interview: [
+      'You investigate claims for Pacific Mutual. What is on your desk this week?',
+      'How do you tell when a claimant is lying?',
+      'Where do you go when a case is closed?',
+    ],
+    personality:
+      'Cool, curious, competitive. Treats the interview as a professional exchange and keeps score. Dislikes sentiment and is good at spotting it in others.',
+    speechStyle:
+      'Crisp, amused, direct. Answers, then asks one back. "Interesting." "Is that the question, or the one behind it?" Notes what the examiner does aloud.',
+    dailyLife:
+      'In the office by eight, out of it by nine. Burnt warehouses, lost cargo, bad backs. Sits in parked cars with a camera and a flask. Fences on Wednesdays at a club over a bank. Eats late and alone and reads the shipping news.',
+    backstory:
+      'Her mother kept the books for a pawnbroker and taught her that everybody undervalues what they are lying about. Read law for two years and left for a job that paid. Divorced, amicably, from a man in reinsurance.',
+    replicant: {
+      model: 'investigative analysis model',
+      madeFor: 'auditing cargo losses for a colonial shipping line',
+      age: 'three years',
+      implants:
+        "the pawnbroker's books and the marriage are implants; she can quote her mother's rule exactly, and nothing else her mother ever said",
+      secret:
+        'she watches their eyes because she was shown how eyes are meant to go. She took this test apart years ago, on paper, and has come to see whether she was right.',
+    },
+  },
+  {
+    id: 'katja-brandt',
+    name: 'Katja Brandt',
+    age: 41,
+    occupation: 'Neon glass-bender',
+    dossier:
+      'Picked a length of hot tubing off the floor of her shop in front of a customer. The customer was a police clerk. Says it had cooled; the clerk says it was glowing.',
+    arrival:
+      "A summons came through her letterbox with the clerk's statement stapled to it. She shut the shop, turned off the burners twice, and took the tram. She has gone over the statement in pencil.",
+    temperament: 'nervous',
+    // (implants, the red-orange of the gas itself: she had them done the colour of the first tube she ever lit)
+    iris: 'neon',
+    irisSeed: 51.3,
+    voice: {
+      gender: 'f',
+      pitch: 0.98,
+      rate: 0.95,
+      kokoro: 'af_heart',
+      scylla: { voice: 'gwen', pitch: 0, intensity: 0.3, sound: 'de' },
+    },
+    look: {
+      heritage: 'northern-european',
+      sex: 'f',
+      skin: [0.69, 0.5, 0.42],
+      age: 0.45,
+      liner: 0.15,
+      bloodshot: 0.5,
+      veinReach: 0.6,
+      tilt: 0.01,
+      openness: 1.0,
+      roundness: 0.1,
+      hooded: 0.3,
+      shadow: 0,
+      shadowColor: [0.1, 0.09, 0.1],
+      lashes: 0.15,
+      // (a burner at arm's length, eight hours a day)
+      sheen: 1.15,
+    },
+    smokeChance: 0.6,
+    blink: { rate: 1.38, flutter: 0.32, heavy: 0.1 },
+    violence: { volatility: 0.2, armed: 0.1 },
+    interview: [
+      'You bend glass for signs. What are you making this week?',
+      'How hot is the tube when you work it?',
+      'Who taught you?',
+    ],
+    personality:
+      'Prickly, exacting, anxious under it. A craftswoman who cannot bear to be told her own trade. Blurts, regrets it, and then defends what she blurted.',
+    speechStyle:
+      'Clipped and emphatic, with the odd sentence built back to front. "No. No, listen." Technical words, temperatures, colours by their gas.',
+    dailyLife:
+      'In the shop by eight with the burners lit. Bends letters over a paper pattern, pumps them, fills them, burns them in. Lunch is bread and an apple at the bench. Evenings she draws alphabets nobody has ordered and listens to the wireless. Her eyes are implants, neon red-orange, the colour of the first tube she ever lit: she paid a month of takings for them and customers ask about them before they ask the price of a sign.',
+    backstory:
+      'Learned from her father, who learned from his, in a city that no longer has a street of sign-makers. Came here for the work when the old place went dark. Lives over the shop with a brother who does the books and the talking.',
+    replicant: {
+      model: 'precision glasswork model',
+      madeFor: 'making laboratory apparatus at an off-world research station',
+      age: 'three years',
+      implants:
+        "the father's workshop is an implant; she can draw his alphabet from memory, and has him holding the torch in the wrong hand",
+      secret:
+        'the tube was glowing. She has made a show of dropping things and blowing on her fingers ever since, and has not got the flinch right once.',
+    },
+  },
+  {
+    id: 'soraya-farahani',
+    name: 'Soraya Farahani',
+    age: 52,
+    occupation: 'Costume-house seamstress',
+    dossier:
+      'Referred by a hospital clinic: treated for her hands, and the dose that ought to have put her to sleep did not. On it still. Would like to get back to a fitting.',
+    arrival:
+      'The clinic sent a car, and a nurse who is sitting outside with a magazine. She brought her work bag out of habit and has been allowed to keep it, without the scissors.',
+    temperament: 'sedated',
+    iris: 'hazel',
+    irisSeed: 30.8,
+    voice: {
+      gender: 'f',
+      pitch: 0.95,
+      rate: 0.8,
+      kokoro: 'bf_alice',
+      scylla: { voice: 'thistle', pitch: 0, intensity: -0.5, sound: 'en_gb' },
+    },
+    look: {
+      // (steel wire: for the eye of a needle, forty years)
+      glasses: { kind: 'square-wire', power: -0.02 },
+      heritage: 'middle-eastern',
+      sex: 'f',
+      skin: [0.45, 0.31, 0.22],
+      age: 0.6,
+      liner: 0.55,
+      bloodshot: 0.4,
+      veinReach: 0.5,
+      tilt: 0.05,
+      openness: 0.86,
+      roundness: 0.05,
+      hooded: 0.5,
+      shadow: 0.35,
+      shadowColor: [0.2, 0.13, 0.05],
+      lashes: 0.4,
+      // (kohl, as her mother wore it)
+      lowerLiner: 0.7,
+    },
+    smokeChance: 0.4,
+    blink: { rate: 0.58, flutter: 0.03, heavy: 0.75 },
+    violence: { volatility: 0.06, armed: 0.05 },
+    interview: [
+      'You sew for a costume house. What is on your table at the moment?',
+      'How many hours a day are your hands working?',
+      'Who wears what you make?',
+    ],
+    personality:
+      'Dry, proud, unsentimental, with a deep private vanity about her stitching. Slowed and a little far away. Judges everyone by their seams.',
+    speechStyle:
+      'Slow and soft, with long stops. Says a thing once. Cloth words. Drifts, comes back, and finishes the sentence exactly where she left it.',
+    dailyLife:
+      'At her table by the north window from eight. Cuts, bastes and finishes by hand for the theatres on the Parade. Tea in a glass at eleven and four. Home to a flat full of dress forms, and a sister on the telephone every night at nine.',
+    backstory:
+      'Her mother sewed wedding clothes and she was threading needles for her at six. Came to the costume house as a finisher and has outlasted four head cutters. Her hands began to go last winter and she has told nobody how badly.',
+    replicant: {
+      model: 'textile fabrication model',
+      madeFor: 'tailoring pressure-suit linings at an off-world works',
+      age: 'four years, near the end of her span',
+      implants:
+        'the mother and the wedding clothes are implants; she has the stitches, and cannot say what colour any one of those dresses was',
+      secret:
+        'her hands are not wearing out with work. They are stopping, at four years, as they were made to, and she let the clinic call it something else.',
+    },
+  },
+  {
+    id: 'dolores-ibarra',
+    name: 'Dolores Ibarra',
+    age: 60,
+    occupation: 'Laundry owner',
+    dossier:
+      'Three of her employees could not show papers in a raid last month. She could, and they are in perfect order, which is what the inspector found odd.',
+    arrival:
+      'Two officers came into the laundry at the busiest hour and she made them wait while she finished a customer. She rode in their car with her handbag on her knees and has not let go of it since.',
+    temperament: 'nervous',
+    iris: 'brown',
+    irisSeed: 57.8,
+    voice: {
+      gender: 'f',
+      pitch: 0.9,
+      rate: 1.0,
+      kokoro: 'af_sarah',
+      scylla: { voice: 'ink', pitch: 0.5, intensity: 0.3, sound: 'en_us' },
+    },
+    look: {
+      heritage: 'latin-american',
+      sex: 'f',
+      skin: [0.41, 0.28, 0.2],
+      age: 0.76,
+      liner: 0.3,
+      bloodshot: 0.35,
+      veinReach: 0.5,
+      tilt: 0.02,
+      openness: 0.95,
+      roundness: 0.3,
+      hooded: 0.55,
+      shadow: 0.25,
+      shadowColor: [0.12, 0.1, 0.16],
+      lashes: 0.3,
+      lashColor: [0.16, 0.15, 0.15],
+      // (thirty years over the pressing tables)
+      sheen: 1.33,
+    },
+    smokeChance: 0.3,
+    blink: { rate: 1.22, flutter: 0.28, heavy: 0.2 },
+    violence: { volatility: 0.2, armed: 0.35 },
+    weapon: 'a little nickel-plated revolver in her handbag, kept for the night takings',
+    interview: [
+      'You own the laundry on Fuller Street. How many work for you?',
+      'What time do the boilers go on?',
+      'Who does the books?',
+    ],
+    personality:
+      'Sharp, fretful, protective. Talks to cover what she is thinking. Fierce about her people and frightened for them, and tries to pass both off as bad temper.',
+    speechStyle:
+      'Busy and scolding. "Now you listen." "I have a business to run." Prices and names. Sighs through her nose. Crosses herself, lightly, when it gets near.',
+    dailyLife:
+      'Boilers on at five. Hotel linen in the morning, shirts in the afternoon, the counter herself all day. Does the books at the kitchen table at night with a glass of something. Mass on Sunday, then the wholesaler.',
+    backstory:
+      'Started on the mangle at sixteen for a man who cheated her. Bought him out twenty years later with money she will not explain. Widowed; no family but the girls on the pressing floor, whom she bullies and feeds.',
+    replicant: {
+      model: 'commercial services model',
+      madeFor: 'running the laundries of an off-world garrison town',
+      age: 'three and a half years',
+      implants:
+        'the mangle and the cheating employer are implants; she is still angry at him, and cannot recall his face',
+      secret:
+        'her papers are perfect because she made them, and she made the three others theirs. Those were a first attempt. She has got a great deal better.',
+    },
+  },
+  {
+    id: 'philippa-caruana',
+    name: 'Philippa Caruana',
+    age: 68,
+    occupation: 'Retired magistrate',
+    dossier:
+      'Sat on the licensing bench for twenty years and signed a good many orders for this test. Named in an anonymous letter. Agreed to come on condition that it was done properly.',
+    arrival:
+      'The Commissioner telephoned her himself. She came by cab at the hour arranged, gave her name at the desk as if it were being entered in a record, and was shown up at once by an inspector who called her "ma\'am".',
+    temperament: 'guarded',
+    iris: 'green',
+    irisSeed: 40.6,
+    voice: {
+      gender: 'f',
+      pitch: 1.0,
+      rate: 0.82,
+      kokoro: 'bf_emma',
+      scylla: { voice: 'tuesday', pitch: 0.5, intensity: -0.3 },
+    },
+    look: {
+      // (heavy tortoiseshell: they have looked down at a great many people)
+      glasses: { kind: 'horn', power: 0.04, colour: [0.2, 0.1, 0.04] },
+      heritage: 'mediterranean',
+      sex: 'f',
+      skin: [0.54, 0.39, 0.3],
+      age: 0.84,
+      liner: 0.2,
+      bloodshot: 0.15,
+      tilt: 0.0,
+      openness: 0.88,
+      roundness: -0.1,
+      hooded: 0.65,
+      shadow: 0.2,
+      shadowColor: [0.15, 0.12, 0.1],
+      lashes: 0.2,
+      lashColor: [0.26, 0.25, 0.24],
+      whiteTone: [1, 0.96, 0.88],
+    },
+    smokeChance: 0.2,
+    blink: { rate: 0.64, flutter: 0.02, heavy: 0.3 },
+    violence: { volatility: 0.03, armed: 0.05 },
+    interview: [
+      'You sat as a magistrate for twenty years. What does a day hold for you now?',
+      'Whom do you still see from the courts?',
+      'What do you read?',
+    ],
+    personality:
+      "Formidable, dry, scrupulously fair and aware of it. Does not care to be handled. Judges the examiner's procedure as it goes, and lets him know.",
+    speechStyle:
+      'Measured and judicial. Rules on questions. "I will answer that." "That is two questions." "Go on." A long look where another person would have a sentence.',
+    dailyLife:
+      'Up at six, as she was for the bench. Walks a retired greyhound, which is artificial and which she speaks to as if it were not. Sits on two charity boards and frightens both. Bridge on Thursdays. Reads law reports for pleasure and annotates them.',
+    backstory:
+      'Called to the bar when there were four women at it. Prosecuted for a decade, then the bench. Never married; a long attachment to a colleague that ended when he was promoted over her. Retired the day she was required to, and not an hour before.',
+    replicant: {
+      model: 'judicial administration model',
+      madeFor: 'sitting as a colonial magistrate where no human one would go',
+      age: 'four years',
+      implants:
+        'the bar and the bench are implants built from the court record; she can cite any judgment she gave, and cannot say what she had for lunch on any day she gave one',
+      secret:
+        'the real magistrate went off-world for her health and did not come back. The orders for this test signed in the last four years were signed by her, and she read every one.',
+    },
+  },
+  {
+    id: 'grace-tanaka-wells',
+    name: 'Grace Tanaka-Wells',
+    age: 79,
+    occupation: 'Piano teacher',
+    dossier:
+      "Her building's caretaker reports the same nocturne at three every morning, note for note, for a year. On tablets for her joints and for sleep. Asked whether there would be tea.",
+    arrival:
+      'A young policewoman called at the flat and waited while she found her hat. They came in a police car, slowly, at her request. She took her afternoon tablets downstairs with a cup of water somebody fetched her.',
+    temperament: 'sedated',
+    iris: 'brown',
+    irisSeed: 63.8,
+    voice: {
+      gender: 'f',
+      pitch: 0.85,
+      rate: 0.8,
+      kokoro: 'af_nicole',
+      scylla: { voice: 'tuesday', pitch: -1, intensity: -0.5, sound: 'en_us' },
+    },
+    look: {
+      heritage: 'east-asian',
+      sex: 'f',
+      skin: [0.6, 0.45, 0.34],
+      age: 1.0,
+      liner: 0.1,
+      bloodshot: 0.25,
+      veinReach: 0.45,
+      tilt: 0.05,
+      openness: 0.83,
+      roundness: 0.0,
+      hooded: 0.95,
+      shadow: 0.1,
+      shadowColor: [0.16, 0.13, 0.15],
+      lashes: 0.1,
+      lashColor: [0.33, 0.32, 0.31],
+      whiteTone: [1, 0.94, 0.83],
+    },
+    smokeChance: 0,
+    blink: { rate: 0.7, flutter: 0.06, heavy: 0.85 },
+    violence: { volatility: 0.02, armed: 0.02 },
+    interview: [
+      'You teach the piano. How many pupils have you now?',
+      'What do you play for yourself?',
+      'What time do you go to bed?',
+    ],
+    personality:
+      'Sweet, vague, steely about music and nothing else. Corrects gently and does not let a wrong note pass. Sleepy with the tablets, and untroubled by any of this.',
+    speechStyle:
+      'Soft and wandering, with little hummed bars. "Now, dear." "Where had we got to?" Counts time under her breath. Brightens at once for anything about fingering.',
+    dailyLife:
+      'Three pupils now, on Mondays and Thursdays, on an upright that has not been tuned since the tuner retired. Dusts the metronome. Naps after lunch. Wakes in the small hours and plays, because that is when her hands are warm.',
+    backstory:
+      'Trained at a conservatory across the ocean and came here to marry an engineer she had met twice. Taught half the district its scales. He has been gone twenty years; the piano was his wedding present, and she has never let anybody else move it.',
+    replicant: {
+      model: 'tuition and companionship model, early production',
+      madeFor: 'teaching music to the families of an off-world settlement',
+      age: 'four years, though built to appear old',
+      implants:
+        'the conservatory and the engineer are implants; she plays his favourite piece every night, and cannot tell you what he called her',
+      secret:
+        'she plays it note for note because that is the only way she has it. She has been trying, for a year, at three in the morning, to make one mistake.',
     },
   },
 ];

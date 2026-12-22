@@ -4,6 +4,7 @@ import { weather, weathered } from './finish';
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { fuseWithin } from '../scene/fuse';
 import { createCrtMaterial, type TubeStyle, mirrorRoom } from '../crt/crtMaterial';
 import type { Lamp } from '../scene/Table';
 import type { Biometrics } from '../sim/SubjectSim';
@@ -1002,6 +1003,8 @@ export class Machine {
     for (const part of [...this.arm.children, ...this.reach.children]) part.updateMatrix();
     this.mergeStatic(this.arm);
     this.mergeStatic(this.reach);
+    // (and the head on the end of it, and what holds the head: each turns as one thing, and is made of two dozen)
+    fuseWithin(this.reach, { deep: true, leave: (m) => m.parent === this.reach });
     this.armAlong.copy(toHeadWay);
     // (the hinge's pin lies level, square to the arm: turned about it one way, the arm comes up)
     this.armPin.copy(out);

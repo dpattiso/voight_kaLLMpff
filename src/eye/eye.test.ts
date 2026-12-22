@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { EYE_AIR } from './EyeSmoke';
 import { CHARACTERS } from '../../server/characters';
 import {
+  IRIS_PRESETS,
+  NATURAL_IRISES,
   DEFAULT_LOOK,
   EyeRenderer,
   FOCUS_FOLLOWS,
@@ -14,11 +16,25 @@ import {
   gazeIntoWindow,
 } from './EyeRenderer';
 import { BROWS_THICKEN, type EYE_FAMILIES, EYE_KINDS, EYE_MEASURES, individualLook } from './look';
-import { IRIS_RADIUS, eyeFragment, numberFrom, ownNumbers } from './eyeShader';
+import { IRIS_RADIUS, eyeFragment, numberFrom, ownNumbers, withTwinForLoops } from './eyeShader';
 import { LID_VEIN_SPAN, LID_VEIN_UP, LID_VEINS_TALL, growLidVeins } from './eyeVeins';
 import { growVeins } from './eyeVeins';
 import { FibreKind, growIris } from './irisFibres';
-import { SHUTTER, between, drawingsFor, moments, travel, type Pose } from './shutter';
+import {
+  LATE,
+  LATE_ENOUGH,
+  LATE_WITHIN,
+  SETTLES,
+  SHUTTER,
+  ShutterBudget,
+  TRIES_AGAIN,
+  TRIES_AGAIN_AT_MOST,
+  between,
+  drawingsFor,
+  moments,
+  travel,
+  type Pose,
+} from './shutter';
 
 const count = (text: string, part: string) => text.split(part).length - 1;
 
@@ -104,7 +120,7 @@ describe('eye shaders', () => {
     for (const shader of [eyeFragment]) expect(shader).toContain('uniform float uSmokeRise;');
     // it paints none of its own: it is shown a sheet of air worked out as a fluid, and draws the smoke that is in it
     expect(eyeFragment).not.toMatch(/density \*= smoothstep\(front \+ 0\.2, front - 0\.6, screen\.y\);/);
-    expect(eyeFragment).toContain('vec4 air = texture2D(tEyeSmoke, at);');
+    expect(eyeFragment).toContain('vec4 air = smokeAt(at);');
     expect(eyeFragment).toContain('vec2 at = (q - uEyeAir.xy) / uEyeAir.zw;');
     expect(eyeFragment).not.toContain('float front = mix(-1.9, 2.1, uSmokeRise)');
   });
@@ -334,7 +350,7 @@ describe('the face round the eye', () => {
     // each is taken off the lamp's light only, and the skin gets the whole lamp back afterwards
     expect(count(cinematic, 'lampLit = lampOnSkin;')).toBeGreaterThanOrEqual(3);
     // the caruncle and its fold are tried as things standing in the lamp's way of the white beside them
-    expect(cinematic).toMatch(/inWay = max\(inWay, \(cornerTissue\(q, mid, gapH\)\.x - here - climbs \* d\)/);
+    expect(cinematic).toMatch(/inWay = max\(inWay, \(cornerTissue0\(q, mid, gapH\)\.x - here - climbs \* d\)/);
     // with the lamp where it is, a lash's shadow on the lid is cast from a point a little over a third of the way to it
     const thrownY = MACHINE_LAMP.y / MACHINE_LAMP.z;
     expect(1 - thrownY * 1.7).toBeGreaterThan(2);
@@ -761,6 +777,43 @@ describe("an eye's own numbers", () => {
   });
 });
 
+describe('the colour of an iris', () => {
+  it('is one people are born with, unless it is an implant: and an implant lights itself', () => {
+    for (const name of NATURAL_IRISES) expect(IRIS_PRESETS[name].glow ?? 0, name).toBe(0);
+    const implants = Object.keys(IRIS_PRESETS).filter((name) => (IRIS_PRESETS[name].glow ?? 0) > 0);
+    expect(implants.length).toBeGreaterThanOrEqual(4);
+    for (const name of implants) {
+      const { inner, outer, glow } = IRIS_PRESETS[name];
+      expect(glow, name).toBeLessThanOrEqual(1);
+      // (a colour nobody was born with: at its edge one channel is well above another, and it is bright by the pupil)
+      expect(Math.max(...outer) / (Math.min(...outer) + 0.05), name).toBeGreaterThan(2.5);
+      expect(Math.max(...inner), name).toBeGreaterThan(0.9);
+    }
+    const eye = new EyeRenderer();
+    eye.setPreset('neon');
+    expect(eye.uniforms.uIrisGlow.value).toBe(IRIS_PRESETS.neon.glow);
+    eye.setPreset('brown');
+    expect(eye.uniforms.uIrisGlow.value).toBe(0);
+    // (it is added to what the iris gives back, and is none by the pupil)
+    expect(eyeFragment).toContain('iris += uIrisGlow * (0.6 * albedo + 0.4 * within) * smoothstep(0.02, 0.16, t);');
+  });
+
+  it('gives everybody in the cast a colour there is, most of them their own, and a handful an implant', () => {
+    for (const c of CHARACTERS) expect(Object.keys(IRIS_PRESETS), c.name).toContain(c.iris);
+    const implanted = CHARACTERS.filter((c) => (IRIS_PRESETS[c.iris].glow ?? 0) > 0);
+    expect(implanted.length).toBeGreaterThanOrEqual(3);
+    expect(implanted.length).toBeLessThanOrEqual(6);
+    // (the glass-bender's are the colour of the gas, and nobody old has them: they are a young city's fashion)
+    expect(CHARACTERS.find((c) => c.id === 'katja-brandt')!.iris).toBe('neon');
+    for (const c of implanted) expect(c.age, c.name).toBeLessThan(45);
+    // (whoever has them is told so, and can say where they got them)
+    for (const c of implanted) expect(c.dailyLife, c.name).toMatch(/implants/);
+    // (and they are the same eyes whichever the subject turns out to be: nothing of them is in what a replicant is told)
+    for (const c of implanted) expect(Object.values(c.replicant).join(' '), c.name).not.toMatch(/\beyes?\b|iris/i);
+    expect(new Set(CHARACTERS.map((c) => c.iris)).size).toBeGreaterThanOrEqual(10);
+  });
+});
+
 describe('the cut of an eye and where its owner is from', () => {
   const cast = CHARACTERS.map((c) => ({ c, look: individualLook(c.look, c.irisSeed) }));
 
@@ -791,7 +844,8 @@ describe('the cut of an eye and where its owner is from', () => {
       expect(look.openness).toBeGreaterThan(0.75);
       expect(look.openness).toBeLessThan(1.25);
     }
-    expect(new Set(cast.map(({ look }) => look.creaseHeight.toFixed(3))).size).toBeGreaterThan(cast.length - 6);
+    // (a kind of eye holds its crease to a height, so those of one kind may share it: two in three are still their own)
+    expect(new Set(cast.map(({ look }) => look.creaseHeight.toFixed(3))).size).toBeGreaterThan((cast.length * 2) / 3);
     // the cast has several kinds of eye among it, and no one kind is most of it
     const kinds = cast.map(({ look }) => look.type);
     expect(new Set(kinds).size).toBeGreaterThanOrEqual(5);
@@ -993,6 +1047,140 @@ describe('light under the skin', () => {
     // skin lying flat to the lens is not counted as skin turning away from a lamp that is level with it
     expect(eyeFragment).toContain('float flatTo = exp(-uLampDir.z * uLampDir.z / 0.10);');
     // (the classic eye has none of this)
+  });
+});
+
+describe('what shows the eye to be round under the lamp', () => {
+  const figure = (name: string) => Number(new RegExp(`const float ${name} = ([\\d.]+);`).exec(eyeFragment)![1]);
+
+  it('holds the lamp back on the white, and keeps it from creeping right round the ball', () => {
+    // (at its full strength the whole white stood at the top of what the picture can hold, and was flat)
+    expect(figure('WHITE_TAKES')).toBeGreaterThan(0.5);
+    expect(figure('WHITE_TAKES')).toBeLessThan(0.9);
+    // less far round than the room's broad lights are let (0.75): the side turned from the lamp is in shade
+    expect(figure('WHITE_TURNS')).toBeGreaterThan(0.3);
+    expect(figure('WHITE_TURNS')).toBeLessThan(0.75);
+    expect(eyeFragment).toContain('float wl = lampWraps < 0.0 ? wrap : lampWraps;');
+    // it is the white alone that is lit so, and what is lit after it has the lamp as it was
+    expect(count(eyeFragment, 'lampWraps = WHITE_TURNS;')).toBe(1);
+    const white = eyeFragment.slice(eyeFragment.indexOf('lampWraps = WHITE_TURNS;'));
+    expect(white).toMatch(
+      /^lampWraps = WHITE_TURNS;\s+vec3 light = lightDiffuse\(nW, 0\.75, shade\);\s+lampWraps = -1\.0;\s+lampLit = lampReaches;/,
+    );
+    // the glint of the lamp on the wet of the white is not held back with it
+    expect(eyeFragment).toContain('1.6 * uLampCol * lampLit * toLamp');
+  });
+
+  it('is darker close in under its lids, whatever the light, and more so under the upper', () => {
+    const [, upper, upperRuns, lower, lowerRuns] =
+      /const vec4 LIDS_CLOSE = vec4\(([\d.]+), ([\d.]+), ([\d.]+), ([\d.]+)\);/.exec(eyeFragment)!.map(Number);
+    expect(upper).toBeGreaterThan(lower);
+    expect(upperRuns).toBeGreaterThan(lowerRuns);
+    // (never black: the ball can still be seen going in under the lid)
+    expect(upper).toBeLessThan(0.85);
+    // (and soon gone: by the middle of the eye, some six tenths of the picture's unit down, there is next to none of it)
+    expect(upper * Math.exp(-0.6 / upperRuns)).toBeLessThan(0.02);
+    expect(eyeFragment).toContain(
+      'if (onEye) col *= 1.0 - (LIDS_CLOSE.x * exp(-max(dUp, 0.0) / LIDS_CLOSE.y) + LIDS_CLOSE.z * exp(-max(dLo, 0.0) / LIDS_CLOSE.w)) * (1.0 - b);',
+    );
+    // it is laid on the eye before the lids and the corner are drawn over it
+    expect(eyeFragment.indexOf('if (onEye) col *= 1.0 - (LIDS_CLOSE.x')).toBeLessThan(
+      eyeFragment.indexOf('// ---------- the inner corner ----------'),
+    );
+  });
+
+  it('has the lamp come back up off the cheek on to the lid and the brow, which the lamp itself cannot reach', () => {
+    const from = /const vec3 LAMP_BACK_FROM = vec3\(([-\d.]+), ([-\d.]+), ([-\d.]+)\);/
+      .exec(eyeFragment)!
+      .slice(1)
+      .map(Number);
+    expect(Math.hypot(from[0], from[1], from[2])).toBeCloseTo(1, 2);
+    expect(from[1]).toBeLessThan(-0.7); // from below
+    expect(from[2]).toBeGreaterThan(0.2); // and in front
+    // a part of the lamp, and no more: it is the lamp's own light at second hand
+    expect(figure('LAMP_COMES_BACK')).toBeGreaterThan(0.2);
+    expect(figure('LAMP_COMES_BACK')).toBeLessThan(1);
+    // it falls where the lamp's pool does, spread wide, and nothing shadows it
+    expect(eyeFragment).toMatch(
+      /light \+= skinDiffuse\(nSoft, n, LAMP_BACK_FROM, uLampCol \* fair \* LAMP_COMES_BACK \* vec3\([\d., ]+\) \* pow\(clamp\(lampFalls \/ 1\.5, 0\.0, 1\.0\), 0\.42\), scatter\);/,
+    );
+  });
+
+  it('holds the lamp back on fair skin, and not on dark', () => {
+    const held = figure('SKIN_FAIR_HELD');
+    expect(held).toBeGreaterThan(0.2);
+    expect(held).toBeLessThan(0.6);
+    const [, from, to] =
+      /float fair = 1\.0 - SKIN_FAIR_HELD \* smoothstep\(([\d.]+), ([\d.]+), dot\(uSkin, vec3\(0\.3, 0\.5, 0\.2\)\)\);/
+        .exec(eyeFragment)!
+        .map(Number);
+    const fair = (skin: number[]) => {
+      const t = Math.min(1, Math.max(0, (0.3 * skin[0] + 0.5 * skin[1] + 0.2 * skin[2] - from) / (to - from)));
+      return 1 - held * t * t * (3 - 2 * t);
+    };
+    // the darkest skin in the cast has all of the lamp, the fairest a little over half
+    expect(fair([0.21, 0.125, 0.08])).toBe(1);
+    expect(fair([0.7, 0.52, 0.44])).toBeLessThan(0.62);
+    expect(fair([0.7, 0.52, 0.44])).toBeGreaterThan(0.45);
+    // and lit, the fairest is still the lighter of the two
+    const lum = (skin: number[]) => 0.3 * skin[0] + 0.5 * skin[1] + 0.2 * skin[2];
+    expect(lum([0.7, 0.52, 0.44]) * fair([0.7, 0.52, 0.44])).toBeGreaterThan(1.5 * lum([0.21, 0.125, 0.08]));
+    // (what the lamp glints off the skin is not held back: only what the skin gives back of it)
+    expect(eyeFragment).toContain('sheen += uLampCol * lampLit * skinSheen(n, uLampDir);');
+  });
+
+  it('brings the brightest skin down in proportion, so that a shut lid is not one pale blaze', () => {
+    const [, from, kept] = /const vec2 SKIN_HOLDS = vec2\(([\d.]+), ([\d.]+)\);/.exec(eyeFragment)!.map(Number);
+    const [, dark, fair] = /const vec2 SKIN_HELD_FROM = vec2\(([\d.]+), ([\d.]+)\);/.exec(eyeFragment)!.map(Number);
+    expect(eyeFragment).toContain(
+      'float holds = mix(1.0, SKIN_HOLDS.y, smoothstep(SKIN_HELD_FROM.x, SKIN_HELD_FROM.y, dot(uSkin, vec3(0.3, 0.5, 0.2))));',
+    );
+    const brought = 'if (bright > SKIN_HOLDS.x) lit *= pow(SKIN_HOLDS.x / bright, 1.0 - holds);';
+    const held = (skin: number[], bright: number) => {
+      const t = Math.min(1, Math.max(0, (0.3 * skin[0] + 0.5 * skin[1] + 0.2 * skin[2] - dark) / (fair - dark)));
+      const holds = 1 + (kept - 1) * t * t * (3 - 2 * t);
+      return bright > from ? bright * Math.pow(from / bright, 1 - holds) : bright;
+    };
+    // the darkest skin in the cast never gets that bright, and is left as it is
+    expect(held([0.15, 0.088, 0.058], 2)).toBe(2);
+    // a middling skin is brought down in full, as the fairest is: it was a middling one that blazed
+    const middling = [0.5, 0.36, 0.27];
+    const fairest = [0.7, 0.52, 0.44];
+    expect(kept).toBeGreaterThan(0.3);
+    expect(kept).toBeLessThan(0.75);
+    expect(held(middling, 2) / held(middling, 1)).toBeCloseTo(2 ** kept, 5);
+    expect(held(fairest, 2) / held(fairest, 1)).toBeCloseTo(2 ** kept, 5);
+    // skin in shade is not touched: it is only what is brighter than the picture can show
+    expect(from).toBeGreaterThan(0.1);
+    expect(from).toBeLessThan(0.5);
+    expect(held(middling, from * 0.9)).toBe(from * 0.9);
+    // and brighter in is still brighter out, all the way up: the lit side stays the lit side
+    for (let bright = 0.05; bright < 4; bright += 0.05) {
+      expect(held(middling, bright + 0.05)).toBeGreaterThan(held(middling, bright));
+    }
+    // it is done to what the skin gives back, before the shine is laid over it
+    const skin = eyeFragment.slice(eyeFragment.indexOf('vec3 skinLit('));
+    expect(count(eyeFragment, brought)).toBe(1);
+    expect(skin.indexOf(brought)).toBeGreaterThan(skin.indexOf('lit += deep * uLampCol * SKIN_GLOWS'));
+    expect(skin.indexOf(brought)).toBeLessThan(skin.indexOf('lit += sheen * gloss'));
+  });
+
+  it('lights the upper lashes where they stand clear of the shadow on the lid behind them', () => {
+    const lashes = eyeFragment.slice(eyeFragment.indexOf('// ---------- upper lashes ----------'));
+    expect(lashes).toMatch(
+      /lampLit = mix\(lampOnSkin, lampBase, smoothstep\(0\.0, 0\.\d+, ld\)\);\s+col = mix\(col, lashLit\(back, shade\)/,
+    );
+    // and the skin drawn after them has the lamp as it falls on skin
+    expect(lashes).toMatch(
+      /col = mix\(col, lashLit\(front, shade\), front\.x \* lashEnds \* 0\.96\);\s+lampLit = lampOnSkin;/,
+    );
+  });
+
+  it('gives the far side of a pale iris its strands back, and the skin its shape', () => {
+    // (the light thrown across the iris was a fifth more, and the glow from inside the skin twice what it is)
+    expect(figure('IRIS_THROWN')).toBeGreaterThan(1.4);
+    expect(figure('IRIS_THROWN')).toBeLessThan(2.1);
+    expect(figure('SKIN_GLOWS')).toBeLessThan(0.12);
   });
 });
 
@@ -1662,5 +1850,257 @@ describe("the scope's focus", () => {
     // (three time constants is near enough arrived)
     expect(3 * FOCUS_FOLLOWS).toBeGreaterThan(0.6);
     expect(3 * FOCUS_FOLLOWS).toBeLessThan(1.5);
+  });
+});
+
+// On Windows the shader is handed to Direct3D, which cannot work out, inside a loop, how finely a texture
+// is to be read (that goes by how the place read differs from one dot of the picture to the next). So
+// every "if" that has such a loop anywhere inside it is done in full for every dot of the picture, true
+// or not. Three of them were: all the smoke (for pictures with none in them), the whole lower lid (for
+// dots in the middle of the iris) and the shadows the lids throw. That was more than half of what the
+// scope cost. Nothing in a loop may read a texture that way, or measure such a difference, again.
+describe('what the shader of the eye does inside its loops', () => {
+  /** Every function in it: its name, and what is between its braces. */
+  const functions = new Map<string, string>();
+  const opens = /^(?:float|vec2|vec3|vec4|void|bool|int|mat2|mat3) (\w+)\([^)]*\) \{$/gm;
+  for (let found = opens.exec(eyeFragment); found; found = opens.exec(eyeFragment)) {
+    const from = found.index + found[0].length;
+    const to = eyeFragment.indexOf('\n}', from);
+    functions.set(found[1], (functions.get(found[1]) ?? '') + eyeFragment.slice(from, to));
+  }
+  // (and those that are written on one line)
+  const short = /^(?:float|vec2|vec3|vec4|void|bool|int|mat2|mat3) (\w+)\([^)]*\) \{ (.*) \}(?:\s*\/\/.*)?$/gm;
+  for (let found = short.exec(eyeFragment); found; found = short.exec(eyeFragment))
+    functions.set(found[1], (functions.get(found[1]) ?? '') + found[2]);
+  /** What works out, of itself, how something differs from one dot of the picture to the next. */
+  const DIFFERS = /\b(?:texture2D|texture|dFdx|dFdy|fwidth)\(/;
+  const calls = (body: string) => [...body.matchAll(/\b(\w+)\(/g)].map((m) => m[1]);
+  /** The functions that do so, themselves or through what they call. */
+  const differing = new Set<string>();
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const [name, body] of functions) {
+      if (differing.has(name)) continue;
+      if (DIFFERS.test(body) || calls(body).some((c) => differing.has(c))) {
+        differing.add(name);
+        grew = true;
+      }
+    }
+  }
+  /** Every loop in it: what is between its braces (or, with none, its one statement). */
+  const loops: string[] = [];
+  for (let at = eyeFragment.indexOf('for ('); at >= 0; at = eyeFragment.indexOf('for (', at + 1)) {
+    let i = eyeFragment.indexOf('(', at),
+      deep = 0;
+    do {
+      if (eyeFragment[i] === '(') deep++;
+      if (eyeFragment[i] === ')') deep--;
+      i++;
+    } while (deep > 0);
+    while (eyeFragment[i] === ' ') i++;
+    if (eyeFragment[i] !== '{') {
+      loops.push(eyeFragment.slice(i, eyeFragment.indexOf(';', i)));
+      continue;
+    }
+    const from = i;
+    do {
+      if (eyeFragment[i] === '{') deep++;
+      if (eyeFragment[i] === '}') deep--;
+      i++;
+    } while (deep > 0);
+    loops.push(eyeFragment.slice(from, i));
+  }
+
+  it('finds the functions and the loops of the shader (or what follows tests nothing)', () => {
+    expect(functions.size).toBeGreaterThan(60);
+    expect(loops.length).toBeGreaterThan(25);
+    for (const name of ['tn', 'tf', 'skinLit', 'cornerTissue', 'roomSeenByEye', 'smokeGrain'])
+      expect(differing.has(name)).toBe(true);
+    for (const name of ['tn0', 'smokeAt', 'smokeAir', 'smokeDensity', 'underCreases', 'cornerTissue0', 'irisHeight'])
+      expect(differing.has(name)).toBe(false);
+  });
+
+  it('reads no texture at a fineness left to be worked out, and measures no such difference, in any loop', () => {
+    for (const loop of loops) {
+      expect(loop).not.toMatch(DIFFERS);
+      expect(calls(loop).filter((c) => differing.has(c))).toEqual([]);
+    }
+  });
+
+  it('does nothing for the smoke, when there is none, but read its grain', () => {
+    // What is done only if there is smoke: nothing in it may have to be worked out from one dot to the next,
+    // or it is all done regardless. (There are two such parts, with the reading of the grain between them.)
+    const blocks: string[] = [];
+    const opens = 'if (uEyeSmokeOn > 0.5) {';
+    for (let at = eyeFragment.indexOf(opens); at >= 0; at = eyeFragment.indexOf(opens, at + 1)) {
+      let i = at + opens.length - 1,
+        deep = 0;
+      do {
+        if (eyeFragment[i] === '{') deep++;
+        if (eyeFragment[i] === '}') deep--;
+        i++;
+      } while (deep > 0);
+      blocks.push(eyeFragment.slice(at, i));
+    }
+    expect(blocks).toHaveLength(2);
+    for (const block of blocks) {
+      expect(block).not.toMatch(DIFFERS);
+      expect(calls(block).filter((c) => differing.has(c))).toEqual([]);
+    }
+    // the first gathers what each sheet holds, and the second makes the smoke of it
+    expect(blocks[0]).toContain('airs[i] = smokeAir(q, SMOKE_AT[i], lampWay, inside[i], besides[i]);');
+    expect(blocks[1]).toContain('smokeDensity(airs[i], inside[i], SMOKE_AT[i], grains[i])');
+    // and between them the grain of each sheet is read, once each, in no loop
+    const between = eyeFragment.slice(
+      eyeFragment.indexOf(blocks[0]) + blocks[0].length,
+      eyeFragment.indexOf(blocks[1]),
+    );
+    expect(between.match(/grains\[\d\] = smokeGrain\(airs\[\d\]\);/g)).toHaveLength(5);
+    expect(between).not.toContain('for (');
+  });
+
+  it('gives a function a twin for use in loops, the same but for how it reads its noise', () => {
+    const source =
+      'float before() {\n  return 1.0;\n}\nvec2 lumps(vec2 p) {\n  return vec2(tn(p * 13.0), tn(p));\n}\nfloat after() {\n  return lumps(vec2(0.0)).x;\n}\n';
+    const twinned = withTwinForLoops(source, 'vec2 lumps(vec2 p) {');
+    expect(twinned).toBe(
+      'float before() {\n  return 1.0;\n}\nvec2 lumps(vec2 p) {\n  return vec2(tn(p * 13.0), tn(p));\n}\nvec2 lumps0(vec2 p) {\n  return vec2(tn0(p * 13.0), tn0(p));\n}\nfloat after() {\n  return lumps(vec2(0.0)).x;\n}\n',
+    );
+    expect(() => withTwinForLoops(source, 'vec2 bumps(vec2 p) {')).toThrow();
+    // and the one the shader has is the same as its original in every other word
+    const body = (name: string) => functions.get(name)!;
+    expect(body('cornerTissue0')).toBe(body('cornerTissue').replaceAll('tn(', 'tn0('));
+    expect(body('cornerTissue0')).not.toBe(body('cornerTissue'));
+  });
+
+  it('reads the noise in its loops only where it is read larger than life, where both ways of reading it are the same', () => {
+    // (the creases under the eye: a place along the lid, a tenth of the noise's own grain to the unit)
+    expect(functions.get('underCreases')).toContain('tn0(vec2(x * 1.1 + 4.0 * k, 3.0 * k) + uSeed)');
+    // and the smoke before the eye has only the one fineness
+    expect(eyeFragment).not.toContain('texture2D(tEyeSmoke');
+    expect(eyeFragment).toContain('vec4 smokeAt(vec2 at) { return textureLod(tEyeSmoke, at, 0.0); }');
+  });
+});
+
+describe('how many times over the scope draws a moving eye', () => {
+  const MEANT = 1000 / 30;
+  /** So many pictures, each so long after the last and each with as many drawings as it was allowed (or as the eye's movement wanted, if that is fewer). */
+  const run = (budget: ShutterBudget, pictures: number, took: number, from: number, wanted = 6) => {
+    let now = from;
+    for (let i = 0; i < pictures; i++) {
+      now += took / 1000;
+      budget.frame(took, MEANT, Math.min(wanted, budget.allowed), now);
+    }
+    return now;
+  };
+  /** One that has had the scope's first pictures, which are not counted. */
+  const settled = () => {
+    const budget = new ShutterBudget(6);
+    return { budget, now: run(budget, SETTLES, MEANT, 0) };
+  };
+
+  it('is as many as the movement wants while the pictures come on time', () => {
+    const { budget, now } = settled();
+    expect(budget.allowed).toBe(6);
+    run(budget, 600, MEANT, now);
+    expect(budget.allowed).toBe(6);
+    // (and a picture is not late for being a little over: only for missing its turn)
+    run(budget, 600, MEANT * (LATE - 0.02), now + 20);
+    expect(budget.allowed).toBe(6);
+  });
+
+  it('is one fewer each time the pictures keep coming late, down to the one', () => {
+    const start = settled();
+    const budget = start.budget;
+    let now = start.now;
+    const seen: number[] = [];
+    for (let i = 0; i < 40; i++) {
+      now = run(budget, 1, MEANT * 1.5, now);
+      if (seen[seen.length - 1] !== budget.allowed) seen.push(budget.allowed);
+    }
+    expect(seen).toEqual([6, 5, 4, 3, 2, 1]);
+    // (each cut takes as many late pictures as make a habit, and no more)
+    expect(LATE_ENOUGH).toBeGreaterThan(1);
+    expect(LATE_ENOUGH).toBeLessThan(LATE_WITHIN);
+    // and with the one, late or not, it stays at the one: there is nothing fewer to draw
+    run(budget, 100, MEANT * 2, now);
+    expect(budget.allowed).toBe(1);
+  });
+
+  it('is cut to under what was drawn, when the eye was moving too little to want all it was allowed', () => {
+    const { budget, now } = settled();
+    // (three drawings were what the movement wanted, and three were too many)
+    run(budget, LATE_ENOUGH, MEANT * 1.5, now, 3);
+    expect(budget.allowed).toBe(2);
+  });
+
+  it('is not cut for one late picture, nor for late pictures of a still eye, nor for the first pictures in the scope', () => {
+    const start = settled();
+    const budget = start.budget;
+    let now = run(budget, 20, MEANT, start.now);
+    now = run(budget, 1, MEANT * 3, now);
+    now = run(budget, 20, MEANT, now);
+    expect(budget.allowed).toBe(6);
+    // (a still eye is drawn once: if that is late, fewer drawings would not have helped)
+    now = run(budget, 30, MEANT * 2, now, 1);
+    expect(budget.allowed).toBe(6);
+    // the first pictures after the scope is taken up are slow for their own reasons: the shader is new to the card
+    const fresh = new ShutterBudget(6);
+    run(fresh, SETTLES, MEANT * 6, 0);
+    expect(fresh.allowed).toBe(6);
+    budget.rest();
+    now = run(budget, SETTLES, MEANT * 6, now);
+    expect(budget.allowed).toBe(6);
+    // (and after them it is judged as before)
+    run(budget, LATE_ENOUGH, MEANT * 1.5, now);
+    expect(budget.allowed).toBe(5);
+  });
+
+  it('is tried with one more when the pictures have come on time for a while, and not sooner', () => {
+    const start = settled();
+    const budget = start.budget;
+    let now = run(budget, 20, MEANT * 1.5, start.now);
+    const cut = budget.allowed;
+    expect(cut).toBeLessThan(4);
+    // on time, but not yet for long enough (the last cut was within a second of the last late picture)
+    now = run(budget, Math.floor(((TRIES_AGAIN - 1.2) * 1000) / MEANT), MEANT, now);
+    expect(budget.allowed).toBe(cut);
+    now = run(budget, Math.ceil(1200 / MEANT), MEANT, now);
+    expect(budget.allowed).toBe(cut + 1);
+    // and one more again only after as long again
+    now = run(budget, 2 * LATE_WITHIN, MEANT, now);
+    expect(budget.allowed).toBe(cut + 1);
+    now = run(budget, Math.ceil((TRIES_AGAIN * 1000) / MEANT), MEANT, now);
+    expect(budget.allowed).toBe(cut + 2);
+    // (and never more than it is ever given)
+    run(budget, 3000, MEANT, now);
+    expect(budget.allowed).toBe(6);
+  });
+
+  it('asks a machine that cannot do it less and less often', () => {
+    // One that keeps up with two drawings and not with three: every try at three is cut again at once.
+    const start = settled();
+    const budget = start.budget;
+    let now = start.now;
+    const triedAt: number[] = [];
+    for (let i = 0; i < 4000; i++) {
+      const drew = Math.min(6, budget.allowed);
+      const was = budget.allowed;
+      const took = drew > 2 ? MEANT * 1.5 : MEANT;
+      now += took / 1000;
+      budget.frame(took, MEANT, drew, now);
+      if (budget.allowed === 3 && was === 2) triedAt.push(now);
+    }
+    expect(budget.allowed).toBeLessThanOrEqual(3);
+    expect(triedAt.length).toBeGreaterThan(3);
+    const gaps = triedAt.slice(1).map((at, i) => at - triedAt[i]);
+    // each wait is longer than the last (twice as long, near enough), until it is as long as it gets
+    expect(gaps[0]).toBeGreaterThan(TRIES_AGAIN);
+    for (let i = 1; i < gaps.length; i++) expect(gaps[i]).toBeGreaterThanOrEqual(gaps[i - 1] - 0.5);
+    expect(gaps[1]).toBeGreaterThan(1.6 * gaps[0]);
+    expect(Math.max(...gaps)).toBeLessThan(TRIES_AGAIN_AT_MOST + 1);
+    expect(Math.max(...gaps)).toBeGreaterThan(TRIES_AGAIN_AT_MOST - 1);
+    // (so nearly all of its pictures come on time: a couple late at each try, and the tries far apart)
+    expect(triedAt.length).toBeLessThan(12);
   });
 });
