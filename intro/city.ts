@@ -41,8 +41,11 @@ export const CITY = {
   /** How tall the tall stacks are: the shortest and the tallest. (The eye is at 1.) */
   tall: [1.3, 2.1] as const,
   /** How many blocks and how many towers the rest of the city has, and how far to either side it is built. */
-  blocks: 1500,
-  towers: 190,
+  blocks: 3400,
+  towers: 640,
+  /** And how many knots of plain chimneys stand about the near part of it, and how many great blue lamps. */
+  knots: 56,
+  glares: 60,
   wide: 42,
   /** How long a ball of fire lasts (seconds, least and most), and how long before the eye comes level it begins
    * (well before: it is on the way up to a thing that it is seen best, ahead and to one side). */
@@ -90,6 +93,8 @@ interface Fire {
   seed: number;
   /** A ball of fire thrown up now and then, or a flame that is always there. */
   thrown: boolean;
+  /** Not a fire at all, but the glare in the thick air behind a tall stack, that it stands out against. */
+  glare?: boolean;
   /** For one that is thrown: how often (seconds), when the first is (seconds into the turn), and how long each lasts. */
   every: number;
   first: number;
@@ -157,6 +162,21 @@ class Works {
     );
   }
 
+  /** A great blue-white lamp, of the kind that has a glare round it in thick air. (Told from the rest by its number.) */
+  glare(x: number, y: number, z: number): void {
+    this.lamps.push(x, y, z, 0.5 * 4, 0.72 * 4, 1.0 * 4, 1000 + this.random() * 100);
+  }
+
+  /** A chimney: a plain stack that throws up no fire, on a foot, with a red or an orange lamp at its head. */
+  chimney(x: number, z: number, tall: number, thick: number): void {
+    this.box(x, 0, z, 3 * thick, 0.03, 3 * thick, this.random() * Math.PI);
+    this.post(x, 0.03, z, thick, tall * 0.55, true);
+    this.post(x, 0.03 + tall * 0.55, z, thick * 0.72, tall * 0.45 - 0.03);
+    this.post(x, tall * 0.55 + 0.02, z, thick * 0.72 + 0.02, 0.012);
+    this.post(x, tall - 0.02, z, thick * 0.95, 0.02);
+    this.lamp(x, tall + 0.015, z, this.random() < 0.6 ? RED : SODIUM, 2.6);
+  }
+
   lamp(x: number, y: number, z: number, colour: Colour, bright = 1): void {
     this.lamps.push(x, y, z, colour[0] * bright, colour[1] * bright, colour[2] * bright, this.random() * 100);
   }
@@ -202,65 +222,104 @@ function refinery(w: Works, x0: number, z0: number, tall: number, share = 1): vo
   }
 
   // ---- the tall stack ----
-  const foot = w.between(0.07, 0.1);
-  w.box(x0, 0, z0, 3.4 * foot, 0.05, 3.4 * foot, round());
-  const lifts = 3;
-  const lift = (tall - 0.1) / lifts;
-  let thick = foot;
+  // It is built as a spire is built: in stages, each narrower than the one under it, with ribs up its
+  // faces, a gallery at the head of each stage and a ring of pinnacles standing on the gallery; piers
+  // stand off from its foot and lean buttresses in against it; and round the burner at its head is a
+  // crown of spikes. Nothing about it is for show: it is what a very tall thin thing has to be to stand.
+  const foot = w.between(0.085, 0.115);
+  w.box(x0, 0, z0, 3.6 * foot, 0.035, 3.6 * foot, 0);
+  w.box(x0, 0, z0, 3.6 * foot, 0.035, 3.6 * foot, Math.PI / 4);
+  w.box(x0, 0.035, z0, 2.8 * foot, 0.03, 2.8 * foot, Math.PI / 8);
+  const lifts = 4;
+  const stages = [0.34, 0.27, 0.22, 0.17];
+  const faces = 8,
+    turned = round();
+  let thick = foot,
+    y = 0.065;
   for (let i = 0; i < lifts; i++) {
-    const y = 0.05 + i * lift;
+    const lift = (tall - 0.065 - 0.06) * (stages[i] ?? 0.25);
+    const above = thick * 0.72;
     w.post(x0, y, z0, thick, lift, true);
-    // (a gallery round the head of each lift, with its lamps)
-    const gallery = thick * 0.72 + 0.045;
-    w.post(x0, y + lift - 0.014, z0, gallery, 0.014);
-    for (let k = 0; k < 3; k++) {
-      const a = round();
-      w.lamp(
-        x0 + Math.cos(a) * gallery,
-        y + lift + 0.012,
-        z0 + Math.sin(a) * gallery,
-        i === lifts - 1 ? RED : SODIUM,
-        i === lifts - 1 ? 2.2 : 1.2,
+    // (ribs up its faces, standing a little proud of it)
+    for (let k = 0; k < faces; k++) {
+      const a = turned + (k * Math.PI * 2) / faces;
+      w.pipe(
+        v(x0 + Math.cos(a) * thick * 1.04, y, z0 + Math.sin(a) * thick * 1.04),
+        v(x0 + Math.cos(a) * above * 1.06, y + lift, z0 + Math.sin(a) * above * 1.06),
+        0.0055 + 0.03 * thick,
       );
     }
-    thick *= 0.72;
-  }
-  // (the burner: a cup at its head)
-  w.post(x0, tall - 0.05, z0, thick * 1.6, 0.05);
-  // pipes straight up its sides
-  for (let k = 0; k < 3; k++) {
-    const a = round();
-    w.pipe(
-      v(x0 + Math.cos(a) * (foot + 0.03), 0, z0 + Math.sin(a) * (foot + 0.03)),
-      v(x0 + Math.cos(a) * (foot * 0.42 + 0.02), tall * 0.92, z0 + Math.sin(a) * (foot * 0.42 + 0.02)),
-      0.011,
-    );
-  }
-  // and one wound round it, from its foot nearly to its head
-  {
-    const turns = w.between(2, 3.2),
-      pieces = share < 1 ? 14 : 34,
-      starts = round();
-    let was: THREE.Vector3 | undefined;
-    for (let i = 0; i <= pieces; i++) {
-      const up = i / pieces;
-      const out = foot * (1 - 0.6 * up) + 0.032;
-      const a = starts + up * turns * Math.PI * 2;
-      const at = v(x0 + Math.cos(a) * out, 0.06 + up * (tall * 0.86 - 0.06), z0 + Math.sin(a) * out);
-      if (was) w.pipe(was, at, 0.0095);
-      was = at;
+    // (a gallery at its head, and on the gallery a ring of pinnacles, each with a knob at its point)
+    const gallery = above + 0.03 + 0.25 * thick;
+    w.post(x0, y + lift - 0.012, z0, gallery, 0.014);
+    w.post(x0, y + lift - 0.03, z0, above + 0.012, 0.02, true);
+    const spikes = i < 2 ? 8 : 6;
+    for (let k = 0; k < spikes; k++) {
+      const a = turned + ((k + 0.5) * Math.PI * 2) / spikes;
+      const px = x0 + Math.cos(a) * gallery * 0.92,
+        pz = z0 + Math.sin(a) * gallery * 0.92;
+      const high = lift * (i === lifts - 1 ? 0.3 : 0.2) + 0.03;
+      w.post(px, y + lift, pz, 0.006 + 0.07 * thick, high, true);
+      w.ball(px, y + lift + high, pz, 0.006 + 0.03 * thick);
+      if (k % 2 === 0)
+        w.lamp(px, y + lift + high + 0.012, pz, i === lifts - 1 ? RED : SODIUM, i === lifts - 1 ? 2.2 : 1.0);
     }
+    y += lift;
+    thick = above;
   }
-  // stays, from the ground to half-way up
-  for (let k = 0; k < 3; k++) {
-    const a = round();
+  // (the burner: a cup at its head, and a crown of spikes leaning out round it)
+  w.post(x0, tall - 0.06, z0, thick * 1.5, 0.06);
+  for (let k = 0; k < 6; k++) {
+    const a = turned + (k * Math.PI * 2) / 6;
     w.pipe(
-      v(x0 + Math.cos(a) * 0.6, 0, z0 + Math.sin(a) * 0.6),
-      v(x0 + Math.cos(a) * foot * 0.7, tall * 0.5, z0 + Math.sin(a) * foot * 0.7),
-      0.006,
+      v(x0 + Math.cos(a) * thick * 1.4, tall - 0.05, z0 + Math.sin(a) * thick * 1.4),
+      v(x0 + Math.cos(a) * thick * 2.6, tall + 0.03, z0 + Math.sin(a) * thick * 2.6),
+      0.004,
     );
+  }
+  // piers standing off from its foot, each with a pinnacle of its own, and a buttress leaning in from each:
+  // an arc of it up to the first gallery, and a lesser one over that to the second
+  for (let k = 0; k < 6; k++) {
+    const a = turned + ((k + 0.5) * Math.PI * 2) / 6;
+    const c = Math.cos(a),
+      s = Math.sin(a);
+    const out = foot * 3.4,
+      pier = tall * 0.2;
+    w.box(x0 + c * out, 0, z0 + s * out, 0.03, pier, 0.03, -a);
+    w.post(x0 + c * out, pier, z0 + s * out, 0.014, pier * 0.45, true);
+    w.ball(x0 + c * out, pier * 1.45, z0 + s * out, 0.009);
+    const reach = (from: number, fromY: number, to: number, toY: number) => {
+      let was: THREE.Vector3 | undefined;
+      for (let j = 0; j <= 5; j++) {
+        const t = j / 5;
+        // (it rises fast at first and then leans in level: half a pointed arch)
+        const at = v(
+          x0 + c * (from + (to - from) * t * t),
+          fromY + (toY - fromY) * Math.sin((t * Math.PI) / 2),
+          z0 + s * (from + (to - from) * t * t),
+        );
+        if (was) w.pipe(was, at, 0.0065);
+        was = at;
+      }
+    };
+    reach(out, pier * 0.95, foot * 0.8, tall * 0.33);
+    reach(out, pier * 0.6, foot * 0.62, tall * 0.56);
   }
   const lasts = w.between(CITY.lasts[0], CITY.lasts[1]);
+  // (only a works that is built in full has the glare behind its stack: those are the near ones)
+  if (share >= 1)
+    w.fires.push({
+      x: x0,
+      y: 0,
+      z: z0,
+      size: tall * 0.5,
+      seed: 0,
+      thrown: false,
+      glare: true,
+      every: 1,
+      first: 0,
+      lasts: 1,
+    });
   w.fires.push({
     x: x0,
     y: tall,
@@ -400,6 +459,12 @@ function refinery(w: Works, x0: number, z0: number, tall: number, share = 1): vo
       }
     w.lamp(at.x, high + 0.02, at.z, RED, 2.0);
     w.lamp(at.x + wide * 0.4, high * 0.5, at.z, SODIUM, 1.0);
+  }
+
+  // ---- chimneys: plain stacks crowded about the tall one, of all heights under it, that throw up nothing ----
+  for (let i = 0, many = some(7 + Math.floor(w.random() * 6)); i < many; i++) {
+    const at = somewhere(0.2, 1.0);
+    w.chimney(at.x, at.z, tall * w.between(0.4, 0.95), w.between(0.018, 0.04));
   }
 
   // ---- the lesser stacks: thin, each with a flame that is always there ----
@@ -614,7 +679,7 @@ function stretch(seconds: number): Works {
     plants.push({ x, z });
     // Its fire is thrown up so as to be at its height as the eye comes level with it; and, being
     // thrown up three times in a turn, it is seen going up far off as well.
-    const thrown = w.fires[before];
+    const thrown = w.fires.slice(before).find((fire) => fire.thrown);
     if (thrown) {
       thrown.every = seconds / 3;
       thrown.first = z / speed - CITY.lead;
@@ -643,7 +708,7 @@ function stretch(seconds: number): Works {
     const before = w.fires.length;
     refinery(w, x, z, w.between(CITY.tall[0], CITY.tall[1]), CITY.farShare);
     plants.push({ x, z });
-    const thrown = w.fires[before];
+    const thrown = w.fires.slice(before).find((fire) => fire.thrown);
     if (thrown) {
       thrown.every = seconds / (2 + (place % 2));
       thrown.first = ((i + 0.5 + w.between(-0.2, 0.2)) / CITY.beyond) * thrown.every;
@@ -669,6 +734,17 @@ function stretch(seconds: number): Works {
     // (most of them dark: the city's lamps are in its streets)
     if (w.random() < 0.3) w.anyLamp(x + w.between(-0.5, 0.5) * wide, tall + 0.01, z + w.between(-0.5, 0.5) * deep, 0.8);
   }
+  // chimneys, in knots of a few, all over the near part of the city: none of them throws up a fire
+  for (let i = 0; i < CITY.knots; i++) {
+    const x = (w.random() < 0.5 ? 1 : -1) * w.between(0.9, 18);
+    const z = w.random() * LOOP.length;
+    if (inAYard(x, z, 1.7)) continue;
+    for (let k = 0, many = 2 + Math.floor(w.random() * 4); k < many; k++)
+      w.chimney(x + w.between(-0.28, 0.28), z + w.between(-0.28, 0.28), w.between(0.5, 1.7), w.between(0.02, 0.045));
+  }
+  // and the great blue-white lamps, a few of them, each with its glare
+  for (let i = 0; i < CITY.glares; i++)
+    w.glare((w.random() < 0.5 ? 1 : -1) * w.between(0.6, 34), w.between(0.06, 0.5), w.random() * LOOP.length);
   // the towers: a block, a lesser block on it, a mast on that, and a lamp at its head
   for (let i = 0; i < CITY.towers; i++) {
     const x = (w.random() < 0.5 ? 1 : -1) * w.between(0.7, CITY.wide);
@@ -685,7 +761,7 @@ function stretch(seconds: number): Works {
     w.lamp(x, first + second + mast + 0.01, z, w.random() < 0.7 ? RED : SODIUM, 2.4);
     for (let k = 0, many = 3 + Math.floor(w.random() * 4); k < many; k++) {
       const a = w.random() * Math.PI * 2;
-      w.anyLamp(x + Math.cos(a) * wide * 0.62, w.between(0.03, first), z + Math.sin(a) * wide * 0.62, 0.8);
+      w.anyLamp(x + Math.cos(a) * wide * 0.8, w.between(0.03, first), z + Math.sin(a) * wide * 0.8, 0.8);
     }
   }
   return w;
@@ -713,30 +789,9 @@ float noiseAgain(vec2 p, float again) {
   float y0 = mod(i.y, again), y1 = mod(i.y + 1.0, again);
   return mix(mix(hash2(vec2(i.x, y0)), hash2(vec2(i.x + 1.0, y0)), f.x), mix(hash2(vec2(i.x, y1)), hash2(vec2(i.x + 1.0, y1)), f.x), f.y);
 }
-// how far along the way one place is from another, by the shorter way round
-float alongFrom(float z, float other) { return mod(z - other + 0.5 * LOOP_LONG, LOOP_LONG) - 0.5 * LOOP_LONG; }
-`;
-
-/** The sky, and the ground with its lamps: everything that is too far off, or too flat, to be built. */
-const backdropFragment = /* glsl */ `
-precision highp float;
-#define FIRES ${FIRES}
-varying vec3 vDir;
-uniform float uPhase;          // how far through the turn: 0..1
-uniform vec3 uEye;             // where the eye is
-uniform vec4 uFires[FIRES];    // each tall stack's fire: where it is, and how hard it burns
-uniform float uBig;            // how big a lamp is drawn, to what it is
-${shared}
-float fbm(vec2 p) {
-  return 0.55 * noiseAgain(p, 4096.0) + 0.28 * noiseAgain(p * 2.1 + 7.0, 4096.0) + 0.17 * noiseAgain(p * 4.3 + 19.0, 4096.0);
-}
-
-// The lights of the city's floor, at one fineness: a lamp to a plot, not in every plot. Whole districts
-// are lit and whole districts dark; and the lamps are in the streets, which run straight, along the way
-// and across it: between the streets there is next to nothing.
-// at: the place on the ground. far: how far off it is. plot: how big a plot is (a whole number of them to the stretch).
-vec3 lookWay = vec3(0.0, 0.0, 1.0);   // which way this dot of the picture looks
-vec3 lampIn(vec2 id, float far, float plot, float salt) {
+// One plot's lamp: whether it has one (1 or 0), where it stands, and three numbers of its own. The ground asks,
+// which shows it; and so does whatever is built beside it, which some of them light.
+float lampOf(vec2 id, float plot, float salt, out vec2 lamp, out vec3 own) {
   vec2 key = vec2(id.x, mod(id.y, LOOP_LONG / plot));
   float r1 = hash2(key + salt), r2 = hash2(key + 17.3 + salt), r3 = hash2(key + 5.1 + 2.0 * salt);
   vec2 where = id * plot;
@@ -751,12 +806,52 @@ vec3 lampIn(vec2 id, float far, float plot, float salt) {
     ? noiseAgain(vec2(id.x * 3.7 + salt, where.y / 3.0), LOOP_LONG / 3.0)
     : noiseAgain(vec2(where.x / 3.0 + salt, key.y * 5.3 + 40.0), 4096.0);
   float kept = street * smoothstep(0.42, 0.48, runs);
-  float lit = step(1.0 - (district * (0.03 + 0.8 * kept) + 0.07 * kept), r1);
   // (a street's lamps stand in a line down it, near enough: not ruled)
   vec2 stands = 0.25 + 0.5 * vec2(r2, r3);
   if (along) stands.x = 0.5 + 0.2 * (r2 - 0.5);
   if (across) stands.y = 0.5 + 0.2 * (r3 - 0.5);
-  vec2 lamp = (id + stands) * plot;
+  lamp = (id + stands) * plot;
+  own = vec3(r1, r2, r3);
+  return step(1.0 - (district * (0.03 + 0.8 * kept) + 0.07 * kept), r1);
+}
+// Its colour. (For the flier, the cold lamps are the near ones: blue and white close at hand, and further off
+// more and more of them the orange of sodium, until far away there is hardly anything else.)
+vec3 lampColour(vec3 own, float far, float flier) {
+  float cold = mix(0.22, mix(0.62, 0.04, smoothstep(4.0, 48.0, far)), flier);
+  return own.z < 0.88 - cold ? vec3(1.0, 0.48, 0.13) : own.z < 0.88 ? (own.y < 0.55 ? vec3(0.68, 0.84, 1.0) : vec3(0.93, 0.96, 1.0)) : own.y < 0.5 ? vec3(1.0, 0.18, 0.1) : vec3(0.3, 0.95, 0.85);
+}
+// how far along the way one place is from another, by the shorter way round
+float alongFrom(float z, float other) { return mod(z - other + 0.5 * LOOP_LONG, LOOP_LONG) - 0.5 * LOOP_LONG; }
+`;
+
+/** The sky, and the ground with its lamps: everything that is too far off, or too flat, to be built. */
+const backdropFragment = /* glsl */ `
+precision highp float;
+#define FIRES ${FIRES}
+varying vec3 vDir;
+uniform float uPhase;          // how far through the turn: 0..1
+uniform vec3 uEye;             // where the eye is
+uniform vec4 uFires[FIRES];    // each tall stack's fire: where it is, and how hard it burns
+uniform float uBig;            // how big a lamp is drawn, to what it is
+uniform float uFlier;          // 0 the picture is for the eye to have laid over it .. 1 it is the flier's own view
+uniform vec3 uBolt;            // lightning: which way round it is, how bright at this instant, and a number of its own
+uniform float uPlain;          // 1: every light is out and the day is let in, for looking at what is built
+${shared}
+float fbm(vec2 p) {
+  return 0.55 * noiseAgain(p, 4096.0) + 0.28 * noiseAgain(p * 2.1 + 7.0, 4096.0) + 0.17 * noiseAgain(p * 4.3 + 19.0, 4096.0);
+}
+
+// The lights of the city's floor, at one fineness: a lamp to a plot, not in every plot. Whole districts
+// are lit and whole districts dark; and the lamps are in the streets, which run straight, along the way
+// and across it: between the streets there is next to nothing.
+// at: the place on the ground. far: how far off it is. plot: how big a plot is (a whole number of them to the stretch).
+vec3 lookWay = vec3(0.0, 0.0, 1.0);   // which way this dot of the picture looks
+vec3 lampIn(vec2 id, float far, float plot, float salt) {
+  vec2 key = vec2(id.x, mod(id.y, LOOP_LONG / plot));
+  vec2 lamp;
+  vec3 own;
+  float lit = lampOf(id, plot, salt, lamp, own);
+  float r1 = own.x, r2 = own.y, r3 = own.z;
   // (They are not all of a size: most are ordinary, some are small, and the odd one is a great lamp.)
   float r4 = hash2(key + 31.7 + 3.0 * salt);
   float great = 0.6 + 0.7 * r4 + 1.5 * pow(r4, 7.0);
@@ -770,15 +865,12 @@ vec3 lampIn(vec2 id, float far, float plot, float salt) {
   float reach = min(1.6 * size, 0.3 * plot);
   float glow = max(1.0 - off / reach, 0.0);
   float spot = glow * glow * (0.45 + 0.55 * smoothstep(0.55, 0.9, glow));
-  vec3 col = r3 < 0.66 ? vec3(1.0, 0.48, 0.13) : r3 < 0.88 ? vec3(0.85, 0.9, 1.0) : r2 < 0.5 ? vec3(1.0, 0.18, 0.1) : vec3(0.3, 0.95, 0.85);
+  vec3 col = lampColour(own, far, uFlier);
   // (each twinkles a whole number of times in a turn, so that it is where it was when the turn comes round)
   float twinkle = 0.75 + 0.25 * sin(2.0 * PI * uPhase * floor(20.0 + 60.0 * r2) + 40.0 * r1);
-  // (And one in twenty or so is a lamp that flashes: on for a third of its time and off for the rest,
-  // about once a second, and a whole number of times in a turn like everything else.)
-  float beat = fract(uPhase * floor(28.0 + 30.0 * r1) + r2);
-  twinkle = mix(twinkle, 1.6 * smoothstep(0.0, 0.05, beat) * (1.0 - smoothstep(0.3, 0.38, beat)), step(0.95, hash2(key + 47.9 + salt)));
   // (too far off to be told one from the next, a fineness is let go: what is left of it is the glow)
-  float told = smoothstep(26.0 * sqrt(plot), 13.0 * sqrt(plot), far);
+  float reaches = mix(1.0, 4.5, uFlier);
+  float told = smoothstep(26.0 * reaches * sqrt(plot), 13.0 * reaches * sqrt(plot), far);
   return col * spot * lit * twinkle * (0.5 + r2) * told;
 }
 
@@ -792,6 +884,24 @@ vec3 lamps(vec2 at, float far, float plot, float salt) {
   return c;
 }
 
+// How far to one side a stroke of lightning is at this height: it is never straight.
+float crook(float high, float own) {
+  return 0.006 * sin(high * 260.0 + own * 7.0) + 0.003 * sin(high * 610.0 + own * 3.0) + 0.009 * sin(high * 95.0 + own);
+}
+
+// The lamps that are too far off to be told apart as lamps on streets: toward the horizon they crowd into
+// broken lines of light, orange nearly all of them. (They are not stood on the ground one by one, as the
+// near ones are: they are scattered by the way they are looked at, which at that distance comes to the same.)
+vec3 farLamps(vec3 d, float ground) {
+  vec2 g = vec2(atan(d.x, d.z) * 520.0, log(ground) * 46.0);
+  vec2 id = floor(g);
+  float r1 = hash2(id + 3.1), r2 = hash2(id + 9.7);
+  vec2 off = fract(g) - 0.5 - 0.5 * (vec2(r2, hash2(id + 5.3)) - 0.5);
+  float spot = smoothstep(0.34, 0.05, length(off));
+  vec3 col = r2 < 0.86 ? vec3(1.0, 0.48, 0.13) : vec3(0.9, 0.95, 1.0);
+  return col * step(0.88, r1) * spot * (0.4 + r2);
+}
+
 vec3 sky(vec3 d) {
   float up = max(d.y, 0.0);
   vec3 c = mix(vec3(0.003, 0.0018, 0.0012), vec3(0.0008, 0.0009, 0.0014), smoothstep(0.0, 0.4, up));
@@ -800,32 +910,98 @@ vec3 sky(vec3 d) {
   // low cloud, lit from beneath
   float cloud = fbm(d.xz / (0.22 + up) * 1.2);
   c += vec3(0.004, 0.002, 0.001) * smoothstep(0.45, 0.85, cloud) * smoothstep(0.02, 0.3, up);
-  return c;
+  // The flier's sky: along the horizon the last of a day long over, a very dark orange red; and over that
+  // it goes down into a green so dark it is all but black. A few small clouds low in it, as if painted there.
+  vec3 f = mix(vec3(0.034, 0.0072, 0.0017), vec3(0.0014, 0.004, 0.0027), smoothstep(0.0, 0.03, up));
+  f = mix(f, vec3(0.00012, 0.0003, 0.00024), smoothstep(0.07, 0.36, up));
+  // Lightning, far off and low: a forked stroke out of the dark a little way up the sky, down to the
+  // horizon, blue, with a glow round every branch of it and the sky about its head lit for the instant.
+  {
+    float beside = atan(d.x, d.z) - uBolt.x;
+    const float HEAD = 0.062;
+    float nearest = up < HEAD ? abs(beside - crook(up, uBolt.z)) : 1.0;
+    float lesser = 1.0;
+    for (int i = 0; i < 3; i++) {
+      float n = float(i);
+      float from = HEAD * (0.74 - 0.21 * n);                                   // where this branch leaves the stroke
+      float goes = (mod(n, 2.0) < 0.5 ? 1.0 : -1.0) * (0.7 + 0.5 * hash1(uBolt.z + n));   // and which way it leans as it falls
+      float long_ = HEAD * (0.3 + 0.16 * hash1(uBolt.z * 3.0 + n));
+      if (up < from && up > from - long_) {
+        float at = crook(from, uBolt.z) + goes * (from - up) + 0.0022 * sin(up * 880.0 + 5.0 * n + uBolt.z);
+        lesser = min(lesser, abs(beside - at));
+      }
+    }
+    float stroke = smoothstep(0.0011, 0.0002, nearest) + 0.6 * smoothstep(0.0008, 0.0002, lesser);
+    float glow = 0.4 * exp(-nearest / 0.005) + 0.22 * exp(-lesser / 0.004) + 0.09 * exp(-min(nearest, lesser) / 0.028);
+    f += vec3(0.42, 0.6, 1.5) * uBolt.y * (2.6 * stroke + glow) * smoothstep(HEAD, 0.8 * HEAD, up);
+    f += vec3(0.018, 0.035, 0.1) * uBolt.y * exp(-beside * beside / 0.035) * exp(-abs(up - HEAD) / 0.09);
+  }
+  // (the clouds: half a dozen of them, each a long low black smear lying across the last of the light)
+  float round_ = atan(d.x, d.z);
+  for (int i = 0; i < 7; i++) {
+    float n = float(i);
+    vec2 at = vec2(-1.3 + 2.6 * hash1(n * 7.3 + 1.0), 0.006 + 0.04 * hash1(n * 3.1 + 2.0));
+    vec2 wide = vec2(0.07 + 0.13 * hash1(n * 5.7 + 3.0), 0.003 + 0.006 * hash1(n * 9.1 + 4.0));
+    vec2 off = (vec2(round_, up) - at) / wide;
+    off.y += 0.35 * sin(off.x * 2.3 + n);
+    f *= 1.0 - 0.8 * smoothstep(0.25, 0.75, exp(-dot(off, off)));
+  }
+  // (and the far city itself, standing against it: a low black line the whole way round)
+  // (and over the middle of the picture, lower than those, a few clouds of a red so dark it is all but black:
+  // the last light is on their under sides and on nothing else of them)
+  for (int i = 0; i < 4; i++) {
+    float n = float(i);
+    vec2 at = vec2(-0.34 + 0.68 * hash1(n * 4.7 + 21.0), 0.011 + 0.014 * hash1(n * 6.3 + 22.0));
+    vec2 wide = vec2(0.1 + 0.12 * hash1(n * 2.9 + 23.0), 0.0028 + 0.003 * hash1(n * 8.1 + 24.0));
+    vec2 off = (vec2(round_, up) - at) / wide;
+    off.y += 0.3 * sin(off.x * 2.7 + n);
+    f = mix(f, vec3(0.0085, 0.0011, 0.0005), 0.9 * smoothstep(0.2, 0.7, exp(-dot(off, off))));
+  }
+  // (and hills, far off: low and long, black against it, with the smog of the city lying in front of them)
+  float round2 = atan(d.x, d.z);
+  float hills = 0.006 + 0.0045 * sin(round2 * 5.0 + 1.0) + 0.003 * sin(round2 * 11.0 + 4.0) + 0.0012 * sin(round2 * 37.0);
+  f *= smoothstep(hills, hills + 0.0016, up);
+  f = mix(f, vec3(0.0075, 0.0038, 0.0026), 0.85 * exp(-up / 0.0035));
+  return mix(c, f, uFlier);
 }
 
 void main() {
   vec3 d = normalize(vDir);
+  if (uPlain > 0.5) {
+    gl_FragColor = vec4(d.y < 0.0 ? vec3(0.1, 0.1, 0.11) : mix(vec3(0.42, 0.45, 0.5), vec3(0.2, 0.26, 0.36), smoothstep(0.0, 0.5, d.y)), 1.0);
+    return;
+  }
   vec3 col;
   if (d.y < -1e-3) {
     lookWay = d;
     float ground = uEye.y / -d.y;
     vec2 at = d.xz * ground + uEye.xz;
-    col = vec3(0.004, 0.005, 0.008);
+    col = vec3(0.0006, 0.0007, 0.001);
     col += 2.2 * lamps(at, ground, 0.25, 0.0);
     col += 3.0 * lamps(at, ground, 0.75, 3.7);
     col += 4.2 * lamps(at, ground, 2.0, 11.1);
     col += 5.5 * lamps(at, ground, 6.0, 29.3);
     // (and what is too far to be lamps: a glow, brighter over the lit districts)
     float lit = smoothstep(0.3, 0.7, noiseAgain(at / 8.0 + vec2(3.0, 0.0), LOOP_LONG / 8.0));
-    col += vec3(0.5, 0.26, 0.09) * (0.25 + 0.75 * lit) * smoothstep(5.0, 60.0, ground) * 0.12;
+    col += vec3(0.5, 0.26, 0.09) * (0.25 + 0.75 * lit) * smoothstep(5.0, 60.0, ground) * 0.03;
     // every fire lights the ground about its stack: a very little (lit up, the ground shows as the flat thing it is)
     for (int i = 0; i < FIRES; i++) {
       vec2 off = vec2(at.x - uFires[i].x, alongFrom(at.y, uFires[i].z));
-      col += vec3(1.0, 0.42, 0.12) * uFires[i].w * 0.04 * exp(-dot(off, off) / 2.2);
+      col += vec3(1.0, 0.42, 0.12) * uFires[i].w * 0.012 * exp(-dot(off, off) / 2.2);
     }
     // the haze, which is black, takes all of it with distance: long before the horizon, where the lamps
     // would be crowded together into a band of light, there is nothing left of them
-    col = mix(col, sky(vec3(d.x, 0.0, d.z)), smoothstep(11.0, 55.0, ground));
+    // (For the flier there is no such haze: the lamps go on to the horizon, in a thin glare that thickens
+    // with distance, and only at the last are lost in the colour of the sky there.)
+    // (Where the city is built, its blocks stand in front of the lamps beyond them, more and more with
+    // distance. Past what is built, to either side and far ahead, the same is reckoned: or the built part
+    // would show as a darker patch with edges.)
+    float bare = max(smoothstep(22.0, 44.0, abs(at.x)), smoothstep(120.0, 150.0, at.y - uEye.z));
+    col *= 1.0 - uFlier * bare * 0.62 * smoothstep(12.0, 90.0, ground);
+    col += uFlier * vec3(0.016, 0.0055, 0.0022) * smoothstep(8.0, 120.0, ground);
+    col += uFlier * 1.5 * farLamps(d, ground) * smoothstep(110.0, 260.0, ground);
+    col = mix(col, sky(vec3(d.x, 0.0, d.z)), mix(smoothstep(11.0, 55.0, ground), 0.0, uFlier));
+    col = mix(col, vec3(0.0075, 0.0038, 0.0026), uFlier * smoothstep(170.0, 900.0, ground));
   } else col = sky(d);
   gl_FragColor = vec4(col, 1.0);
 }
@@ -857,13 +1033,31 @@ varying vec3 vAt;
 varying vec3 vFaces;
 uniform vec3 uEye;
 uniform float uSees;
+uniform float uFlier;
+uniform float uPlain;
+uniform float uLampLight;      // how brightly the city's lamps light what is built beside them
 uniform vec4 uFires[FIRES];
 ${shared}
 void main() {
   vec3 n = normalize(vFaces);
+  // What it is made of. Nothing in a city is one flat colour: roofs are laid in sheets with seams between
+  // them, walls are built in storeys and bays, some panels are new and some filthy, and some will take a
+  // shine where others will not. (All of it is found from where a point is, so it needs no picture.)
+  bool roof = abs(n.y) > 0.6;
+  vec2 laid = roof ? vAt.xz * 24.0 : vec2(dot(vAt.xz, vec2(-n.z, n.x)) * 26.0, vAt.y * 38.0);
+  vec2 panel = floor(laid);
+  float seam = smoothstep(0.4, 0.5, max(abs(fract(laid.x) - 0.5), abs(fract(laid.y) - 0.5)));
+  float made = (0.72 + 0.5 * hash2(panel + (roof ? 0.0 : 31.0))) * (1.0 - 0.55 * seam) * (0.8 + 0.4 * noiseAgain(laid * 0.23, 4096.0));
+  float shines = hash2(panel + 57.0);
+  if (uPlain > 0.5) {
+    // (plain daylight from over one shoulder, and the sky's own: nothing else)
+    float day = 0.22 + 0.5 * max(dot(n, normalize(vec3(-0.4, 0.8, -0.45))), 0.0) + 0.2 * max(n.y, 0.0) + 0.08 * abs(n.x);
+    gl_FragColor = vec4(vec3(0.5, 0.49, 0.47) * day * made * mix(1.0, 0.5, smoothstep(0.0, 120.0, length(vAt - uEye))), 1.0);
+    return;
+  }
   // what the sky sheds on it, and what comes up off the city: more of that low down, among the lamps
-  vec3 col = vec3(0.003, 0.0036, 0.0052) * (0.35 + 0.65 * max(n.y, 0.0));
-  col += vec3(0.008, 0.0045, 0.002) * (0.15 + 0.7 * max(-n.y, 0.0) + 0.85 * (1.0 - abs(n.y))) * exp(-vAt.y * 2.2);
+  vec3 col = vec3(0.0006, 0.0007, 0.001) * (0.35 + 0.65 * max(n.y, 0.0));
+  col += vec3(0.0012, 0.0007, 0.0003) * (0.15 + 0.7 * max(-n.y, 0.0) + 0.85 * (1.0 - abs(n.y))) * exp(-vAt.y * 2.2);
   // (a fire lights what stands up, not the flat of the yard under it)
   float stands = 1.0 - 0.92 * max(n.y, 0.0) * (1.0 - smoothstep(0.01, 0.07, vAt.y));
   // (nor anything so far off that its stack's fire is not thrown up at all)
@@ -872,11 +1066,34 @@ void main() {
     vec3 to = vec3(uFires[i].x - vAt.x, uFires[i].y - vAt.y, -alongFrom(vAt.z, uFires[i].z));
     float far2 = dot(to, to);
     float turned = dot(n, to) * inversesqrt(max(far2, 1e-4));
-    col += vec3(1.0, 0.45, 0.14) * uFires[i].w * (0.2 + 0.8 * max(turned, 0.0)) * 0.9 * stands / (1.0 + 1.3 * far2);
+    col += made * vec3(1.0, 0.45, 0.14) * uFires[i].w * (0.2 + 0.8 * max(turned, 0.0)) * (0.08 + 0.55 * max(n.y, 0.0) * smoothstep(0.02, 0.1, vAt.y)) * stands / (1.0 + 1.3 * far2);
+    // (and the panels that take a shine throw the fire back: a glint, where the angle is right)
+    vec3 half_ = normalize(to * inversesqrt(max(far2, 1e-4)) + normalize(uEye - vAt));
+    col += vec3(1.0, 0.6, 0.3) * uFires[i].w * shines * shines * pow(max(dot(n, half_), 0.0), mix(10.0, 70.0, shines)) * 0.5 * stands * (1.0 - 0.7 * seam) / (1.0 + 0.6 * far2);
   }
   // the air between: far off, a thing is not black but the colour of the haze, and darker than what is lit behind it
   float far = length(vAt - uEye);
-  col = mix(col, vec3(0.004, 0.003, 0.002), max(1.0 - exp(-far * HAZE * 1.6), smoothstep(14.0, 60.0, far)));
+  col = mix(col, vec3(0.0008, 0.0006, 0.0005), max(1.0 - exp(-far * HAZE * 1.6), smoothstep(14.0, 60.0, far)));
+  // Some of the city's lamps are lamps indeed, and light what stands beside them: a little way up a tower's
+  // side, the wall of a block, the foot of a stack. Not all of them: about half, and those only close to.
+  for (int level = 0; level < 2; level++) {
+    float plot = level == 0 ? 0.75 : 2.0, salt = level == 0 ? 3.7 : 11.1;
+    vec2 first = floor(vAt.xz / plot - 0.5);
+    for (int k = 0; k < 4; k++) {
+      vec2 id = first + vec2(float(k / 2), float(k - 2 * (k / 2)));
+      vec2 lamp;
+      vec3 own;
+      if (lampOf(id, plot, salt, lamp, own) < 0.5 || fract(own.x * 71.3 + own.y * 13.7) > 0.55) continue;
+      vec3 to = vec3(lamp.x - vAt.x, 0.07 - vAt.y, lamp.y - vAt.z);
+      float off2 = dot(to, to);
+      float reach = 0.55 * sqrt(plot);
+      float turned = dot(n, to) * inversesqrt(max(off2, 1e-4));
+      col += made * lampColour(own, far, uFlier) * uLampLight * smoothstep(0.1, 0.32, vAt.y) * (0.3 + 0.7 * max(turned, 0.0)) * (1.0 - smoothstep(0.5 * reach, reach, sqrt(off2))) / (1.0 + 26.0 * off2 / plot);
+    }
+  }
+  // (For the flier the thin glare of the far lamps is in the air in front of what is built as well as behind
+  // it: without it every far block stands out black against the glare on the ground.)
+  col += uFlier * vec3(0.016, 0.0055, 0.0022) * smoothstep(8.0, 120.0, far);
   gl_FragColor = vec4(col, 1.0);
 }
 `;
@@ -888,6 +1105,9 @@ attribute float aSeed;
 uniform float uPhase;
 uniform float uDots;     // how many dots a thing one unit across at one unit off would cover
 uniform float uBig;      // how big a lamp is drawn, to what it is
+uniform float uFlier;
+uniform float uPlain;
+varying float vGlare;
 varying vec3 vTint;
 ${shared}
 void main() {
@@ -897,23 +1117,26 @@ void main() {
   // (not all of a size: most ordinary, some small, the odd one a great lamp)
   float chance = hash1(aSeed + 5.0);
   float great = 0.65 + 0.7 * chance + 1.3 * pow(chance, 7.0);
-  float across = uBig * great * 0.026 * uDots / max(far, 1e-3);
-  float drawn = clamp(across, 1.7, 48.0);
+  // (a few are great blue-white lamps with a glare round them, that carries a long way in the thick air)
+  vGlare = step(999.5, aSeed);
+  float across = uBig * great * mix(1.0, 9.0, vGlare) * 0.026 * uDots / max(far, 1e-3);
+  float drawn = clamp(across, 1.7, mix(48.0, 160.0, vGlare));
   gl_PointSize = drawn;
   float twinkle = 0.78 + 0.22 * sin(2.0 * PI * uPhase * floor(15.0 + 50.0 * hash1(aSeed)) + aSeed);
-  // (and one in sixteen or so flashes, as a lamp on a mast does: about once a second, a whole number of times a turn)
-  float beat = fract(uPhase * floor(28.0 + 30.0 * hash1(aSeed + 2.0)) + hash1(aSeed + 9.0));
-  twinkle = mix(twinkle, 1.7 * smoothstep(0.0, 0.05, beat) * (1.0 - smoothstep(0.3, 0.38, beat)), step(0.94, hash1(aSeed + 11.0)));
   // (drawn bigger than it is, it is drawn fainter by as much)
-  vTint = aTint * 3.2 * twinkle * exp(-far * HAZE * 1.2) * (1.0 - smoothstep(18.0, 58.0, far)) * min(1.0, (across * across) / (drawn * drawn) * 3.0);
+  vTint = (1.0 - uPlain) * aTint * 3.2 * twinkle * exp(-far * HAZE * 1.2) * (1.0 - mix(smoothstep(18.0, 58.0, far), smoothstep(70.0, 240.0, far), uFlier)) * min(1.0, (across * across) / (drawn * drawn) * 3.0);
 }
 `;
 const lampFragment = /* glsl */ `
 precision highp float;
 varying vec3 vTint;
+varying float vGlare;
 void main() {
   float out_ = length(gl_PointCoord - 0.5) * 2.0;
-  gl_FragColor = vec4(vTint * smoothstep(1.0, 0.15, out_), 1.0);
+  // (a lamp: bright nearly to its edge. A glare: a small bright heart, and a long soft fall away from it.)
+  float lamp = smoothstep(1.0, 0.15, out_);
+  float glare = 0.9 * smoothstep(0.16, 0.03, out_) + 0.16 * pow(max(1.0 - out_, 0.0), 3.0);
+  gl_FragColor = vec4(vTint * mix(lamp, glare, vGlare), 1.0);
 }
 `;
 
@@ -927,18 +1150,22 @@ attribute vec3 aBase;    // where the burner is
 attribute vec4 aLook;    // how big, its own number, thrown (0) or always there (1), which copy
 attribute vec2 aNow;     // how far through its burning (0..1), and how hard it burns
 varying vec2 vF;
-varying vec4 vLook;
-varying vec2 vNow;
+// (a fire's own numbers are the same all over its card: handed on as they are, not smoothed across it.
+// Smoothed, they come out a hair different at every dot, and a hash makes a great deal of a hair.)
+flat varying vec4 vLook;
+flat varying vec2 vNow;
 varying float vClear;
 uniform float uSees;
 ${shared}
 // the wind: it carries the top of every fire the same way, whichever side it is seen from
 const vec3 WIND = vec3(0.26, 0.0, -0.12);
 void main() {
-  vec2 f = vec2(position.x * 6.4, position.y * 7.2 + 3.0);
+  vec2 f = vec2(position.x * 8.0, position.y * 7.2 + 3.0);
   vec3 toEye = cameraPosition - aBase;
   vec3 right = normalize(cross(vec3(0.0, 1.0, 0.0), toEye));
-  vec3 at = aBase + (right * f.x + vec3(0.0, 1.0, 0.0) * f.y + WIND * max(f.y, 0.0)) * aLook.x;
+  // (the wind takes a fire's top, not the glare in the air behind a stack; and that glare is behind it)
+  float fire = step(aLook.z, 1.5);
+  vec3 at = aBase + (right * f.x + vec3(0.0, 1.0, 0.0) * f.y + fire * (aLook.z < 0.5 ? 0.0 : 0.1 + 0.9 * hash1(aLook.y * 0.37)) * WIND * max(f.y, 0.0)) * aLook.x - (1.0 - fire) * 0.9 * normalize(toEye);
   vF = f;
   vLook = aLook;
   vNow = aNow;
@@ -953,10 +1180,14 @@ void main() {
 const fireFragment = /* glsl */ `
 precision highp float;
 varying vec2 vF;
-varying vec4 vLook;
-varying vec2 vNow;
+// (a fire's own numbers are the same all over its card: handed on as they are, not smoothed across it.
+// Smoothed, they come out a hair different at every dot, and a hash makes a great deal of a hair.)
+flat varying vec4 vLook;
+flat varying vec2 vNow;
 varying float vClear;
 uniform float uPhase;
+uniform float uPlain;
+uniform float uFlier;
 ${shared}
 float pn(vec2 p) { return noiseAgain(p, 16.0); }
 float fbm(vec2 p) { return 0.55 * pn(p) + 0.29 * pn(p * 2.0 + vec2(7.0, 3.0)) + 0.16 * pn(p * 4.0 + vec2(19.0, 5.0)); }
@@ -969,53 +1200,146 @@ vec3 glowOf(float heat) {
        + vec3(1.0, 0.94, 0.78) * 3.0 * smoothstep(1.15, 1.9, heat);
 }
 
+// Noise through a solid, the same again every sixteen cells up it.
+float n3(vec3 p) {
+  vec3 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  float y0 = mod(i.y, 16.0), y1 = mod(i.y + 1.0, 16.0);
+  vec2 a = vec2(37.0, 17.0) * i.z, b = vec2(37.0, 17.0) * (i.z + 1.0);
+  float near = mix(mix(hash2(vec2(i.x, y0) + a), hash2(vec2(i.x + 1.0, y0) + a), f.x), mix(hash2(vec2(i.x, y1) + a), hash2(vec2(i.x + 1.0, y1) + a), f.x), f.y);
+  float far = mix(mix(hash2(vec2(i.x, y0) + b), hash2(vec2(i.x + 1.0, y0) + b), f.x), mix(hash2(vec2(i.x, y1) + b), hash2(vec2(i.x + 1.0, y1) + b), f.x), f.y);
+  return mix(near, far, f.z);
+}
+// How near a place in a solid is to the heart of the cell it is in: 1 at the heart, falling away to the
+// walls between one cell and the next. (It is what gives a cloud of burning gas its round heads, packed
+// against one another with a crease between each and its neighbours, like a cauliflower's.)
+float billows(vec3 p) {
+  vec3 i = floor(p - 0.5), f = p - i;
+  float nearest = 9.0;
+  for (int z = 0; z < 2; z++) for (int y = 0; y < 2; y++) for (int x = 0; x < 2; x++) {
+    vec3 g = vec3(float(x), float(y), float(z));
+    vec3 cell = i + g;
+    vec2 key = vec2(cell.x, mod(cell.y, 16.0)) + vec2(37.0, 17.0) * cell.z;
+    vec3 heart = g + vec3(hash2(key), hash2(key + 11.3), hash2(key + 23.7));
+    nearest = min(nearest, length(f - heart));
+  }
+  return 1.0 - clamp(nearest / 0.9, 0.0, 1.0);
+}
+float fbm3(vec3 p) { return 0.5 * n3(p) + 0.3 * n3(p * 2.0 + vec3(5.0, 3.0, 9.0)) + 0.2 * n3(p * 4.0 + vec3(11.0, 7.0, 2.0)); }
+
 // A ball of fire thrown up off a stack: it climbs through its burning, swelling and rolling over on
 // itself as it goes, drawing a stem of flame up after it; and by the end it is smoke.
-vec4 thrown(vec2 f, float seed, float through, float burn) {
-  float climbed = 0.45 + 3.9 * through * (1.0 - 0.32 * through);
+//
+// It is not painted on its card. The card is a window on to a solid of burning gas, and the line of sight
+// is followed through that solid, a step at a time: at each step, how much gas is there (a ball, torn by
+// the air, with a stem under it), how hot it is (hottest deep inside, and young), what light it gives, and
+// how much it hides of what is behind it. So the nearer rolls of it stand in front of the further, dark at
+// their edges where they are cooler and sooty, and the whole has depth as it turns.
+vec4 thrown(vec2 at, float seed, float through, float burn) {
+  float climbed = 0.45 + 5.4 * through * (1.0 - 0.3 * through);
   float size = 0.34 + 0.95 * pow(through, 0.7);
-  vec2 q = (f - vec2(0.0, climbed)) / size;
-  vec2 warp = vec2(fbm(q * 1.4 + vec2(seed, -uPhase * 48.0)), fbm(q * 1.4 + vec2(seed + 31.0, 4.0 - uPhase * 48.0))) - 0.5;
-  vec2 qq = q + 0.55 * warp;
-  // (a cap, broader than it is tall, drawn in underneath where the air comes up into it)
-  float under = smoothstep(0.0, -1.0, qq.y);
-  float r = length(qq * vec2(1.0 + 0.5 * under, 1.12));
-  float lobes = fbm(qq * 3.2 + vec2(seed * 3.0, -uPhase * 64.0));
-  // (and creased, where one roll of it meets the next: darker there, and red)
-  float crease = smoothstep(0.0, 0.55, abs(2.0 * pn(qq * 3.6 + 2.0 * warp + vec2(seed * 7.0, -uPhase * 96.0)) - 1.0));
-  float body = smoothstep(1.0, 0.72, r + 0.46 * (lobes - 0.5) + 0.16 * (pn(qq * 7.0 + vec2(seed * 5.0, -uPhase * 96.0)) - 0.5));
-  float hot = 1.0 - smoothstep(0.25, 0.92, through);
-  // (and at the last it does not go out all at once: it thins, and comes apart into wisps, and those go)
-  float fades = 1.0 - smoothstep(0.62, 1.0, through);
-  body *= smoothstep(0.0, 0.3, lobes + 0.25 - 0.95 * smoothstep(0.6, 1.0, through));
-  float heat = body * (0.2 + 1.15 * lobes + 0.7 * max(1.0 - r, 0.0)) * mix(0.5, 1.0, crease) * (0.1 * fades + 0.9 * hot) * 1.25;
-  // the stem: narrow at the burner, widening into the ball, torn and flickering
-  float up = f.y / climbed;
-  float sway = 0.3 * (pn(vec2(seed + 9.0, f.y * 1.4 - uPhase * 64.0)) - 0.5) * smoothstep(0.0, 1.0, f.y);
-  float wide = mix(0.075, 0.55 * size, up * up);
-  float stem = smoothstep(wide, 0.3 * wide, abs(f.x + sway)) * step(0.0, f.y) * smoothstep(1.0, 0.7, up);
-  stem *= 0.3 + 1.25 * pn(vec2(f.x * 8.0 + seed, f.y * 3.5 - uPhase * 160.0));
-  float alight = smoothstep(0.0, 0.07, through) * (1.0 - smoothstep(0.4, 0.88, through));
-  heat += 0.95 * stem * alight;
-  // and at the burner itself, as long as it burns at all
-  float flare = smoothstep(0.5, 0.0, length(vec2(f.x * 3.0, (f.y - 0.2) * 1.8))) * burn;
-  heat += flare * (0.7 + 0.8 * pn(vec2(f.x * 9.0 + seed, f.y * 5.0 - uPhase * 192.0)));
-  vec3 fire = glowOf(heat);
-  // (spent, the ball is smoke: a dark thing, with the light of the burner still on its under side)
-  float smoke = body * smoothstep(0.3, 0.7, through) * fades * 0.8;
-  // its light in the air round it
+  // (the wind has some of them: one leans a good deal as it goes up, another hardly at all)
+  float leans = 0.3 * (hash1(seed * 1.3) - 0.3);
+  vec2 f = vec2(at.x - leans * max(at.y, 0.0) * (0.45 + 0.07 * at.y), at.y);
+  float hot = 1.0 - smoothstep(0.38, 0.92, through);
+  // (and it is gone before its time is up: it does not go out all at once)
+  float last = 1.0 - smoothstep(0.95, 0.995, through);
+  // its light in the air round it, while it is hot
   vec2 about = f - vec2(0.0, 0.6 * climbed);
-  fire += vec3(1.0, 0.4, 0.12) * 0.07 * burn * exp(-dot(about, about * vec2(1.0, 0.35)) * 1.1);
-  return vec4(fire, smoke);
+  vec3 air = vec3(1.0, 0.4, 0.12) * 0.07 * burn * exp(-dot(about, about * vec2(1.0, 0.35)) * 1.1);
+  air += vec3(1.0, 0.62, 0.28) * 0.12 * hot * exp(-dot(f - vec2(0.0, climbed), f - vec2(0.0, climbed)) / (size * size * 1.5));
+  // (and none of that light reaches the edge of the card it is drawn on)
+  air *= last * smoothstep(4.0, 2.8, abs(at.x)) * smoothstep(-0.6, 0.1, at.y) * smoothstep(6.6, 5.3, at.y);
+  // (nowhere near it: nothing to follow)
+  bool byColumn = f.y > -0.15 && f.y < climbed + 1.7 * size && abs(f.x) < 0.35 + 2.3 * size * smoothstep(0.0, 1.0, f.y / max(climbed - size, 0.3));
+  if (!byColumn) return vec4(air, 0.0);
+
+  float going = smoothstep(0.76, 0.99, through);
+  // It is not one ball but a head with lesser heads under it, each thrown up after the last: a column of
+  // them, all the way down to the burner, and all of the one stuff.
+  // (And no two are put together alike: in one the heads are stacked askew, one well out to a side of the
+  // next; in another a puff is thrown clean off to one hand; each head is its own size.)
+  float h1 = hash1(seed * 2.1), h2 = hash1(seed * 3.3), h3 = hash1(seed * 4.7), h4 = hash1(seed * 5.9);
+  float hand = h4 < 0.5 ? -1.0 : 1.0;
+  vec3 heads[4];
+  heads[0] = vec3(0.3 * size * (h1 - 0.5), climbed, size * (0.82 + 0.3 * h2));
+  heads[1] = vec3(0.6 * size * (h2 - 0.5) + 0.2 * size * hand, climbed - (0.85 + 0.25 * h3) * size, (0.52 + 0.3 * h1) * size);
+  heads[2] = vec3(-0.5 * size * (h3 - 0.5) - 0.18 * size * hand, climbed - (1.55 + 0.4 * h1) * size, (0.36 + 0.24 * h4) * size);
+  heads[3] = vec3(hand * (0.75 + 0.35 * h2) * size, climbed - (0.1 + 0.7 * h3) * size, (0.3 + 0.28 * h1) * size * step(0.3, h3));
+  // (fewer steps where the picture is only to be laid small over an eye)
+  int steps = uFlier > 0.5 ? 40 : 8;
+  float deep = 1.5 * size;
+  float pace = 2.0 * deep / float(steps);
+  float rise = uPhase * 96.0;
+  float startAt = hash2(gl_FragCoord.xy * 0.37 + seed);
+  vec3 lit = vec3(0.0);
+  float clear = 1.0;
+  for (int i = 0; i < 40; i++) {
+    if (i >= steps || clear < 0.03) break;
+    vec3 p = vec3(f.x, f.y, -deep + (float(i) + 0.35 + 0.3 * startAt) * pace);
+    // how far inside the nearest head this place is (1 at its middle, nought at its skin)
+    float within = -1.0;
+    for (int k = 0; k < 4; k++) {
+      float round_ = heads[k].z * smoothstep(0.0, 0.5, heads[k].y);
+      if (round_ > 0.01) within = max(within, 1.0 - length(vec3(p.x - heads[k].x, (p.y - heads[k].y) * 1.1, p.z)) / round_);
+    }
+    // (no head of it hangs below the burner it came out of)
+    within -= 3.0 * (1.0 - smoothstep(-0.08, 0.12, p.y));
+    // (and under the heads, the neck they are thrown up on: narrow at the burner, widening into them)
+    float up = clamp(p.y / max(climbed, 0.2), 0.0, 1.0);
+    float neck = mix(0.16, 0.42 * size, up * up);
+    // (When the burner shuts, the neck is not drawn in to nothing where it stands: its foot leaves the
+    // burner and goes up after the heads, and it is torn away with them.)
+    float foot = climbed * smoothstep(0.5, 0.95, through);
+    within = max(within, 1.0 - length(vec2(p.x, p.z)) / neck - 4.0 * (1.0 - smoothstep(foot - 0.05, foot + 0.35, p.y) * smoothstep(1.0, 0.75, up)));
+    vec3 q = vec3(p.x, p.y - climbed, p.z) / size;
+    // the round heads of it, large and small, rolling up through it; and the air tearing at it
+    float big = billows(q * 3.5 + vec3(seed, -rise * 0.5, seed * 0.7));
+    float small = billows(q * 8.6 + vec3(seed * 3.0, -rise * 1.1, 1.0));
+    float lumps = 0.68 * big + 0.32 * small;
+    float torn = n3(q * 1.4 + vec3(seed * 2.0, -rise * 0.6, 4.0));
+    // It does not go out all over at once. It is used up from the foot: the neck first, then the lesser
+    // heads, and the great ball at the top of the plume last of all, which is the thickest of it and is
+    // still burning when everything under it is gone. And that goes from below as well, so that the very
+    // last of the fire is at the plume's top.
+    float highUp = clamp(p.y / (climbed + 0.8 * size), 0.0, 1.0);
+    float inBall = clamp(1.0 - length(vec3(p.x - heads[0].x, p.y - heads[0].y, p.z)) / heads[0].z, 0.0, 1.0);
+    float late = 0.3 * highUp * highUp + 0.1 * inBall;
+    float goes = smoothstep(0.5 + late, 0.74 + late, through);
+    float burns = 1.0 - smoothstep(0.3 + 0.9 * late, 0.72 + 0.7 * late, through);
+    float inside = within + 0.5 * (lumps - 0.42) + 0.55 * (torn - 0.5) + 0.25 * inBall - goes * (2.6 - 1.1 * lumps) * (1.0 - 0.5 * inBall);
+    // (While it is on the burner it comes to a point there, no wider than the burner is: it does not sit on
+    // the stack like a lid.)
+    float lifted = smoothstep(0.0, 0.5, p.y);
+    inside -= (1.0 - smoothstep(0.0, 0.25, foot)) * (1.0 - lifted) * max(length(vec2(p.x, p.z)) - mix(0.1, 0.55, lifted), 0.0) * 10.0;
+    if (inside <= 0.0) continue;
+    // (it has a skin: a little way in, it is as thick as it gets)
+    float gas = smoothstep(0.0, 0.2, inside);
+    // Its light. The crown of each head is where it burns: pale while it is young. The creases between
+    // the heads are cooler gas: dark, and red. And whole patches of it are not burning at all but are
+    // soot, black, carried up in it: more of them as it cools. At the last it is all smoke, with the
+    // light of what is still burning on it from inside.
+    float crown = smoothstep(0.3, 0.72, lumps) * (0.55 + 0.45 * smoothstep(0.2, 0.7, small));
+    float soot = smoothstep(0.56 - 0.2 * (1.0 - burns), 0.74, n3(q * 2.1 + vec3(seed * 4.0, -rise * 0.4, 7.0)));
+    vec3 young = mix(vec3(0.2, 0.05, 0.012), vec3(1.0, 0.8, 0.46) * 2.5, crown);
+    vec3 old = mix(vec3(0.03, 0.018, 0.013), vec3(0.6, 0.15, 0.03), crown * crown);
+    vec3 glows = mix(mix(old, young, burns), vec3(0.012, 0.008, 0.006), 0.92 * soot);
+    lit += clear * glows * gas * pace * 5.0;
+    clear *= exp(-gas * pace * 13.0);
+  }
+  return vec4((lit + air * clear), 1.0 - clear) * vec4(vec3(last), last);
 }
 
 // A flame that is always there: a tongue of it, blown over and torn.
 vec4 standing(vec2 f, float seed) {
-  float sway = 0.4 * (pn(vec2(seed, f.y * 2.0 - uPhase * 128.0)) - 0.5) * f.y;
-  float reach = 1.25 + 0.5 * pn(vec2(seed + 4.0, uPhase * 160.0));
-  float wide = 0.2 * smoothstep(0.0, 0.14, f.y) * max(1.0 - f.y / reach, 0.0);
-  float tongue = smoothstep(wide, 0.15 * wide, abs(f.x + sway)) * step(0.0, f.y) * step(f.y, reach);
-  float torn = pn(vec2(f.x * 7.0 + seed, f.y * 4.0 - uPhase * 192.0));
+  // (each in its own time: one flickers faster than the next, and none begins where another does)
+  float quick = 16.0 * floor(5.0 + 7.0 * hash1(seed * 1.7));
+  float began = 16.0 * hash1(seed * 2.9);
+  float sway = 0.4 * (pn(vec2(seed, f.y * 2.0 - uPhase * quick + began)) - 0.5) * f.y;
+  float reach = (0.75 + 0.35 * hash1(seed * 4.3)) * (1.0 + 0.3 * pn(vec2(seed + 4.0, uPhase * (quick + 32.0) + began)));
+  float wide = 0.2 * (0.45 + 0.55 * smoothstep(0.0, 0.14, f.y)) * max(1.0 - f.y / reach, 0.0);
+  float tongue = smoothstep(wide, 0.15 * wide, abs(f.x + sway)) * step(-0.04, f.y) * step(f.y, reach);
+  float torn = pn(vec2(f.x * 4.0 + seed, f.y * 2.4 - uPhase * (quick + 64.0) + began));
   float heat = tongue * (0.5 + 1.0 * torn) * (1.15 - 0.6 * f.y / reach);
   vec3 fire = glowOf(heat);
   fire += vec3(1.0, 0.4, 0.12) * 0.05 * exp(-dot(f - vec2(0.0, 0.5), f - vec2(0.0, 0.5)) * 1.6);
@@ -1023,9 +1347,9 @@ vec4 standing(vec2 f, float seed) {
 }
 
 void main() {
-  vec4 f = vLook.z < 0.5 ? thrown(vF, vLook.y, vNow.x, vNow.y) : standing(vF, vLook.y);
+  vec4 f = vLook.z < 0.5 ? thrown(vF, vLook.y, vNow.x, vNow.y) : vLook.z < 1.5 ? standing(vF, vLook.y) : vec4(vec3(0.03, 0.016, 0.009) * exp(-dot(vF - vec2(0.0, 2.2), (vF - vec2(0.0, 2.2)) * vec2(1.0, 0.55)) / 1.6), 0.0);
   vec3 smoke = vec3(0.035, 0.022, 0.015) + vec3(0.5, 0.2, 0.06) * 0.1 * vNow.y;
-  gl_FragColor = vec4((f.rgb + smoke * f.a) * vClear, f.a * vClear);
+  gl_FragColor = vec4((f.rgb + smoke * f.a) * vClear, f.a * vClear) * (1.0 - uPlain);
 }
 `;
 
@@ -1044,6 +1368,8 @@ export class Flight {
   readonly built: { solids: number; lamps: number; fires: number };
   private readonly camera: THREE.CubeCamera;
   private readonly backdrop: THREE.Mesh;
+  /** How many dots a thing one unit across covers at one unit off, in whatever picture is being drawn: the lamps are sized by it. */
+  private readonly dots = { value: 512 };
   private readonly fires: Fire[];
   private readonly now: THREE.InstancedBufferAttribute;
   /** For each fire, in each place it stands: whether the ball it is throwing up now is one that is seen. And how old each fire's was, last time. */
@@ -1053,6 +1379,10 @@ export class Flight {
     uPhase: THREE.IUniform<number>;
     uBig: THREE.IUniform<number>;
     uSees: THREE.IUniform<number>;
+    uFlier: THREE.IUniform<number>;
+    uBolt: THREE.IUniform<THREE.Vector3>;
+    uPlain: THREE.IUniform<number>;
+    uLampLight: THREE.IUniform<number>;
     uEye: THREE.IUniform<THREE.Vector3>;
     uFires: THREE.IUniform<THREE.Vector4[]>;
   };
@@ -1077,10 +1407,15 @@ export class Flight {
       generateMipmaps: true,
     });
     this.camera = new THREE.CubeCamera(0.02, 600, this.target);
+    this.dots.value = face / 2;
     this.shared = {
       uPhase: { value: 0 },
       uBig: { value: big },
       uSees: { value: sees },
+      uFlier: { value: 0 },
+      uBolt: { value: new THREE.Vector3() },
+      uPlain: { value: 0 },
+      uLampLight: { value: 0.1 },
       uEye: { value: new THREE.Vector3(0, 1, 0) },
       uFires: { value: Array.from({ length: FIRES }, () => new THREE.Vector4()) },
     };
@@ -1154,7 +1489,13 @@ export class Flight {
         new THREE.ShaderMaterial({
           vertexShader: lampVertex,
           fragmentShader: lampFragment,
-          uniforms: { uPhase: this.shared.uPhase, uBig: this.shared.uBig, uDots: { value: face / 2 } },
+          uniforms: {
+            uPhase: this.shared.uPhase,
+            uBig: this.shared.uBig,
+            uFlier: this.shared.uFlier,
+            uPlain: this.shared.uPlain,
+            uDots: this.dots,
+          },
           transparent: true,
           blending: THREE.AdditiveBlending,
           depthWrite: false,
@@ -1178,7 +1519,7 @@ export class Flight {
       for (const copy of copies)
         for (const fire of this.fires) {
           base.set([fire.x, fire.y, fire.z + copy * LOOP.length], n * 3);
-          look.set([fire.size, fire.seed, fire.thrown ? 0 : 1, copy], n * 4);
+          look.set([fire.size, fire.seed, fire.glare ? 2 : fire.thrown ? 0 : 1, copy], n * 4);
           n++;
         }
       this.now = new THREE.InstancedBufferAttribute(new Float32Array(many * 2), 2);
@@ -1192,7 +1533,12 @@ export class Flight {
         new THREE.ShaderMaterial({
           vertexShader: fireVertex,
           fragmentShader: fireFragment,
-          uniforms: { uPhase: this.shared.uPhase, uSees: this.shared.uSees },
+          uniforms: {
+            uPhase: this.shared.uPhase,
+            uSees: this.shared.uSees,
+            uPlain: this.shared.uPlain,
+            uFlier: this.shared.uFlier,
+          },
           transparent: true,
           depthWrite: false,
           side: THREE.DoubleSide,
@@ -1231,6 +1577,18 @@ export class Flight {
     this.along = (within(time - behind) / this.seconds) * LOOP.length;
     const eye = this.shared.uEye.value.set(0, this.height, this.along);
     this.shared.uPhase.value = this.phase;
+
+    // Lightning, far off on the horizon: four strokes in a turn, each somewhere else, each a flicker of two or
+    // three flashes over a third of a second.
+    {
+      const strokes = 4;
+      const k = Math.floor(this.phase * strokes);
+      const since = turn - ((k + 0.37) / strokes) * this.seconds;
+      const flash = (after: number) => (after >= 0 ? Math.exp(-after / 0.045) : 0);
+      const bright = since >= 0 ? Math.max(flash(since), 0.7 * flash(since - 0.11), 0.45 * flash(since - 0.24)) : 0;
+      const own = Math.abs(Math.sin((k + 1) * 12.9898) * 43758.5453) % 1;
+      this.shared.uBolt.value.set(-0.55 + 1.1 * own, bright, 10 + 37 * own);
+    }
 
     // every fire, as it is at this moment of the turn
     const each = this.fires.length;
@@ -1281,8 +1639,42 @@ export class Flight {
     this.backdrop.position.copy(eye);
     this.camera.position.copy(eye);
     const previous = renderer.getRenderTarget();
+    this.dots.value = this.target.width / 2;
     this.camera.update(renderer, this.scene);
     renderer.setRenderTarget(previous);
+  }
+
+  /** How brightly the city's lamps light what is built beside them (0: they light nothing). */
+  set lampLight(much: number) {
+    this.shared.uLampLight.value = much;
+  }
+
+  /** Every light out, and plain daylight let in: for looking at what is built. */
+  set plain(on: boolean) {
+    this.shared.uPlain.value = on ? 1 : 0;
+  }
+  get plain(): boolean {
+    return this.shared.uPlain.value > 0.5;
+  }
+
+  /** Where the eye is now. */
+  get eye(): THREE.Vector3 {
+    return this.shared.uEye.value;
+  }
+
+  /**
+   * Draw the city as a camera has it (one that is where the eye is: see FlierView), into whatever the
+   * renderer is set to draw to. big: how big the lamps are drawn for it, to what they are. dots: how many
+   * dots of that picture a thing one unit across covers at one unit off.
+   */
+  drawFor(renderer: THREE.WebGLRenderer, camera: THREE.Camera, big: number, dots: number): void {
+    const was = this.shared.uBig.value;
+    this.shared.uBig.value = big;
+    this.shared.uFlier.value = 1;
+    this.dots.value = dots;
+    renderer.render(this.scene, camera);
+    this.shared.uBig.value = was;
+    this.shared.uFlier.value = 0;
   }
 }
 
@@ -1343,5 +1735,90 @@ void main() {
     u.uWide.value = wide;
     renderer.setRenderTarget(null);
     renderer.render(this.scene, this.camera);
+  }
+}
+
+/**
+ * The flier's own view: a camera that goes where the eye goes, looking ahead over the city and a little
+ * down. It is what the eye is looking at, seen straight and not in an eye: the right way round, and as
+ * sharp as the picture can hold. (Drawn first into a picture that can hold the fires' brightness, and then
+ * printed from that.)
+ */
+export class FlierView {
+  readonly camera = new THREE.PerspectiveCamera(40, 2.39, 0.02, 600);
+  private readonly held: THREE.WebGLRenderTarget;
+  private readonly scene = new THREE.Scene();
+  private readonly flat = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  private readonly print: THREE.ShaderMaterial;
+
+  constructor(private readonly flight: Flight) {
+    this.held = new THREE.WebGLRenderTarget(16, 16, {
+      type: THREE.HalfFloatType,
+      minFilter: THREE.LinearFilter,
+      magFilter: THREE.LinearFilter,
+      samples: 4,
+    });
+    this.print = new THREE.ShaderMaterial({
+      depthTest: false,
+      depthWrite: false,
+      uniforms: { tHeld: { value: this.held.texture }, uExposure: { value: 1.3 } },
+      vertexShader: /* glsl */ `
+varying vec2 vUv;
+void main() {
+  vUv = uv;
+  gl_Position = vec4(position.xy, 0.0, 1.0);
+}`,
+      fragmentShader: /* glsl */ `
+precision highp float;
+varying vec2 vUv;
+uniform sampler2D tHeld;
+uniform float uExposure;
+void main() {
+  vec3 col = texture2D(tHeld, vUv).rgb * uExposure;
+  // (as film takes light: a long shoulder, so that a fire burns out to white and does not clip)
+  col = clamp((col * (2.51 * col + 0.03)) / (col * (2.43 * col + 0.59) + 0.14), 0.0, 1.0);
+  float edge = length((vUv - 0.5) * vec2(1.0, 0.7));
+  col *= mix(1.0, 0.55, smoothstep(0.35, 0.75, edge));
+  gl_FragColor = vec4(pow(col, vec3(1.0 / 2.2)), 1.0);
+}`,
+    });
+    this.scene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.print));
+  }
+
+  /**
+   * Draw it to the screen. down: how far below level the camera looks, and field: how much it takes in up
+   * and down (both as angles, in degrees). lamps: how big the city's lamps are drawn, to what they are.
+   */
+  render(
+    renderer: THREE.WebGLRenderer,
+    down: number,
+    field: number,
+    lamps: number,
+    exposure: number,
+    turned = 0,
+  ): void {
+    const size = renderer.getDrawingBufferSize(new THREE.Vector2());
+    if (this.held.width !== size.x || this.held.height !== size.y) this.held.setSize(size.x, size.y);
+    const camera = this.camera;
+    camera.fov = field;
+    camera.aspect = size.x / size.y;
+    camera.updateProjectionMatrix();
+    const at = this.flight.eye;
+    const tilt = (down * Math.PI) / 180;
+    camera.position.copy(at);
+    // (turned: how far round to its right hand it looks, in degrees)
+    const round = (turned * Math.PI) / 180;
+    camera.lookAt(
+      at.x - Math.sin(round) * Math.cos(tilt),
+      at.y - Math.sin(tilt),
+      at.z + Math.cos(round) * Math.cos(tilt),
+    );
+    camera.updateMatrixWorld();
+    renderer.setRenderTarget(this.held);
+    renderer.clear();
+    this.flight.drawFor(renderer, camera, lamps, size.y / (2 * Math.tan((field * Math.PI) / 360)));
+    this.print.uniforms.uExposure.value = exposure;
+    renderer.setRenderTarget(null);
+    renderer.render(this.scene, this.flat);
   }
 }

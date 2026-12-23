@@ -4,7 +4,7 @@ import type { Biometrics } from '../src/sim/SubjectSim';
 import type { LightState } from '../src/scene/LightRig';
 import { compileMaterials, materialsOf } from '../src/scene/warmUp';
 import { said, shaderWeight, whenBuilt } from '../src/scene/loading';
-import { CityViewer, FACE, Flight, LOOP } from './city';
+import { CityViewer, FACE, FlierView, Flight, LOOP } from './city';
 import { centredForTheOpening, gentlerStrands, layingTheCityOver, pigmentedFloor } from './overlay';
 import { anatomyOf, growIris, type IrisAnatomy } from './iris';
 
@@ -80,7 +80,11 @@ import { anatomyOf, growIris, type IrisAnatomy } from './iris';
 //   &show=1        show how the picture is drawn out across the cornea, in place of the picture
 //   &at=4          hold everything at one moment of the flight (seconds), for a still
 //
-//   Space stops the flight where it is, and starts it again.
+//   &pace=0.1      how fast the flight goes, to what it was built to go (the fires keep their own time);
+//                  the - and = keys slow it and quicken it.
+//   Space stops the flight where it is, and starts it again. S goes over to the flier's own view of the
+//   city (and back): &view=flier starts there; &flierdown=7 how far below level it looks, &flierfield=34 how
+//   much it takes in, &flierlamps=0.5 how big the lamps are drawn, &flierexposure=1.4 how long the film is exposed.
 //
 //   the city alone, with no eye (quick: nothing to wait for)
 //   ?city=1        &yaw=0 &pitch=-8 (degrees: to the right, and up) &fov=60
@@ -135,15 +139,27 @@ const clock = () => HELD ?? (performance.now() - began) / 1000;
 
 // The space bar stops the flight where it is, and starts it again: only the flight. The fires go on
 // burning, and the eye blinking, while it is stopped.
-const flying = { stopped: false, behind: 0, last: clock() };
+const flying = { stopped: false, behind: 0, last: clock(), pace: figure('pace', 0.1) };
 window.addEventListener('keydown', (pressed) => {
+  // (and S goes over from the eye to the flier's own view of the city, and back)
+  if (pressed.code === 'KeyS') viewing.flier = !viewing.flier;
+  // (and L puts every light out and lets plain daylight in, for looking at what is built)
+  if (pressed.code === 'KeyL') flight.plain = !flight.plain;
+  // (- and = slow the flight and quicken it, by a quarter at a time)
+  if (pressed.code === 'Minus') flying.pace = Math.max(flying.pace / 1.25, 0.01);
+  if (pressed.code === 'Equal') flying.pace = Math.min(flying.pace * 1.25, 4);
   if (pressed.code !== 'Space') return;
   pressed.preventDefault();
   flying.stopped = !flying.stopped;
 });
+/** Which picture is shown: the eye's, or the flier's (also `?view=flier` in the address). */
+const viewing = { flier: asked.get('view') === 'flier' };
+flight.plain = asked.has('plain');
+flight.lampLight = figure('lamplight', 0.1);
+const flier = new FlierView(flight);
 /** How long the flight has been held still in all, by this time. (Asked once a frame.) */
 function heldBack(time: number): number {
-  if (flying.stopped) flying.behind += Math.max(time - flying.last, 0);
+  flying.behind += Math.max(time - flying.last, 0) * (1 - (flying.stopped ? 0 : flying.pace));
   flying.last = time;
   return flying.behind;
 }
@@ -491,6 +507,18 @@ function showTheEye(): void {
     (eye.uniforms.uTopCol.value as THREE.Vector3).multiplyScalar(lidDims);
     (eye.uniforms.uSweepCol.value as THREE.Vector3).copy(FILL_LIGHT).multiplyScalar(FILL * lidDims);
     (eye.uniforms.uLampDir.value as THREE.Vector3).copy(LIGHT_FROM);
+    if (viewing.flier) {
+      flier.render(
+        renderer,
+        figure('flierdown', 7),
+        figure('flierfield', 34),
+        figure('flierlamps', 0.5),
+        figure('flierexposure', 1.4),
+        figure('flierturn', 0),
+      );
+      requestAnimationFrame(frame);
+      return;
+    }
     eye.renderScope(renderer, { zoom: ZOOM, pan, free: true, exposure: figure('exposure', 1.25), defocus: 0 });
     requestAnimationFrame(frame);
   }
