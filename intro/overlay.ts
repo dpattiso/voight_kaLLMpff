@@ -144,8 +144,16 @@ export function layingTheCityOver(eyeFragment: string): string {
   // into it and through it. So more of what is seen is light that has been about inside it (IRIS_BODY), and
   // its strands are read a little less sharply than the picture could hold them. And the roots of the
   // lower lashes are not all on one line: each starts a little above or below its neighbours.
-  let softened = swapped(
+  // (And the flat wet margin of the lower lid is wider, so that it can be seen as a margin: the lashes' roots
+  // are along its front edge, with the wet of it between them and the eye.)
+  const margined = swapped(
     lipped,
+    'const float RIM_LO = 0.050;',
+    'const float RIM_LO = 0.078;',
+    "the lower lid's margin",
+  );
+  let softened = swapped(
+    margined,
     'const float IRIS_BODY = 0.48;',
     'const float IRIS_BODY = 0.7;',
     'how much of the iris is its own glow',
@@ -274,14 +282,59 @@ export function centredForTheOpening(scopeFragment: string): string {
 /**
  * The bake that draws the iris's strands, a little gentler: a strand's flanks are less dark against its
  * crest, and one strand is less unlike the next. (The game's are drawn to be read as separate wires.)
+ *
+ * And it knows a dark eye from a light one (uIntroPigment: 0 a blue or grey eye .. 1 a brown one). A light
+ * iris is bare strands with next to nothing over them. A brown one has a thick layer of pigment lying over
+ * its strands like felt: they show through it only as its lie, all of a colour, with a fine grain on it;
+ * what is seen is its surface, the folds pressed into that as the pupil opens, and the crypts, which are
+ * holes in it.
  */
 export function gentlerStrands(bakeFragment: string): string {
-  let shader = swapped(bakeFragment, 'col *= 0.62 + 0.38 * crown;', 'col *= 0.84 + 0.16 * crown;', "a strand's flanks");
+  let shader = swapped(
+    bakeFragment,
+    'uniform vec3 uColOuter;',
+    'uniform vec3 uColOuter;\nuniform float uIntroPigment;',
+    "the iris's outer colour",
+  );
+  shader = swapped(
+    shader,
+    'col *= 0.62 + 0.38 * crown;',
+    'col *= mix(0.84, 0.95, uIntroPigment) + mix(0.16, 0.05, uIntroPigment) * crown;',
+    "a strand's flanks",
+  );
   shader = swapped(
     shader,
     'col *= layer * mix(0.62, 1.45, vTint.x);',
-    'col *= layer * mix(0.78, 1.3, vTint.x);',
+    'col *= mix(layer, 1.0, 0.6 * uIntroPigment) * mix(mix(0.78, 1.3, vTint.x), mix(0.93, 1.1, vTint.x), uIntroPigment);\n  col *= 1.0 + 0.24 * uIntroPigment * (noise3(polar(a, 240.0, t * 200.0 + uSeed)) - 0.5);',
     "a strand's own brightness",
   );
+  shader = swapped(
+    shader,
+    'col = mix(col, vec3(lum) * 1.15 + 0.03, 0.22);',
+    'col = mix(col, vec3(lum) * 1.15 + 0.03, 0.22 * (1.0 - 0.85 * uIntroPigment));',
+    'how pale the front cords are',
+  );
+  shader = swapped(
+    shader,
+    'h -= 0.11 * fold * fold * fold *',
+    'h -= (0.11 + 0.15 * uIntroPigment) * fold * fold * fold *',
+    'the folds of the iris',
+  );
   return shader;
+}
+
+/** And what shows where no strand covers: in a brown eye that is not the dark back of the iris, but more of the same brown. */
+export function pigmentedFloor(floorFragment: string): string {
+  const shader = swapped(
+    floorFragment,
+    'uniform vec3 uColOuter;',
+    'uniform vec3 uColOuter;\nuniform float uIntroPigment;',
+    "the floor's colour",
+  );
+  return swapped(
+    shader,
+    '(uColOuter * 0.13 + vec3(0.014, 0.010, 0.009))',
+    '(uColOuter * mix(0.13, 0.46, uIntroPigment) + vec3(0.014, 0.010, 0.009))',
+    'the floor of the iris',
+  );
 }

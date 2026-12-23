@@ -5,7 +5,7 @@ import type { LightState } from '../src/scene/LightRig';
 import { compileMaterials, materialsOf } from '../src/scene/warmUp';
 import { said, shaderWeight, whenBuilt } from '../src/scene/loading';
 import { CityViewer, FACE, Flight, LOOP } from './city';
-import { centredForTheOpening, gentlerStrands, layingTheCityOver } from './overlay';
+import { centredForTheOpening, gentlerStrands, layingTheCityOver, pigmentedFloor } from './overlay';
 import { anatomyOf, growIris, type IrisAnatomy } from './iris';
 
 // The opening, tried out by itself: the game's eye, the whole of it in a wide picture, with a city
@@ -218,9 +218,22 @@ function showTheEye(): void {
       bakeFibres: (r: THREE.WebGLRenderer) => void;
       fibreMesh: THREE.Mesh;
       fibreMaterial: THREE.ShaderMaterial;
+      fibreFloorMaterial: THREE.ShaderMaterial;
     };
     maker.fibreMaterial.fragmentShader = gentlerStrands(maker.fibreMaterial.fragmentShader);
-    maker.fibreMaterial.needsUpdate = true;
+    maker.fibreFloorMaterial.fragmentShader = pigmentedFloor(maker.fibreFloorMaterial.fragmentShader);
+    // (how much pigment lies over the strands: told from the eye's own colour, which is brown by as much as
+    // it is redder than it is blue; or given)
+    const outer = eye.uniforms.uColOuter.value as THREE.Vector3;
+    const pigment = {
+      value: figure(
+        'pigment',
+        THREE.MathUtils.clamp((outer.x - outer.z) / Math.max(outer.x, outer.y, outer.z, 1e-3), 0, 1),
+      ),
+    };
+    maker.fibreMaterial.uniforms.uIntroPigment = pigment;
+    maker.fibreFloorMaterial.uniforms.uIntroPigment = pigment;
+    maker.fibreMaterial.needsUpdate = maker.fibreFloorMaterial.needsUpdate = true;
     const gamesOwn = maker.bakeFibres.bind(eye);
     const given: Partial<IrisAnatomy> = {};
     const names: [keyof IrisAnatomy, string][] = [
@@ -415,7 +428,7 @@ function showTheEye(): void {
   // The eye blinks as an eye does that is looking at something: every four seconds or so, never
   // quite evenly, and quickly: shut in a twentieth of a second and open again in a little over a tenth. (The
   // blinks are at set moments of the flight's turn, so that they too come round with it.)
-  const BLINK = { every: 4.2, uneven: 0.3, shuts: 0.055, stays: 0.03, opens: 0.115 };
+  const BLINK = { every: 4.2, uneven: 0.45, shuts: 0.038, stays: 0.012, opens: 0.08 };
   const blinkCount = Math.max(1, Math.round(SECONDS / BLINK.every));
   const blinks: number[] = [];
   for (let k = 0; k < blinkCount; k++)
@@ -424,13 +437,21 @@ function showTheEye(): void {
   /** How far shut the eye is at this moment of the turn: 0 open .. 1 shut. */
   const blinkAt = (turn: number) => {
     let shut = 0;
-    for (const at of blinks) {
+    blinks.forEach((at, k) => {
+      // (No two alike: each is a little quicker or slower than the last, and not every one shuts the eye
+      // right up. The lid comes down faster and faster and stops dead; it goes up fast and eases to rest.)
+      const own = (n: number) => Math.abs(Math.sin(k * 12.9898 + n * 78.233) * 43758.5453) % 1;
+      const pace = 0.8 + 0.45 * own(1),
+        full = 0.84 + 0.16 * own(2);
+      const shuts = BLINK.shuts * pace,
+        stays = BLINK.stays * pace,
+        opens = BLINK.opens * pace;
       const since = (((turn - at) % SECONDS) + SECONDS) % SECONDS;
-      if (since < BLINK.shuts) shut = Math.max(shut, eased(since / BLINK.shuts));
-      else if (since < BLINK.shuts + BLINK.stays) shut = 1;
-      else if (since < BLINK.shuts + BLINK.stays + BLINK.opens)
-        shut = Math.max(shut, 1 - eased((since - BLINK.shuts - BLINK.stays) / BLINK.opens));
-    }
+      if (since < shuts) shut = Math.max(shut, full * (since / shuts) ** 1.7);
+      else if (since < shuts + stays) shut = Math.max(shut, full);
+      else if (since < shuts + stays + opens)
+        shut = Math.max(shut, full * (1 - (since - shuts - stays) / opens) ** 2.2);
+    });
     return shut;
   };
   /** (for a still: how far shut to hold it, whatever the moment) */
