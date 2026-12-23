@@ -1,0 +1,496 @@
+import * as THREE from 'three';
+import { DEFAULT_LOOK, EyeRenderer, scopeWide } from '../src/eye/EyeRenderer';
+import type { Biometrics } from '../src/sim/SubjectSim';
+import type { LightState } from '../src/scene/LightRig';
+import { compileMaterials, materialsOf } from '../src/scene/warmUp';
+import { said, shaderWeight, whenBuilt } from '../src/scene/loading';
+import { CityViewer, FACE, Flight, LOOP } from './city';
+import { centredForTheOpening, gentlerStrands, layingTheCityOver } from './overlay';
+import { anatomyOf, growIris, type IrisAnatomy } from './iris';
+
+// The opening, tried out by itself: the game's eye, the whole of it in a wide picture, with a city
+// going by laid over it.
+//
+// It is the eye as the scope draws it, with nothing of the machine's over it. The city (city.ts) is
+// flown over, and laid over the cornea drawn out and bent (overlay.ts). The eye takes no notice of
+// it: it is lit from above, steadily, and its pupil stays as it is. Everything can be set from the
+// address, for trying things:
+//
+//   the shot
+//   ?wide=2.39     the picture's shape: its width over its height. A cinema's wide picture, so that on a
+//                  screen of the usual shape there is a black bar above it and another below
+//   &upto=0.45     how high the picture goes, in the eye's own units from the pupil: to the apex of the upper
+//                  lid's edge; and
+//   &downto=-0.92  how low. (The lens is as close as fits that into the picture.)
+//   &across=0      how far the lens is moved to the picture's right, and
+//   &up=0          how far up, in the eye's own units
+//   &ratio=1       how sharply it is drawn
+//   &sides=11      how soft the picture goes away from the iris, toward the corners of the eye (dots, at most)
+//   &depth=1.6     how much more than the game's lens it blurs what is nearer or further than the iris
+//
+//   the eye
+//   &iris=blue     which of the game's irises (blue, grey, green, hazel, brown, amber)
+//   &pupil=0.23    how wide the pupil is
+//   &fill=0.07     how much green-blue light there is on the eye from the left
+//   &teal=0.5      how green-blue the print's shadows and middle tones are (0: as the game's scope prints)
+//   &wash=0        how washed out the print is: its blacks lifted (0 not at all .. 1)
+//   &drop1=3       how bright the point of light on the lower lid's wet edge is (a drop of water with a lamp
+//                  in it), &drop1at=0.5 how far across the face it is (the pupil is at 0.16, the iris's right
+//                  edge at 0.94), &drop1wide=0.035 how wide; and a lesser one further right: drop2, drop2at, drop2wide
+//   &tears=0.15    how wet the eye is: how much water stands along the lower lid
+//   &rimshine=0    how brightly the light overhead shows in that water, all along the edge, and
+//   &shine=4       how brightly the three lamps show in what is wet but is not the cornea
+//   &lidroll=0.06  how far the lower lid stands out in a roll under its own edge (0: as the game's lids are);
+//                  &lidrollat=0.075 how far below the edge its crest is, &lidrollwide=0.05 how broad it is
+//   &bags=0        how much of a bag hangs under the eye, lower down
+//   &lowerlashes=1.2 &sheen=1.4   how much there is of the lower lashes, and how shiny the skin is
+//   &flesh=0.5     how far the dark reds of the skin are taken back toward the colour of skin (0: as the game's
+//                  eye gives them, lit this dimly)
+//   &pulse=0.07    how much it opens and closes of itself, all the time (as a share of its width)
+//   &lid=0.2       how far the lids are let down over the eye (0 as the game has them at rest)
+//   &lamp=0.4      how bright the light on the eye is, and where it comes from:
+//   &high=25       how far above level, in degrees, and
+//   &side=50       how far round to the picture's right: well round, so that the right of the eye is lit
+//                  and the left falls away into shade
+//   &glints=1      how bright the three lamps that show in the eye are (0: none). Each can be moved:
+//                  &g1out=0.78 &g1round=4 &g1big=0.075 (how far out from the pupil, which way round in
+//                  degrees up from the right, how big), and so g2 and g3
+//   &top=1         how bright the light straight overhead is
+//   &skin=0.66,0.49,0.4   the skin's colour
+//   &exposure=1.25 how long the film is exposed
+//   &flare=0.2     how much the lens draws a bright point out sideways
+//   &react=0       how much the eye answers the fires (their light on it, and its pupil): none, as in the film
+//
+//   the city over it
+//   &gain=3        how bright it is laid over the eye
+//   &down=27       how far below level the middle of it looks, in degrees: the horizon is high in the eye,
+//                  just under the lid, and bent like an arch; and it is black above it (62 puts it out of the
+//                  picture altogether; -14 has the eye looking up, and the horizon low and bent like a cup)
+//   &bend=45       how far to the side the picture would have turned at the cornea's edge, if it went on as it begins
+//   &rim=100       how far it has turned there in fact
+//   &late=3        how late it turns: more keeps more of the eye for what is ahead
+//   &edge=0.7      how far the cornea's face leans at its edge
+//   &soft=1.2      how soft the picture is laid over (0 as sharp as it is drawn)
+//   &wet=0.3       how much of the city the wet of the eye mirrors
+//   &lamps=2       how big the city's lamps are drawn, to what they are
+//   &reach=20      how far off a stack can be and still throw up its fire
+//   &height=4      how high the eye flies (the tall stacks are about 1): above the fires, so that looking down it sees them
+//   &loop=45       how long the flight takes to come round again, in seconds: longer is slower
+//   &face=1024     how finely the city is drawn
+//   &show=1        show how the picture is drawn out across the cornea, in place of the picture
+//   &at=4          hold everything at one moment of the flight (seconds), for a still
+//
+//   Space stops the flight where it is, and starts it again.
+//
+//   the city alone, with no eye (quick: nothing to wait for)
+//   ?city=1        &yaw=0 &pitch=-8 (degrees: to the right, and up) &fov=60
+
+const asked = new URLSearchParams(window.location.search);
+const figure = (name: string, otherwise: number) => {
+  const given = Number(asked.get(name));
+  return asked.has(name) && Number.isFinite(given) ? given : otherwise;
+};
+const degrees = (d: number) => (d * Math.PI) / 180;
+const WIDE = figure('wide', 2.39);
+const RATIO = figure('ratio', 1);
+const SECONDS = Math.max(figure('loop', LOOP.seconds), 4);
+
+const canvas = document.getElementById('scene') as HTMLCanvasElement;
+const shot = document.getElementById('shot');
+const words = document.getElementById('said');
+const renderer = new THREE.WebGLRenderer({
+  canvas,
+  antialias: false,
+  powerPreference: 'high-performance',
+  stencil: false,
+});
+renderer.setPixelRatio(RATIO);
+
+/** The picture is as wide as it is asked to be for its height, as large as the window has room for, and in the middle of it. */
+function frameThePicture(): void {
+  const width = Math.round(Math.min(window.innerWidth, window.innerHeight * WIDE));
+  const height = Math.round(width / WIDE);
+  renderer.setSize(width, height, false);
+  if (shot) {
+    shot.style.width = `${width}px`;
+    shot.style.height = `${height}px`;
+    shot.style.left = `${Math.round((window.innerWidth - width) / 2)}px`;
+    shot.style.top = `${Math.round((window.innerHeight - height) / 2)}px`;
+  }
+}
+frameThePicture();
+window.addEventListener('resize', frameThePicture);
+
+const flight = new Flight(
+  Math.round(figure('face', FACE)),
+  SECONDS,
+  figure('lamps', asked.has('city') ? 1 : 2),
+  figure('height', 4),
+  figure('reach', 20),
+);
+const began = performance.now();
+/** The time, in seconds: from the address if one is given there (for a still of one moment), or as it passes. */
+const HELD = asked.has('at') ? figure('at', 0) : undefined;
+const clock = () => HELD ?? (performance.now() - began) / 1000;
+
+// The space bar stops the flight where it is, and starts it again: only the flight. The fires go on
+// burning, and the eye blinking, while it is stopped.
+const flying = { stopped: false, behind: 0, last: clock() };
+window.addEventListener('keydown', (pressed) => {
+  if (pressed.code !== 'Space') return;
+  pressed.preventDefault();
+  flying.stopped = !flying.stopped;
+});
+/** How long the flight has been held still in all, by this time. (Asked once a frame.) */
+function heldBack(time: number): number {
+  if (flying.stopped) flying.behind += Math.max(time - flying.last, 0);
+  flying.last = time;
+  return flying.behind;
+}
+
+if (asked.has('city')) showTheCity();
+else showTheEye();
+
+/** The city alone. */
+function showTheCity(): void {
+  const viewer = new CityViewer(flight.texture);
+  const yaw = degrees(figure('yaw', 0)),
+    pitch = degrees(figure('pitch', -8)),
+    wide = Math.tan(degrees(figure('fov', 60)) / 2);
+  words?.classList.add('done');
+  const frame = () => {
+    const time = clock();
+    flight.update(renderer, time, heldBack(time));
+    viewer.render(renderer, WIDE, yaw, pitch, wide);
+    requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+  Object.assign(window, { intro: { flight, renderer, viewer } });
+}
+
+/** The eye, with the city over it. */
+function showTheEye(): void {
+  // How much the picture takes in: from so far below the pupil (the lower lid and a little of the cheek)
+  // up to the apex of the upper lid's edge, and no higher. The lens is as close as that needs.
+  const UP_TO = figure('upto', 0.45),
+    DOWN_TO = figure('downto', -0.92);
+  const ZOOM = scopeWide(WIDE) / ((UP_TO - DOWN_TO) / 2);
+  const PUPIL = figure('pupil', 0.23);
+  const LAMP = figure('lamp', 0.4);
+  const REACT = figure('react', 0);
+  const LID = figure('lid', 0.2);
+  const PULSE = figure('pulse', 0.07);
+  const SHUT_DIMS = figure('shutdim', 0.5);
+  const pan = { x: figure('across', 0), y: (UP_TO + DOWN_TO) / 2 + figure('up', 0) };
+
+  const eye = new EyeRenderer();
+  // (the skin: as given in the address, three figures with commas between, or the opening's own)
+  const skin = (asked.get('skin') ?? '').split(',').map(Number);
+  const SKIN: [number, number, number] =
+    skin.length === 3 && skin.every(Number.isFinite) ? [skin[0] ?? 0, skin[1] ?? 0, skin[2] ?? 0] : [0.66, 0.49, 0.4];
+  // (and the cut of it: a full lower lid, standing out under the eye, its lashes plain along the front of
+  // its edge; and a skin with a shine on it, that glints where it is wet)
+  eye.setLook(
+    {
+      ...DEFAULT_LOOK,
+      skin: SKIN,
+      age: 0.3,
+      bloodshot: 0.06,
+      bags: figure('bags', 0),
+      lowerLashes: figure('lowerlashes', 1.2),
+      sheen: figure('sheen', 1.4),
+      whiteTone: [0.9, 0.97, 1.06],
+    },
+    33.1,
+  );
+  eye.setPreset(asked.get('iris') ?? 'blue');
+  // (left to itself, the opening's own blue: the game's, with less of the yellow about the pupil and a little green in it)
+  if (!asked.has('iris')) {
+    (eye.uniforms.uColInner.value as THREE.Vector3).set(0.36, 0.46, 0.5);
+    (eye.uniforms.uColOuter.value as THREE.Vector3).set(0.1, 0.3, 0.5);
+  }
+  const SEED = figure('seed', 33.1);
+  eye.setSeed(SEED);
+  // The iris is the opening's own (iris.ts), grown in place of the game's and drawn by the game's own
+  // bake. Each eye's anatomy is settled from its number; any part of it can be given in the address.
+  if (figure('owniris', 1) > 0) {
+    const maker = eye as unknown as {
+      bakeFibres: (r: THREE.WebGLRenderer) => void;
+      fibreMesh: THREE.Mesh;
+      fibreMaterial: THREE.ShaderMaterial;
+    };
+    maker.fibreMaterial.fragmentShader = gentlerStrands(maker.fibreMaterial.fragmentShader);
+    maker.fibreMaterial.needsUpdate = true;
+    const gamesOwn = maker.bakeFibres.bind(eye);
+    const given: Partial<IrisAnatomy> = {};
+    const names: [keyof IrisAnatomy, string][] = [
+      ['collaretteAt', 'collar'],
+      ['wavers', 'wavers'],
+      ['cords', 'cords'],
+      ['stout', 'stout'],
+      ['arches', 'arches'],
+      ['arched', 'arched'],
+      ['archDeep', 'archdeep'],
+      ['crypts', 'crypts'],
+      ['cryptSize', 'cryptsize'],
+      ['cryptsOut', 'cryptsout'],
+      ['rootCrypts', 'rootcrypts'],
+      ['under', 'under'],
+      ['ragged', 'ragged'],
+      ['lip', 'lip'],
+    ];
+    for (const [part, name] of names) if (asked.has(name)) given[part] = figure(name, 0);
+    let grownFor = Number.NaN;
+    maker.bakeFibres = (r) => {
+      gamesOwn(r); // (the veins of the white are grown there too, with the game's own iris)
+      const seed = eye.uniforms.uSeed.value as number;
+      if (seed === grownFor) return;
+      const grown = growIris(seed, { ...anatomyOf(seed), ...given });
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', new THREE.BufferAttribute(grown.position, 2));
+      geometry.setAttribute('aShape', new THREE.BufferAttribute(grown.shape, 3));
+      geometry.setAttribute('aTint', new THREE.BufferAttribute(grown.tint, 4));
+      geometry.setIndex(new THREE.BufferAttribute(grown.index, 1));
+      geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(0.5, 0.5, 0), 2);
+      maker.fibreMesh.geometry.dispose();
+      maker.fibreMesh.geometry = geometry;
+      grownFor = seed;
+      gamesOwn(r); // (drawn again, with ours in its place)
+    };
+  }
+  eye.reticle = false;
+  // (and never shown: left to itself it is there at first and fades, which a still of one moment would catch)
+  (eye as unknown as { reticleShown: number }).reticleShown = 0;
+  // The lens is focused on the iris and stays there. (The game's scope goes after whatever is in the middle
+  // of its picture, which in a blink is the lid: it would pull the focus forward and let it drift back.)
+  {
+    const lens = eye as unknown as { focusOn: () => number; focusFound: number; focusAt: number };
+    const IRIS_DEPTH = figure('focus', 1.25);
+    lens.focusFound = lens.focusAt = IRIS_DEPTH;
+    lens.focusOn = () => IRIS_DEPTH;
+  }
+  // (what the eye has over it: the flight, in place of the room)
+  eye.material.fragmentShader = layingTheCityOver(eye.material.fragmentShader);
+  Object.assign(eye.uniforms, {
+    tIntroCity: { value: flight.texture },
+    uIntroGain: { value: figure('gain', 3) },
+    uIntroDown: { value: degrees(figure('down', 27)) },
+    uIntroBends: {
+      value: new THREE.Vector4(
+        degrees(figure('bend', 45)),
+        degrees(figure('rim', 100)),
+        figure('late', 3),
+        figure('edge', 0.82),
+      ),
+    },
+    uIntroAxis: { value: new THREE.Vector2(figure('axisx', 0), figure('axisy', 0)) },
+    uIntroTakes: { value: new THREE.Vector3(figure('soft', 1.2), figure('wet', 0.3), figure('show', 0)) },
+    uIntroShine: { value: new THREE.Vector2(figure('shine', 4), figure('rimshine', 0)) },
+    uIntroDrops: {
+      value: [
+        new THREE.Vector3(figure('drop1at', 0.5), figure('drop1wide', 0.035), figure('drop1', 3)),
+        new THREE.Vector3(figure('drop2at', 0.98), figure('drop2wide', 0.022), figure('drop2', 1.4)),
+      ],
+    },
+    uIntroIrisSoft: { value: figure('irissoft', 0.6) },
+    uIntroLip: { value: new THREE.Vector2(figure('lipwide', 0.13), figure('lipdark', 0.6)) },
+    uIntroCurl: { value: figure('curl', 0) },
+    uIntroRim: { value: new THREE.Vector3(figure('rimlit', 0.55), figure('rimwet', 0.25), figure('tearline', 0.3)) },
+    uIntroLid: {
+      value: new THREE.Vector3(figure('lidroll', 0.06), figure('lidrollat', 0.14), figure('lidrollwide', 0.09)),
+    },
+  });
+  // Three lamps show in the eye, as bright ovals on the cornea: a large one well out to the right of the
+  // pupil, a lesser one nearer it and higher, and a small one low down. Each is put where it is wanted on
+  // the cornea (how far out from its middle, as a share of the way to its edge, and which way round, in
+  // degrees up from the picture's right), and that says which way the lamp must be from the eye.
+  const EDGE = figure('edge', 0.82),
+    GLINTS = figure('glints', 1);
+  const glint = (out: number, round: number, big: number) => {
+    const leans = Math.asin(Math.min(EDGE * out, 0.99));
+    return new THREE.Vector4(
+      Math.sin(2 * leans) * Math.cos(degrees(round)),
+      Math.sin(2 * leans) * Math.sin(degrees(round)),
+      Math.cos(2 * leans),
+      big,
+    );
+  };
+  eye.uniforms.uIntroGlints = {
+    value: [
+      glint(figure('g1out', 0.67), figure('g1round', 4), figure('g1big', 0.075)),
+      glint(figure('g2out', 0.44), figure('g2round', 30), figure('g2big', 0.04)),
+      glint(figure('g3out', 0.63), figure('g3round', -62), figure('g3big', 0.028)),
+    ],
+  };
+  eye.uniforms.uIntroGlintCol = {
+    value: [
+      new THREE.Vector3(1.0, 0.98, 0.94).multiplyScalar(2.6 * GLINTS),
+      new THREE.Vector3(1.0, 0.98, 0.94).multiplyScalar(2.2 * GLINTS),
+      new THREE.Vector3(1.0, 0.96, 0.9).multiplyScalar(1.7 * GLINTS),
+    ],
+  };
+  eye.material.needsUpdate = true;
+  // (and the lens in the middle of the picture, with no eyepiece closing in round it)
+  const scope = (eye as unknown as { scopeMaterial: THREE.ShaderMaterial }).scopeMaterial;
+  scope.fragmentShader = centredForTheOpening(scope.fragmentShader);
+  scope.uniforms.uIntroEdge = { value: new THREE.Vector2(figure('dark', 1.75), figure('clear', 0.8)) };
+  // (how soft the picture goes away from the iris: by how many dots at most; from how many of the iris's own
+  // radii out it begins, and by how many it is at its most; and how much more than the game's lens it blurs by depth)
+  scope.uniforms.uIntroFlesh = { value: figure('flesh', 0.5) };
+  // (the print's cast: what its shadows and middle tones are multiplied by, and how much of that there is; and how washed out it is)
+  scope.uniforms.uIntroCast = { value: new THREE.Vector4(0.6, 1.0, 0.93, figure('teal', 0.5)) };
+  scope.uniforms.uIntroWash = { value: figure('wash', 0) };
+  scope.uniforms.uIntroSoft = {
+    value: new THREE.Vector4(figure('sides', 11), figure('sharp', 1.0), figure('depth', 1.6), figure('softby', 2.5)),
+  };
+  // (a fire is far brighter than anything the scope meets in the room: the streak its lens draws out of a bright point is held down)
+  scope.uniforms.uFlare.value = figure('flare', 0.2);
+  scope.needsUpdate = true;
+
+  // The eye is lit from above and a little in front, by one light that does not change: so the upper
+  // lid and the brow shade the top of the eye, and the lower lid is lit. (It is the machine's lamp
+  // that is taken for it, moved: its place and colour are set each frame, below.) A little comes from
+  // straight overhead as well, as in the room. Nothing comes in at a window, for there is none.
+  eye.lamp = LAMP;
+  eye.overhead = figure('top', 1);
+  eye.fill = 1;
+  const high = degrees(figure('high', 25)),
+    side = degrees(figure('side', 50));
+  const LIGHT_FROM = new THREE.Vector3(
+    Math.sin(side) * Math.cos(high),
+    Math.sin(high),
+    Math.cos(side) * Math.cos(high),
+  );
+  // (a cool light, white with blue in it; and against it, from the left, a little green-blue, which is
+  // all there is on that side of the eye)
+  const LIGHT = new THREE.Vector3(0.8, 0.92, 1.0);
+  const FILL = figure('fill', 0.07);
+  const FILL_LIGHT = new THREE.Vector3(0.3, 0.6, 0.52);
+  const FIRE_LIGHT = new THREE.Vector3(1.0, 0.52, 0.18);
+
+  const lights: LightState = {
+    key: 0,
+    sweep: FILL,
+    flood: 0,
+    sweepX: -1,
+    police: [0, 0, 0],
+    policeFrom: [0, 0, -30],
+    policeOpen: 1,
+    blinds: 0,
+    occlude: 0,
+    occludeX: 0,
+    occludeDir: 1,
+    occludeY: 0,
+    occludeSize: 1,
+    occludeBoxy: 0,
+    cover: 0,
+    ambient: [0.012, 0.028, 0.026],
+    level: 1,
+  };
+  const bio: Biometrics = {
+    pupil: PUPIL,
+    gazeX: 0,
+    gazeY: 0,
+    headX: 0,
+    headY: 0,
+    headScale: 1,
+    headRoll: 0,
+    blink: 0,
+    blush: 0,
+    bpm: 60,
+    heartPhase: 0,
+    breath: 0.5,
+    respRate: 14,
+    response: 0,
+    stimulusFlash: 0,
+    tears: figure('tears', 0.15),
+    glare: 0,
+    squint: 0,
+    wince: 0,
+    brow: 0,
+    tremor: 0,
+    sweat: 0,
+  };
+
+  // The eye blinks as an eye does that is looking at something: every four seconds or so, never
+  // quite evenly, and quickly: shut in a twentieth of a second and open again in a little over a tenth. (The
+  // blinks are at set moments of the flight's turn, so that they too come round with it.)
+  const BLINK = { every: 4.2, uneven: 0.3, shuts: 0.055, stays: 0.03, opens: 0.115 };
+  const blinkCount = Math.max(1, Math.round(SECONDS / BLINK.every));
+  const blinks: number[] = [];
+  for (let k = 0; k < blinkCount; k++)
+    blinks.push(((k + 0.5 + BLINK.uneven * Math.sin(k * 2.4)) * SECONDS) / blinkCount);
+  const eased = (t: number) => t * t * (3 - 2 * t);
+  /** How far shut the eye is at this moment of the turn: 0 open .. 1 shut. */
+  const blinkAt = (turn: number) => {
+    let shut = 0;
+    for (const at of blinks) {
+      const since = (((turn - at) % SECONDS) + SECONDS) % SECONDS;
+      if (since < BLINK.shuts) shut = Math.max(shut, eased(since / BLINK.shuts));
+      else if (since < BLINK.shuts + BLINK.stays) shut = 1;
+      else if (since < BLINK.shuts + BLINK.stays + BLINK.opens)
+        shut = Math.max(shut, 1 - eased((since - BLINK.shuts - BLINK.stays) / BLINK.opens));
+    }
+    return shut;
+  };
+  /** (for a still: how far shut to hold it, whatever the moment) */
+  const FORCED_BLINK = asked.has('blink') ? figure('blink', 0) : undefined;
+
+  let last = clock();
+  let fireOnEye = 0;
+  function frame(): void {
+    const time = clock();
+    const dt = Math.min(Math.max(time - last, 0), 0.1);
+    last = time;
+    flight.update(renderer, time, heldBack(time));
+    // The eye is held on what is ahead of it, as a living eye is: never quite still. (It wanders a
+    // whole number of times in a turn of the flight, so as to be where it was when that comes round.)
+    const turn = flight.phase * Math.PI * 2;
+    bio.gazeX = 0.012 * Math.sin(turn * 3) + 0.004 * Math.sin(turn * 17 + 1);
+    bio.gazeY = 0.01 * Math.sin(turn * 2 + 1.3);
+    bio.heartPhase = (flight.phase * SECONDS * (bio.bpm / 60)) % 1;
+    // (only if asked: the pupil closes a little to each fire, and is slow to open again; and the fire lights the eye)
+    fireOnEye += (flight.glow - fireOnEye) * (1 - Math.exp(-dt / (flight.glow > fireOnEye ? 0.18 : 0.9)));
+    // The pupil is never quite still: it opens and closes a very little all the time, of itself, whatever
+    // the light is doing. (A whole number of times in a turn of the flight.)
+    const stirs = 1 + PULSE * (0.6 * Math.sin(turn * 7) + 0.4 * Math.sin(turn * 12 + 1.9));
+    bio.pupil = PUPIL * stirs * (1 - 0.16 * REACT * Math.min(fireOnEye, 1));
+    bio.blink = FORCED_BLINK ?? blinkAt(flight.phase * SECONDS);
+    eye.update({ time, bio, lights, ember: 0, smoke: 0 });
+    // (A shut lid faces the light square on, as the wet ball under it did not, and would flash out pale
+    // against the skin round it: the light is held down for the moment it is shut.)
+    const lidDims = 1 - SHUT_DIMS * eased(bio.blink);
+    // (the lids are let down a little over the eye, as a man's are who is looking down at something far below him)
+    eye.uniforms.uLidLift.value = -LID;
+    (eye.uniforms.uLampCol.value as THREE.Vector3)
+      .copy(LIGHT)
+      .multiplyScalar(LAMP)
+      .addScaledVector(FIRE_LIGHT, 0.3 * REACT * Math.min(fireOnEye, 1.3))
+      .multiplyScalar(lidDims);
+    (eye.uniforms.uTopCol.value as THREE.Vector3).multiplyScalar(lidDims);
+    (eye.uniforms.uSweepCol.value as THREE.Vector3).copy(FILL_LIGHT).multiplyScalar(FILL * lidDims);
+    (eye.uniforms.uLampDir.value as THREE.Vector3).copy(LIGHT_FROM);
+    eye.renderScope(renderer, { zoom: ZOOM, pan, free: true, exposure: figure('exposure', 1.25), defocus: 0 });
+    requestAnimationFrame(frame);
+  }
+
+  // The eye's shader is the game's, and as long to build the first time: it is built before the first
+  // picture is asked for, with the page left free, and how it is going is said meanwhile.
+  renderer.setRenderTarget(null);
+  compileMaterials(renderer, materialsOf(eye));
+  const gl = renderer.getContext();
+  const building = (renderer.info.programs ?? []).map((program) => ({
+    ready: () => (program as unknown as { isReady?: () => boolean }).isReady?.() ?? true,
+    weight: shaderWeight(gl.getShaderSource(program.fragmentShader)?.length ?? 0),
+  }));
+  void whenBuilt(building, (_done, ready, waited) => {
+    if (words) words.textContent = said(ready, building.length, waited);
+  }).then(() => {
+    words?.classList.add('done');
+    last = clock();
+    requestAnimationFrame(frame);
+  });
+
+  // (for trying things from the console)
+  Object.assign(window, { intro: { eye, flight, bio, lights, renderer, scope, blinks } });
+}

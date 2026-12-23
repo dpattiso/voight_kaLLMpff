@@ -9,12 +9,12 @@ export default tseslint.config(
   ...tseslint.configs.recommended,
   {
     // the game itself runs in the browser
-    files: ['src/**/*.ts'],
+    files: ['src/**/*.ts', 'intro/**/*.ts'],
     languageOptions: { globals: globals.browser },
   },
   {
     // the API, the build config and the helper scripts run in Node
-    files: ['server/**/*.{ts,mjs}', 'scripts/**/*.mjs', 'vite.config.ts', 'eslint.config.js'],
+    files: ['server/**/*.{ts,mjs}', 'scripts/**/*.mjs', 'vite.config.ts', 'intro/vite.config.ts', 'eslint.config.js'],
     languageOptions: { globals: globals.node },
   },
   {
