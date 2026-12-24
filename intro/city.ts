@@ -2121,7 +2121,7 @@ vec3 farLamps(vec3 d, float ground) {
   return col * step(0.88, r1) * spot * (0.4 + r2);
 }
 
-// One lamp, warm white, high up and a very long way off behind the way, going slowly down the sky toward the
+// One lamp, a hot warm orange, high up and a very long way off behind the way, going slowly down the sky toward the
 // horizon for the whole of the turn; and a lesser one of the same colour all but on top of it (it is so far
 // off that there is next to nothing between them), that goes on and off once a second: the two lamps of one
 // thing flying. (They are let fade at the turn's end, and come up
@@ -2133,7 +2133,7 @@ vec3 skyLamp(vec3 d) {
   vec2 off = vec2(a, d.y) - at, after = off - vec2(0.0019, 0.0007);
   float seen = smoothstep(0.0, 0.04, uPhase) * (1.0 - smoothstep(0.95, 1.0, uPhase));
   float blinks = step(0.84, fract(uPhase * ${LOOP.seconds.toFixed(1)}));
-  return vec3(1.0, 0.8, 0.56) * seen * (0.7 * (exp(-dot(off, off) / 1.2e-6) + 0.08 * exp(-dot(off, off) / 1.6e-5)) + 0.6 * blinks * exp(-dot(after, after) / 7.0e-7));
+  return vec3(1.0, 0.44, 0.1) * seen * (0.7 * (exp(-dot(off, off) / 1.2e-6) + 0.08 * exp(-dot(off, off) / 1.6e-5)) + 0.6 * blinks * exp(-dot(after, after) / 7.0e-7));
 }
 
 vec3 sky(vec3 d) {

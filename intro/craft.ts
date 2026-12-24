@@ -44,17 +44,33 @@ const gentler = (part: number) => {
 };
 
 /**
- * How far off it is, so long before it is abreast of the flier (seconds). (It comes on quickly from where it
- * stood, eases to a steady pace as it nears, and quickens a little over the very last of the way. Further off
- * than it stands, it hardly moves.)
+ * How far off it is, so long before it is abreast of the flier (seconds). It comes in as a thing does that is
+ * going to pass close: slowing all the way, at one steady rate, and never slowing and then quickening. (Only
+ * at the very first, as it leaves where it stood, does it gather way; and further off than that it hardly
+ * moves.)
  */
-const comingFrom = (before: number) =>
-  before <= STANDS_OFF.coming
-    ? 2.07 * before + 2.9 * (1 - Math.exp(-before / 1.5)) + 24.0 * gentler((before - 5) / 11)
-    : STANDS_OFF.far + 0.3 * (before - STANDS_OFF.coming);
-/** And so long after: away at the pace it came by at, and quicker once it is well off. */
-const goneTo = (after: number) =>
-  Math.min(1.92 * after + 2.7 * (1 - Math.exp(-after / 1.5)) + 8 * gentler((after - 4) / 12), STANDS_OFF.far);
+const COMES_AT = { passing: 1.2, slows: 0.407, from: 13 };
+const steadily = (before: number) => COMES_AT.passing * before + 0.5 * COMES_AT.slows * before * before;
+const comingFrom = (before: number) => {
+  if (before <= COMES_AT.from) return steadily(before);
+  if (before > STANDS_OFF.coming) return STANDS_OFF.far + 0.3 * (before - STANDS_OFF.coming);
+  // (from where it stood to its steady coming: a curve that leaves the one at the pace it had there, and
+  // meets the other at the pace that has)
+  const span = STANDS_OFF.coming - COMES_AT.from,
+    u = (before - COMES_AT.from) / span;
+  const p0 = steadily(COMES_AT.from),
+    m0 = (COMES_AT.passing + COMES_AT.slows * COMES_AT.from) * span,
+    p1 = STANDS_OFF.far,
+    m1 = 0.3 * span;
+  return (
+    (2 * u * u * u - 3 * u * u + 1) * p0 +
+    (u * u * u - 2 * u * u + u) * m0 +
+    (-2 * u * u * u + 3 * u * u) * p1 +
+    (u * u * u - u * u) * m1
+  );
+};
+/** And so long after: away at much the pace it came by at, and gathering a little way all the time. */
+const goneTo = (after: number) => Math.min(1.3 * after + 0.0215 * after * after, STANDS_OFF.far);
 /** How far off it has gone, going, when it is dead ahead of whoever looks after it: where the picture of it is let go. */
 const DEAD_AHEAD = 16;
 
@@ -62,7 +78,7 @@ const DEAD_AHEAD = 16;
  * How long after it is abreast of the flier it comes into the picture of what is behind, at that picture's
  * edge: by which time it is just below where the sky meets the city, and stays there.
  */
-export const COMES_INTO_SIGHT = ABREAST.at + 0.31;
+export const COMES_INTO_SIGHT = ABREAST.at + 0.89;
 /** And how long after it is abreast of the flier it is dead ahead of whoever looks after it, and a good way off: where that picture is let go. */
 export const DEAD_AHEAD_AFTER = (() => {
   let after = 0;
@@ -263,19 +279,21 @@ export class Craft {
     this.lamps.set(0, this.spot, [0, 0, 0]);
     const off = this.spot.distanceTo(eye);
     // (how nearly under the flier it is: there, there is more flare than craft)
-    const under = eased(1 - off / (0.9 * HALO_WITHIN));
+    const under = gentler(1 - off / (1.3 * HALO_WITHIN));
     this.roofs.uAt.value.copy(this.spot);
     // (Far off it is as small as a lamp can be drawn; and as it comes in it grows, to the size a lamp close
     // by is in a picture: it does not go on growing as the craft does.)
     // (how big its card is, as an angle: its bright heart is a ninth of that across)
-    const across = 0.014 + 0.05 * (1 - eased(off / 26)) + 1.3 * under;
+    const across = 0.014 + 0.05 * (1 - eased(off / 26)) + 0.7 * under;
     this.roofs.uSize.value = Math.max(off, 0.5) * across;
     this.roofs.uLit.value = this.flight.plain ? 0 : 0.9 * lit * (1 - eased((off - 110) / 90));
-    // (And what the lens adds to it, while it is close: within thirty metres or so, coming up by degrees as
-    // it comes inside that and going by degrees as it leaves. Further off there is none.)
-    const close = 1 - Math.min(Math.max((off - 0.8 * HALO_WITHIN) / (0.5 * HALO_WITHIN), 0), 1);
-    this.halo.uSize.value = (0.16 + 0.5 * under) * Math.max(off, 0.5);
-    this.halo.uLit.value = this.flight.plain ? 0 : (2.0 + 8.0 * under) * lit * eased(close);
+    // (And what the lens adds to it, while it is close: at its full within fifteen metres or so, and none
+    // at all beyond a hundred. Between, it comes up as the craft comes in and goes as it leaves.)
+    // (by degrees, and slow ones: it begins to show from three times as far off as it is full at, and is a
+    // long time coming to anything)
+    const close = gentler(1 - (off - 0.5 * HALO_WITHIN) / (3.0 * HALO_WITHIN));
+    this.halo.uSize.value = (0.14 + 0.3 * under) * Math.max(off, 0.5);
+    this.halo.uLit.value = this.flight.plain ? 0 : (1.1 + 3.2 * under) * lit * close * close;
     for (const card of this.cards) card.visible = lit > 0;
     this.lamps.set(1, where(this.tail.x, this.tail.y, this.tail.z), [0.9 * lit, 0.08 * lit, 0.04 * lit]);
     this.lamps.set(2, where(this.tail.x, this.tail.y, -this.tail.z), [0.9 * lit, 0.08 * lit, 0.04 * lit]);
