@@ -12,7 +12,7 @@ import {
   GLASSES_ARE,
   GLASSES_KINDS,
   LENS_POWER_MOST,
-  MACHINE_LAMP,
+  EYE_LIGHT,
   gazeIntoWindow,
 } from './EyeRenderer';
 import { BROWS_THICKEN, type EYE_FAMILIES, EYE_KINDS, EYE_MEASURES, individualLook } from './look';
@@ -311,16 +311,17 @@ describe('the face round the eye', () => {
     for (let u = 0.005; u < 0.3; u += 0.005) expect(rounded(u + 0.005)).toBeGreaterThan(rounded(u));
   });
 
-  it("is lit by the machine's own lamp, from the bottom left of the picture, in the cinematic eye only", () => {
-    expect(MACHINE_LAMP.x).toBeLessThan(-0.5); // to the nose's side
-    expect(MACHINE_LAMP.y).toBeLessThan(-0.5); // and from below
-    // in front, but only just: it rakes across the eye, a few degrees off its face (the angle that shows an iris best)
-    expect(MACHINE_LAMP.z).toBeGreaterThan(0.05);
-    expect(MACHINE_LAMP.z).toBeLessThan(0.25);
-    // if the eye were a clock's face, the lamp is between seven and eight
-    const hour = 6 + (Math.atan2(-MACHINE_LAMP.x, -MACHINE_LAMP.y) * 180) / Math.PI / 30;
-    expect(hour).toBeGreaterThan(7);
-    expect(hour).toBeLessThan(8);
+  it("is lit to be looked at, from above and round to the picture's right: not from where any lamp in the room stands", () => {
+    expect(EYE_LIGHT.x).toBeGreaterThan(0.5); // well round to the picture's right
+    // from above, so that the lid and the brow shade the top of the eye and the lower lid is lit
+    expect(EYE_LIGHT.y).toBeGreaterThan(0.3);
+    expect(EYE_LIGHT.y).toBeLessThan(0.55);
+    // and well in front: it does not rake across the eye, as the machine's lamp did
+    expect(EYE_LIGHT.z).toBeGreaterThan(0.4);
+    // if the eye were a clock's face, the light is between one and three
+    const hour = (Math.atan2(EYE_LIGHT.x, EYE_LIGHT.y) * 180) / Math.PI / 30;
+    expect(hour).toBeGreaterThan(1);
+    expect(hour).toBeLessThan(3);
     // and what rakes across the eye is thrown by the cornea on to the far side of the iris, which glows with it
     expect(cinematic).toMatch(
       /float thrown = rakes \* rakes \* rakes \* smoothstep\(-[\d.]+, [\d.]+, dot\(flatAt\.xy, farSide\)\);/,
@@ -330,7 +331,7 @@ describe('the face round the eye', () => {
     expect(cinematic).toContain('float lampHorizon(vec2 s)');
     expect(cinematic).toContain('float lampOnSkin = lampBase * lampHorizon(s);');
     expect(cinematic).toMatch(/float pool = exp\(-dot\(off, off\) \/ \(LAMP_POOL \* LAMP_POOL\)\);/);
-    expect(MACHINE_LAMP.length()).toBeCloseTo(1, 6);
+    expect(EYE_LIGHT.length()).toBeCloseTo(1, 6);
     // it lights the white, the iris and the skin, and is mirrored in the cornea
     expect(cinematic).toContain('lightOnIris(flatAt, at, nIris, uLampDir * toHead, uLampCol * lampIn, lod, thick)');
     expect(cinematic).toContain('skinDiffuse(nSoft, n, uLampDir, lampHere, scatter)');
@@ -351,10 +352,12 @@ describe('the face round the eye', () => {
     expect(count(cinematic, 'lampLit = lampOnSkin;')).toBeGreaterThanOrEqual(3);
     // the caruncle and its fold are tried as things standing in the lamp's way of the white beside them
     expect(cinematic).toMatch(/inWay = max\(inWay, \(cornerTissue0\(q, mid, gapH\)\.x - here - climbs \* d\)/);
-    // with the lamp where it is, a lash's shadow on the lid is cast from a point a little over a third of the way to it
-    const thrownY = MACHINE_LAMP.y / MACHINE_LAMP.z;
-    expect(1 - thrownY * 1.7).toBeGreaterThan(2);
-    expect(-thrownY * 1.7 - 1).toBeGreaterThan(0.1); // (and the lower lashes do reach the eye)
+    // with the light above, as it is, the shadows go down: the upper lashes' fall on the eye, not up the lid,
+    // and the lower lashes' fall away from the eye, down the skin under them
+    const thrownY = EYE_LIGHT.y / EYE_LIGHT.z;
+    expect(thrownY).toBeGreaterThan(0.5);
+    expect(1 - thrownY * 1.7).toBeLessThan(0);
+    expect(-thrownY * 1.7 - 1).toBeLessThan(-2);
   });
 
   it('throws the lower lashes’ shadows on the eye soft: stripes that spread and run together, with no hard middle', () => {

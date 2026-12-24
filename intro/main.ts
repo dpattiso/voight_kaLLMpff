@@ -628,13 +628,16 @@ function showTheEye(): void {
   scope.uniforms.uIntroEdge = { value: new THREE.Vector2(figure('dark', 1.75), figure('clear', 0.8)) };
   // (how soft the picture goes away from the iris: by how many dots at most; from how many of the iris's own
   // radii out it begins, and by how many it is at its most; and how much more than the game's lens it blurs by depth)
-  scope.uniforms.uIntroFlesh = { value: figure('flesh', 0.5) };
+  scope.uniforms.uPrintFlesh.value = figure('flesh', 0.5);
   // (the print's cast: what its shadows and middle tones are multiplied by, and how much of that there is; and how washed out it is)
-  scope.uniforms.uIntroCast = { value: new THREE.Vector4(0.6, 1.0, 0.93, figure('teal', 0.5)) };
-  scope.uniforms.uIntroWash = { value: figure('wash', 0) };
-  scope.uniforms.uIntroSoft = {
-    value: new THREE.Vector4(figure('sides', 11), figure('sharp', 1.0), figure('depth', 1.6), figure('softby', 2.5)),
-  };
+  (scope.uniforms.uPrintCast.value as THREE.Vector4).set(0.6, 1.0, 0.93, figure('teal', 0.5));
+  scope.uniforms.uPrintWash.value = figure('wash', 0);
+  (scope.uniforms.uSideSoft.value as THREE.Vector4).set(
+    figure('sides', 11),
+    figure('sharp', 1.0),
+    figure('depth', 1.6),
+    figure('softby', 2.5),
+  );
   // (a fire is far brighter than anything the scope meets in the room: the streak its lens draws out of a bright point is held down)
   scope.uniforms.uFlare.value = figure('flare', 0.2);
   scope.needsUpdate = true;
@@ -644,6 +647,8 @@ function showTheEye(): void {
   // that is taken for it, moved: its place and colour are set each frame, below.) A little comes from
   // straight overhead as well, as in the room. Nothing comes in at a window, for there is none.
   eye.lamp = LAMP;
+  // (what little light is on the eye's other side is set here, each frame: the game's own is not added to it)
+  eye.softFill = 0;
   eye.overhead = figure('top', 1);
   eye.fill = 1;
   const high = degrees(figure('high', 25)),
@@ -840,7 +845,7 @@ function showTheEye(): void {
       .multiplyScalar(LAMP)
       .addScaledVector(FIRE_LIGHT, 0.3 * REACT * Math.min(fireOnEye, 1.3))
       .multiplyScalar(lidDims);
-    (eye.uniforms.uTopCol.value as THREE.Vector3).multiplyScalar(lidDims);
+    // (the light overhead is held down with it by the eye itself)
     (eye.uniforms.uSweepCol.value as THREE.Vector3).copy(FILL_LIGHT).multiplyScalar(FILL * lidDims);
     (eye.uniforms.uLampDir.value as THREE.Vector3).copy(LIGHT_FROM);
     if (viewing.flier) {

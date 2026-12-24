@@ -56,7 +56,7 @@ import {
   type EyeLook,
   IRIS_PRESETS,
   NATURAL_IRISES,
-  MACHINE_LAMP,
+  EYE_LIGHT,
   gazeIntoWindow,
   scopeWide,
   SCOPE_STARTS,
@@ -1030,10 +1030,10 @@ fOnEye.add(eye, 'fill', 0, 1, 0.01).name("the room's fill");
   const headBack = pad(fHand, 'move the head (drag)', (to) => {
     headHeld = to && { x: to.across * REACH.head.across, y: to.up * REACH.head.up };
   });
-  // The machine's lamp. The pad is the eye seen from the lens: the knob is where the lamp stands round
+  // The light on the eye. The pad is the eye seen from the lens: the knob is where the light stands round
   // it. In the middle it shines straight in from the lens; at the rim it rakes across the eye from
   // that side, level with its surface. It stays where it is put (a double click puts it back where
-  // the machine has it), and what is written under the pad is the setting, to be copied down.
+  // the picture has it), and what is written under the pad is the setting, to be copied down.
   const lampSays = document.createElement('div');
   lampSays.style.cssText = 'padding:0 8px 6px;opacity:0.75;font-variant-numeric:tabular-nums';
   pad(
@@ -1053,7 +1053,7 @@ fOnEye.add(eye, 'fill', 0, 1, 0.01).name("the room's fill");
           ? `lamp: straight in from the lens (${aim.x.toFixed(2)}, ${aim.y.toFixed(2)}, ${aim.z.toFixed(2)})`
           : `lamp: at ${hour} o'clock, ${rise.toFixed(0)}° off the eye's face (${aim.x.toFixed(2)}, ${aim.y.toFixed(2)}, ${aim.z.toFixed(2)})`;
     },
-    { home: { across: MACHINE_LAMP.x, up: MACHINE_LAMP.y }, round: true },
+    { home: { across: EYE_LIGHT.x, up: EYE_LIGHT.y }, round: true },
   )();
   fOnEye.$children.append(lampSays);
   fHand

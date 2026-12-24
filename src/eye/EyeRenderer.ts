@@ -122,7 +122,19 @@ export function gazeIntoWindow(across: number, up: number): { x: number; y: numb
  * and to the window's side. Steep, so that the upper lid and the brow are in its way.
  */
 export const LIGHT_OVERHEAD = new THREE.Vector3(-0.1, 0.95, 0.28).normalize();
-export const MACHINE_LAMP = new THREE.Vector3(-0.68, -0.72, 0.1).normalize();
+/**
+ * Where the light on the eye comes from, in the eye's own picture: from above and well round to the
+ * picture's right, a little in front. It is not where any lamp in the room stands. The eye is lit to be
+ * looked at: so that the lid and the brow shade the top of it, the lower lid is lit, and one side of it
+ * falls away into shade.
+ */
+export const EYE_LIGHT = new THREE.Vector3(
+  Math.sin((50 * Math.PI) / 180) * Math.cos((25 * Math.PI) / 180),
+  Math.sin((25 * Math.PI) / 180),
+  Math.cos((50 * Math.PI) / 180) * Math.cos((25 * Math.PI) / 180),
+).normalize();
+/** And where what little light there is on its other side comes from: low on the picture's left. */
+const EYE_FILL_FROM = new THREE.Vector3(-0.85, 0.28, 0.6).normalize();
 
 /**
  * How much the scope takes in at its widest (zoom 1): at most this much up and down (half the
@@ -495,6 +507,10 @@ export class EyeRenderer {
       uFocus: { value: FOCUS_DEPTH },
       uBlur: { value: 0 },
       uFlare: { value: 1 },
+      uSideSoft: { value: new THREE.Vector4(11, 1.0, 1.6, 2.5) },
+      uPrintFlesh: { value: 0.5 },
+      uPrintCast: { value: new THREE.Vector4(0.6, 1.0, 0.93, 0.5) },
+      uPrintWash: { value: 0 },
       uTaps: { value: 18 },
       uReticle: { value: 1 },
       uIrisAt: { value: new THREE.Vector3() },
@@ -672,7 +688,7 @@ export class EyeRenderer {
       uSweepCol: { value: new THREE.Vector3() },
       uAmbient: { value: new THREE.Vector3(0.15, 0.19, 0.21) },
       uEmberCol: { value: new THREE.Vector3() },
-      uLampDir: { value: MACHINE_LAMP.clone() },
+      uLampDir: { value: EYE_LIGHT.clone() },
       uLampCol: { value: new THREE.Vector3() },
       uTopDir: { value: asTheLensHasIt(LIGHT_OVERHEAD.clone()) },
       uTopCol: { value: new THREE.Vector3() },
@@ -835,8 +851,8 @@ export class EyeRenderer {
     // more of their length is seen, and from above less. 1.16 is what it has always been, square on.)
     const up = THREE.MathUtils.degToRad(looksUp);
     (u.FROM_BELOW.value as THREE.Vector2).y = 1.16 * Math.max(0.4, Math.cos(up) + LASHES_STAND_OUT * Math.sin(up));
-    // (the machine's lamp is beside the lens, and goes where the lens goes)
-    (u.uLampDir.value as THREE.Vector3).copy(MACHINE_LAMP).applyMatrix3(u.uCam.value as THREE.Matrix3);
+    // (the light on the eye goes where the lens goes: it is the picture's light, not the room's)
+    (u.uLampDir.value as THREE.Vector3).copy(EYE_LIGHT).applyMatrix3(u.uCam.value as THREE.Matrix3);
   }
 
   /** Match the texture to how large the screen appears, so no pixels are wasted. */
@@ -877,6 +893,10 @@ export class EyeRenderer {
     u.uSweat.value = bio.sweat;
     // each beat arrives as a quick swell and a slower ebb
     u.uPulse.value = Math.exp(-6 * bio.heartPhase) * (1 - Math.exp(-40 * bio.heartPhase));
+    // (A shut lid faces the light square on, as the wet ball under it did not, and would flash out pale
+    // against the skin round it: the light is held down for the moment it is shut.)
+    const shut = Math.min(Math.max(bio.blink, 0), 1);
+    this.lidDims = 1 - 0.5 * shut * shut * (3 - 2 * shut);
     this.setLights(lights, frame.ember);
   }
 
@@ -1101,8 +1121,8 @@ export class EyeRenderer {
   /** Light the eye from the room's current lighting. ember: 0..1 glow of a cigarette. */
   setLights(light: LightState, ember: number): void {
     const u = this.uniforms;
-    // The cinematic eye is lit by the machine's lamp first, and the room only fills in its
-    // shadows: the window is a long way off and the lamp a hand away. (The window is as bright
+    // The cinematic eye is lit by its own soft light first (see EYE_LIGHT), and the room only fills in its
+    // shadows: the window is a long way off. (The window is as bright
     // as ever where the eye mirrors it; it is what it sheds on the face that is little.)
     const fill = this.fill;
     (u.uKeyCol.value as THREE.Vector3).set(1.3, 1.22, 1.1).multiplyScalar(light.key * fill);
@@ -1127,11 +1147,22 @@ export class EyeRenderer {
       sweepCol.y += onFace * police[1];
       sweepCol.z += onFace * police[2];
     }
+    // And on the side the light does not reach, a very little green-blue, steadily: it is all there is on that
+    // side of the eye. (It shares the passing flyer's light, as the police's beams do: the two are added,
+    // and come from between the two.)
+    if (this.softFill > 0) {
+      const was = 0.3 * sweepCol.x + 0.5 * sweepCol.y + 0.2 * sweepCol.z;
+      const is = this.softFill * (0.3 * 0.3 + 0.5 * 0.6 + 0.2 * 0.52);
+      sweepDir.multiplyScalar(was).addScaledVector(EYE_FILL_FROM, Math.max(is, 1e-4)).normalize();
+      sweepCol.x += 0.3 * this.softFill;
+      sweepCol.y += 0.6 * this.softFill;
+      sweepCol.z += 0.52 * this.softFill;
+    }
     (u.uAmbient.value as THREE.Vector3).fromArray(light.ambient).multiplyScalar(fill);
     (u.uEmberCol.value as THREE.Vector3).set(1.6, 0.62, 0.2).multiplyScalar(ember);
-    (u.uLampCol.value as THREE.Vector3).set(1.0, 0.86, 0.56).multiplyScalar(this.lamp);
-    // (the light overhead is the room's, cooler than the lamp, and steady)
-    (u.uTopCol.value as THREE.Vector3).set(0.82, 0.89, 1.0).multiplyScalar(this.overhead);
+    // (a cool light, white with blue in it; and the light overhead, much the same, and steady)
+    (u.uLampCol.value as THREE.Vector3).set(0.8, 0.92, 1.0).multiplyScalar(this.lamp * this.lidDims);
+    (u.uTopCol.value as THREE.Vector3).set(0.82, 0.89, 1.0).multiplyScalar(this.overhead * this.lidDims);
     u.uBlinds.value = light.blinds;
     u.uSweepX.value = light.sweepX;
   }
@@ -1180,10 +1211,17 @@ export class EyeRenderer {
    * each frame, so a darting eye or a blink is smeared; the lens is sharp at
    * one depth only; bright points flare.
    */
-  /** How bright the machine's own lamp is on the eye: 0 off, about 1 as built. Only the cinematic eye is lit by it. */
-  lamp = 2.4;
+  /**
+   * How bright the light on the eye is (see EYE_LIGHT): 0 off. It is a dim one. The eye is not lit hard from
+   * close by: most of what is on it comes down from overhead, soft, and this gives it its lit side.
+   */
+  lamp = 0.4;
   /** How bright the light over the subject's head is on the eye: 0 off. It is what throws the upper lid's shadow down the eye. */
-  overhead = 0.5;
+  overhead = 1;
+  /** How much green-blue light there is on the eye's other side, from low on the picture's left: 0 none. */
+  softFill = 0.07;
+  /** How much of the light is kept while the lid is shut (set each frame, from the blink). */
+  private lidDims = 1;
   /**
    * How much of the room's own light (the window's, and the glow of the room) falls on the
    * cinematic eye beside the lamp's: 1 as much as the room has, less to leave the lamp the

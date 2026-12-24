@@ -38,11 +38,15 @@ describe("the scope's picture", () => {
     expect(scopeFragment).toContain('col *= mix(0.02, 1.0, smoothstep(1.32, 0.52, r));');
   });
 
-  it('looks at an eye lit by one lamp, with the room filling its shadows in very little', () => {
+  it('looks at an eye lit softly, from overhead and one side, with the room filling its shadows in very little', () => {
     const eye = new EyeRenderer();
-    // the lamp is the light; the light overhead and the room's fill are a fraction of it (they were most of it between them)
-    expect(eye.lamp).toBeGreaterThan(2);
-    expect(eye.overhead).toBeLessThan(0.3 * eye.lamp);
+    // no hard lamp close by: the light from the side is a dim one, less than what comes down from overhead,
+    // and there is a very little on the other side of the eye (it was one lamp, six times as bright, and warm)
+    expect(eye.lamp).toBeLessThan(0.6);
+    expect(eye.lamp).toBeGreaterThan(0.2);
+    expect(eye.overhead).toBeGreaterThan(eye.lamp);
+    expect(eye.softFill).toBeGreaterThan(0.03);
+    expect(eye.softFill).toBeLessThan(0.3 * eye.lamp);
     expect(eye.fill).toBeLessThan(0.1);
     expect(eye.fill).toBeGreaterThan(0.03); // (not nothing: the dark side of the face is still a face)
     // shadows on the face are deep: what the brow and nose keep off, what the face's own roundness keeps off the lamp, what a lid throws
@@ -53,6 +57,9 @@ describe("the scope's picture", () => {
     // and the lamp's pool is tight: beyond it there is next to nothing
     expect(kept(/const float LAMP_POOL = ([\d.]+);/)).toBeLessThan(1.15);
     expect(kept(/return ([\d.]+) \+ skirt \+ 1\.5 \* pool/)).toBeLessThan(0.02);
+    // the print is the opening's: soft away from the iris, and green-blue in its shadows and middle tones
+    expect(scopeFragment).toContain('return min(abs(depth - uFocus) * uBlur * uSideSoft.z + sideSoft, 26.0);');
+    expect(scopeFragment).toContain('uPrintCast.rgb, uPrintCast.a * (1.0 - smoothstep(0.35, 0.9, lum))');
     // but it still takes in the lids, where the flickers the examiner is watching for are (they are within 0.7 of its middle)
     expect(Math.exp(-(0.7 * 0.7) / kept(/const float LAMP_POOL = ([\d.]+);/) ** 2)).toBeGreaterThan(0.6);
   });

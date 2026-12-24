@@ -50,6 +50,11 @@ uniform vec2  uTexel;     // size of one pixel of the picture
 uniform float uFocus;     // the depth that is sharp
 uniform float uBlur;      // pixels of blur for each unit of depth away from it (0: everything sharp)
 uniform float uFlare;
+uniform vec4  uSideSoft;  // how soft the picture goes away from the iris: by how many dots at most; from how many of the iris's own radii out it begins; how much more it blurs by depth; and by how many radii it is at its most
+uniform float uPrintFlesh; // how far what is dark and red in the picture is taken back toward the colour of skin
+uniform vec4  uPrintCast;  // the print's cast: what its shadows and middle tones are multiplied by, and how much of that there is
+uniform float uPrintWash;  // how washed out the print is: its blacks lifted
+float sideSoft = 0.0;
 uniform int   uTaps;      // how many samples the blur is built from
 // The reticle: what the machine draws over the picture for whoever is at the eyepiece (see main).
 uniform float uReticle;   // 0 not shown .. 1 shown
@@ -191,7 +196,9 @@ vec2 reticle(vec2 v, float px) {
 
 // Radius, in pixels, of the disc a point at this depth is smeared into.
 float blurAt(float depth) {
-  return min(abs(depth - uFocus) * uBlur, 26.0);
+  // (the lens is sharp on the iris and nowhere else: away from it, toward the corners of the eye, the picture
+  // goes soft, more than the depth of things there would make it by itself)
+  return min(abs(depth - uFocus) * uBlur * uSideSoft.z + sideSoft, 26.0);
 }
 
 // The picture as the lens forms it: rgb, and in alpha the blur at this point.
@@ -228,6 +235,7 @@ void main() {
   vec2 c0 = 0.5 + 0.5 * uCentre / half_;
   vec2 d = vUv - c0;
 
+  sideSoft = uSideSoft.x * smoothstep(uSideSoft.y, uSideSoft.w, length((vUv * 2.0 - 1.0) * half_ - uCentre - uIrisAt.xy) / max(uIrisAt.z, 1e-3));
   vec4 lensed = focused(vUv);
   vec3 col = lensed.rgb;
 
@@ -259,6 +267,12 @@ void main() {
 
   // the eyepiece: a dark surround, and it closes in well before the edge
   col *= mix(0.02, 1.0, smoothstep(1.32, 0.52, r));
+  // The skin: lit as dimly as this, it comes out a deep red, all of it the light that goes through flesh.
+  // What is dark and red in the picture is taken back toward the colour of skin.
+  { float lum = dot(col, vec3(0.3, 0.55, 0.15)); float red = clamp((col.r - max(col.g, col.b)) / max(col.r, 1e-3), 0.0, 1.0); col = mix(col, lum * vec3(1.3, 0.94, 0.78), uPrintFlesh * red * (1.0 - smoothstep(0.3, 0.6, lum))); }
+  // And the print's own cast: its shadows and its middle tones are green-blue, and only its lights are left
+  // white; and it can be washed out, its blacks lifted.
+  { float lum = dot(col, vec3(0.3, 0.55, 0.15)); col *= mix(vec3(1.0), uPrintCast.rgb, uPrintCast.a * (1.0 - smoothstep(0.35, 0.9, lum))); col = mix(col, 0.86 * col + vec3(0.028, 0.05, 0.047), uPrintWash); }
 
   // the reticle, if it is switched on: the machine's own light, laid over the picture
   if (uReticle > 0.002) {

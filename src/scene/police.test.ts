@@ -172,6 +172,9 @@ describe("the police's roof lamps, in the room", () => {
 
   it('light the face in the scope, in their colour, from where the flyer is', () => {
     const eye = new EyeRenderer();
+    // (the little green-blue that is always on the eye's far side comes by the same light: it is put out
+    // here, so that what is measured is the police's alone)
+    eye.softFill = 0;
     const rig = new LightRig(seededRng(3));
     rig.update(1 / 60);
     const lit = (police: [number, number, number], from: [number, number, number]) => {

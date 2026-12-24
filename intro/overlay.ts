@@ -95,22 +95,8 @@ export function centredForTheOpening(scopeFragment: string): string {
   shader = swapped(
     shader,
     'uniform float uExposure;',
-    'uniform float uExposure;\nuniform vec2 uIntroEdge;\nuniform vec4 uIntroSoft;\nuniform float uIntroFlesh;\nuniform vec4 uIntroCast;\nuniform float uIntroWash;\nfloat introSide = 0.0;',
+    'uniform float uExposure;\nuniform vec2 uIntroEdge;',
     'the exposure',
-  );
-  // The lens is sharp on the iris and nowhere else: away from it, toward the corners of the eye, the
-  // picture goes soft, more than the depth of things there would make it by itself.
-  shader = swapped(
-    shader,
-    'return min(abs(depth - uFocus) * uBlur, 26.0);',
-    'return min(abs(depth - uFocus) * uBlur * uIntroSoft.z + introSide, 26.0);',
-    'how the lens blurs',
-  );
-  shader = swapped(
-    shader,
-    'vec4 lensed = focused(vUv);',
-    'introSide = uIntroSoft.x * smoothstep(uIntroSoft.y, uIntroSoft.w, length(v - uIrisAt.xy - uCentre) / max(uIrisAt.z, 1e-3));\n  vec4 lensed = focused(vUv);',
-    'where the lens forms its picture',
   );
   shader = swapped(
     shader,
@@ -119,15 +105,12 @@ export function centredForTheOpening(scopeFragment: string): string {
     "the eyepiece's place",
   );
   shader = swapped(shader, 'vec2 c0 = 0.5 + 0.5 * uCentre / half_;', 'vec2 c0 = vec2(0.5);', "the eyepiece's middle");
-  shader = swapped(
+  // (The print itself, its softness away from the iris, its cast and what it does for the skin, is the
+  // game's own as it stands: it was worked out here, and has been taken into the game.)
+  return swapped(
     shader,
     'col *= mix(0.02, 1.0, smoothstep(1.32, 0.52, r));',
-    // (After that, the print's own cast: its shadows and its middle tones are green-blue, as the film's
-    // are, and only its lights are left white; and it can be washed out, its blacks lifted.)
-    // (and the skin: lit as dimly as this, the game's skin comes out a deep red, all of it the light that
-    // goes through flesh. What is dark and red in the picture is taken back toward the colour of skin.)
-    'col *= mix(0.02, 1.0, smoothstep(uIntroEdge.x, uIntroEdge.y, length(v / half_)));\n  { float lum = dot(col, vec3(0.3, 0.55, 0.15)); float red = clamp((col.r - max(col.g, col.b)) / max(col.r, 1e-3), 0.0, 1.0); col = mix(col, lum * vec3(1.3, 0.94, 0.78), uIntroFlesh * red * (1.0 - smoothstep(0.3, 0.6, lum))); }\n  { float lum = dot(col, vec3(0.3, 0.55, 0.15)); col *= mix(vec3(1.0), uIntroCast.rgb, uIntroCast.a * (1.0 - smoothstep(0.35, 0.9, lum))); col = mix(col, 0.86 * col + vec3(0.028, 0.05, 0.047), uIntroWash); }',
+    'col *= mix(0.02, 1.0, smoothstep(uIntroEdge.x, uIntroEdge.y, length(v / half_)));',
     "the eyepiece's dark surround",
   );
-  return shader;
 }
