@@ -4,7 +4,7 @@ import type { Biometrics } from '../src/sim/SubjectSim';
 import type { LightState } from '../src/scene/LightRig';
 import { compileMaterials, materialsOf } from '../src/scene/warmUp';
 import { said, shaderWeight, whenBuilt } from '../src/scene/loading';
-import { CityViewer, FACE, FlierView, Flight, LOOP } from './city';
+import { CityViewer, FACE, FlierView, Flight, LOOP, type FlareKind } from './city';
 import { centredForTheOpening, gentlerStrands, layingTheCityOver, pigmentedFloor } from './overlay';
 import { anatomyOf, growIris, type IrisAnatomy } from './iris';
 
@@ -60,6 +60,8 @@ import { anatomyOf, growIris, type IrisAnatomy } from './iris';
 //   &exposure=1.25 how long the film is exposed
 //   &flare=0.2     how much the lens draws a bright point out sideways
 //   &react=0       how much the eye answers the fires (their light on it, and its pupil): none, as in the film
+//   &stir=1        how much the head and the eye stir, as a living one's do (breathing, swaying, the eye's small
+//                  steps): 0 is none of it, 2 twice as much
 //
 //   the city over it
 //   &gain=3        how bright it is laid over the eye
@@ -74,6 +76,7 @@ import { anatomyOf, growIris, type IrisAnatomy } from './iris';
 //   &wet=0.3       how much of the city the wet of the eye mirrors
 //   &lamps=2       how big the city's lamps are drawn, to what they are
 //   &reach=20      how far off a stack can be and still throw up its fire
+//   &flierreach=60 and how far off in the flier's own view, which looks a long way further than the eye mirrors
 //   &height=4      how high the eye flies (the tall stacks are about 1): above the fires, so that looking down it sees them
 //   &loop=45       how long the flight takes to come round again, in seconds: longer is slower
 //   &face=1024     how finely the city is drawn
@@ -125,13 +128,59 @@ function frameThePicture(): void {
 frameThePicture();
 window.addEventListener('resize', frameThePicture);
 
+// How the tall stacks' fires are drawn: by one of the ways in the flare folder, each a file there that gives
+// a makeFlare. Left to itself, by `volume`: burning gas followed as a fluid in three dimensions as the page
+// starts, and looked through. Another can be named in the address (?flares=sheet), and ?flares=noise is the
+// city's own fires of noise, with nothing followed at all: which is also what is fallen back on if a kind
+// cannot be made on this card. (Fetched by its name as it stands, so that a file put there a moment ago is
+// found without the server being started again.)
+interface FlareFile {
+  makeFlare: (with_: THREE.WebGLRenderer) => FlareKind | Promise<FlareKind>;
+}
+const FLARES = asked.get('flares') ?? 'volume';
+/** The ways of drawing the flares that F goes round. */
+const FLARE_KINDS = ['volume', 'sheet', 'noise'];
+let flare: FlareKind | undefined;
+if (FLARES !== 'noise' && /^[\w-]+$/.test(FLARES)) {
+  try {
+    const file = (await import(/* @vite-ignore */ `./flare/${FLARES}.ts`)) as FlareFile;
+    flare = await file.makeFlare(renderer);
+  } catch (wrong) {
+    console.error(`the flare "${FLARES}" could not be made: ${String(wrong)}`);
+  }
+}
+
 const flight = new Flight(
   Math.round(figure('face', FACE)),
   SECONDS,
   figure('lamps', asked.has('city') ? 1 : 2),
   figure('height', 4),
   figure('reach', 20),
+  flare,
 );
+// (And if the card will not build the flare's own shader when it first comes to draw with it, the fires go
+// back to the city's noise. Any other shader that will not build is told of as it always was.)
+if (flare) {
+  const heard = renderer.debug.onShaderError;
+  renderer.debug.onShaderError = (context, program, vertex, fragment) => {
+    if (flight.flared && (context.getShaderSource(fragment) ?? '').includes('HOST_SMOKE')) {
+      console.error(
+        `the flare "${FLARES}" would not build on this card, so the fires are the city's own: ` +
+          `${context.getProgramInfoLog(program) ?? ''} ${context.getShaderInfoLog(fragment) ?? ''}`,
+      );
+      flight.ownFires();
+    } else if (heard) {
+      heard(context, program, vertex, fragment);
+    } else {
+      console.error(
+        `a shader would not build: ${context.getProgramInfoLog(program) ?? ''} ` +
+          `${context.getShaderInfoLog(vertex) ?? ''} ${context.getShaderInfoLog(fragment) ?? ''}`,
+      );
+    }
+  };
+}
+// (&through=0.4 holds every thrown fire at that moment of its life: for looking at one)
+flight.forced = asked.has('through') ? figure('through', 0) : undefined;
 const began = performance.now();
 /** The time, in seconds: from the address if one is given there (for a still of one moment), or as it passes. */
 const HELD = asked.has('at') ? figure('at', 0) : undefined;
@@ -145,6 +194,14 @@ window.addEventListener('keydown', (pressed) => {
   if (pressed.code === 'KeyS') viewing.flier = !viewing.flier;
   // (and L puts every light out and lets plain daylight in, for looking at what is built)
   if (pressed.code === 'KeyL') flight.plain = !flight.plain;
+  // (and F goes on to the next way of drawing the flares: each is made as the page starts, so the page starts again)
+  if (pressed.code === 'KeyF') {
+    const next = FLARE_KINDS[(FLARE_KINDS.indexOf(FLARES) + 1) % FLARE_KINDS.length] ?? 'volume';
+    const to = new URL(location.href);
+    to.searchParams.set('flares', next);
+    to.searchParams.set('view', viewing.flier ? 'flier' : 'eye');
+    location.href = to.href;
+  }
   // (- and = slow the flight and quicken it, by a quarter at a time)
   if (pressed.code === 'Minus') flying.pace = Math.max(flying.pace / 1.25, 0.01);
   if (pressed.code === 'Equal') flying.pace = Math.min(flying.pace * 1.25, 4);
@@ -473,18 +530,77 @@ function showTheEye(): void {
   /** (for a still: how far shut to hold it, whatever the moment) */
   const FORCED_BLINK = asked.has('blink') ? figure('blink', 0) : undefined;
 
+  // A living head is never still, nor the eye in it. The head rises and falls a very little with each breath
+  // and sways, slowly, by less than a hair's breadth of the picture; and the eye, held on what it is looking
+  // at, comes back to it in tiny quick steps, one or so in every second, no two alike. All of it is small: it
+  // is felt more than it is seen. (And all of it comes round with the flight's turn: so many breaths, so many
+  // sways and the same steps, every turn.)
+  const STIR = figure('stir', 1);
+  const FLIER_REACH = figure('flierreach', 60);
+  const BREATHS = Math.max(1, Math.round((SECONDS * 14) / 60));
+  /** The eye's small steps: when each is (seconds into the turn), and where it leaves the eye, across and up. */
+  const steps: { at: number; x: number; y: number }[] = [];
+  {
+    const own = (k: number, n: number) => Math.abs(Math.sin(k * 12.9898 + n * 78.233) * 43758.5453) % 1;
+    const count = Math.max(2, Math.round(SECONDS / 1.3));
+    for (let k = 0; k < count; k++) {
+      const round = own(k, 3) * Math.PI * 2;
+      // (more across than up, as an eye's are; and one in six of them a good deal bigger than the rest)
+      const far = (0.003 + 0.005 * own(k, 4)) * (own(k, 6) > 0.84 ? 2.2 : 1);
+      steps.push({
+        at: ((k + 0.5 + 0.7 * (own(k, 5) - 0.5)) * SECONDS) / count,
+        x: far * Math.cos(round),
+        y: 0.6 * far * Math.sin(round),
+      });
+    }
+  }
+  /** How long a step takes: a fortieth of a second or so, and the eye is there. */
+  const STEP_TAKES = 0.03;
+  const minJerk = (u: number) => u * u * u * (10 + u * (-15 + 6 * u));
+  /** Where the eye's steps have left it at this moment of the turn. */
+  const steppedTo = (seconds: number) => {
+    let latest = steps.length - 1;
+    steps.forEach((step, k) => {
+      if (step.at <= seconds) latest = k;
+    });
+    const to = steps[latest] ?? { at: 0, x: 0, y: 0 };
+    const from = steps[(latest + steps.length - 1) % steps.length] ?? to;
+    const since = (((seconds - to.at) % SECONDS) + SECONDS) % SECONDS;
+    const gone = minJerk(Math.min(since / STEP_TAKES, 1));
+    return { x: from.x + (to.x - from.x) * gone, y: from.y + (to.y - from.y) * gone };
+  };
+
   let last = clock();
   let fireOnEye = 0;
   function frame(): void {
     const time = clock();
     const dt = Math.min(Math.max(time - last, 0), 0.1);
     last = time;
-    flight.update(renderer, time, heldBack(time));
+    // (the picture round the eye is drawn only while the eye is what is shown)
+    flight.throws = viewing.flier ? FLIER_REACH : flight.sees;
+    flight.update(renderer, time, heldBack(time), !viewing.flier);
     // The eye is held on what is ahead of it, as a living eye is: never quite still. (It wanders a
     // whole number of times in a turn of the flight, so as to be where it was when that comes round.)
     const turn = flight.phase * Math.PI * 2;
-    bio.gazeX = 0.012 * Math.sin(turn * 3) + 0.004 * Math.sin(turn * 17 + 1);
-    bio.gazeY = 0.01 * Math.sin(turn * 2 + 1.3);
+    // The head: in with a breath over a third of its time and out over the rest, lifted a little by it and
+    // brought a touch nearer; and swaying, three slow ways at once.
+    const breathing = (flight.phase * BREATHS) % 1;
+    bio.respRate = (BREATHS * 60) / SECONDS;
+    bio.breath =
+      breathing < 0.38
+        ? 0.5 - 0.5 * Math.cos((Math.PI * breathing) / 0.38)
+        : 0.5 + 0.5 * Math.cos((Math.PI * (breathing - 0.38)) / 0.62);
+    bio.headX =
+      STIR * (0.0045 * Math.sin(turn * 4 + 0.7) + 0.0025 * Math.sin(turn * 9 + 2.1) + 0.001 * Math.sin(turn * 19 + 4));
+    bio.headY =
+      STIR * (0.003 * Math.sin(turn * 5 + 1.9) + 0.0015 * Math.sin(turn * 11 + 0.4) + 0.006 * (bio.breath - 0.5));
+    bio.headScale = 1 + STIR * (0.0015 * Math.sin(turn * 3 + 2.6) + 0.002 * (bio.breath - 0.5));
+    bio.headRoll = STIR * (0.0012 * Math.sin(turn * 4 + 1.1) + 0.0006 * Math.sin(turn * 7 + 3.3));
+    // The eye: wandering as it did, stepping as an eye does, and giving back a part of what the head has
+    // moved, so that it stays on what it is looking at while the lids and the skin go by it.
+    const stepped = steppedTo(flight.phase * SECONDS);
+    bio.gazeX = 0.012 * Math.sin(turn * 3) + 0.004 * Math.sin(turn * 17 + 1) + STIR * stepped.x - 0.35 * bio.headX;
+    bio.gazeY = 0.01 * Math.sin(turn * 2 + 1.3) + STIR * stepped.y - 0.35 * bio.headY;
     bio.heartPhase = (flight.phase * SECONDS * (bio.bpm / 60)) % 1;
     // (only if asked: the pupil closes a little to each fire, and is slow to open again; and the fire lights the eye)
     fireOnEye += (flight.glow - fireOnEye) * (1 - Math.exp(-dt / (flight.glow > fireOnEye ? 0.18 : 0.9)));

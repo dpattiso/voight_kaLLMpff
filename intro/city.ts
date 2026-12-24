@@ -1033,6 +1033,7 @@ varying vec3 vAt;
 varying vec3 vFaces;
 uniform vec3 uEye;
 uniform float uSees;
+uniform float uThrows;
 uniform float uFlier;
 uniform float uPlain;
 uniform float uLampLight;      // how brightly the city's lamps light what is built beside them
@@ -1061,7 +1062,7 @@ void main() {
   // (a fire lights what stands up, not the flat of the yard under it)
   float stands = 1.0 - 0.92 * max(n.y, 0.0) * (1.0 - smoothstep(0.01, 0.07, vAt.y));
   // (nor anything so far off that its stack's fire is not thrown up at all)
-  stands *= 1.0 - smoothstep(uSees, uSees + 6.0, length(vAt - uEye));
+  stands *= 1.0 - smoothstep(uThrows, uThrows + 6.0, length(vAt - uEye));
   for (int i = 0; i < FIRES; i++) {
     vec3 to = vec3(uFires[i].x - vAt.x, uFires[i].y - vAt.y, -alongFrom(vAt.z, uFires[i].z));
     float far2 = dot(to, to);
@@ -1154,8 +1155,11 @@ varying vec2 vF;
 // Smoothed, they come out a hair different at every dot, and a hash makes a great deal of a hair.)
 flat varying vec4 vLook;
 flat varying vec2 vNow;
+flat varying vec3 vToward;
+flat varying float vDots;
 varying float vClear;
 uniform float uSees;
+uniform float uDots;
 ${shared}
 // the wind: it carries the top of every fire the same way, whichever side it is seen from
 const vec3 WIND = vec3(0.26, 0.0, -0.12);
@@ -1169,6 +1173,9 @@ void main() {
   vF = f;
   vLook = aLook;
   vNow = aNow;
+  // (which way the burner lies from the eye, and how many dots of the picture one of the fire's own sizes covers)
+  vToward = -normalize(toEye);
+  vDots = uDots * aLook.x / max(length(toEye), 0.01);
   vClear = exp(-length(toEye) * HAZE * 0.7) * (1.0 - 0.8 * smoothstep(22.0, 75.0, length(toEye)));
   // (the flames that are always there are small things, and not seen from far off)
   if (aLook.z > 0.5) vClear *= 1.0 - smoothstep(uSees, uSees + 8.0, length(toEye));
@@ -1177,56 +1184,33 @@ void main() {
   if (aLook.z < 0.5 && aNow.x >= 1.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
 }
 `;
-const fireFragment = /* glsl */ `
-precision highp float;
-varying vec2 vF;
-// (a fire's own numbers are the same all over its card: handed on as they are, not smoothed across it.
-// Smoothed, they come out a hair different at every dot, and a hash makes a great deal of a hair.)
-flat varying vec4 vLook;
-flat varying vec2 vNow;
-varying float vClear;
-uniform float uPhase;
-uniform float uPlain;
-uniform float uFlier;
-${shared}
-float pn(vec2 p) { return noiseAgain(p, 16.0); }
-float fbm(vec2 p) { return 0.55 * pn(p) + 0.29 * pn(p * 2.0 + vec2(7.0, 3.0)) + 0.16 * pn(p * 4.0 + vec2(19.0, 5.0)); }
-
-// (red where it is thin and cooling, orange in its body, yellow at its heart, and all but white where it is hottest)
-vec3 glowOf(float heat) {
-  return vec3(1.0, 0.13, 0.025) * 1.2 * smoothstep(0.0, 0.32, heat)
-       + vec3(1.0, 0.4, 0.07) * 2.6 * smoothstep(0.18, 0.72, heat)
-       + vec3(1.0, 0.78, 0.4) * 3.8 * smoothstep(0.62, 1.25, heat)
-       + vec3(1.0, 0.94, 0.78) * 3.0 * smoothstep(1.15, 1.9, heat);
+/**
+ * A way of drawing the fire a tall stack throws up. The rest of the fire's shader is the same whichever is
+ * used: this is the part that says what the fire looks like at a place on its card.
+ *
+ * glsl must define `vec4 thrown(vec2 at, float seed, float through, float burn)`: at is the place on the card,
+ * across (x, nought on the stack's axis) and up (y, nought at the burner), in the fire's own sizes, the card
+ * running from -4 to 4 across and from -0.6 to 6.6 up; seed is the fire's own number, the same all over its card;
+ * through is how far through its life it is (0 just lit .. 1 gone); burn is how hard the burner is burning
+ * (0..1). It gives back the light it sends (rgb, already multiplied by how much there is of it) and how much it
+ * hides of what is behind it (a). It may use anything declared above it in the fire's shader (uPhase, uFlier,
+ * hash1, hash2, noiseAgain, pn, fbm, glowOf, n3, billows, fbm3; and two things that are the same all over the
+ * card: vToward, the way the burner lies from the eye in the world, and vDots, how many dots of the picture
+ * one of the fire's own sizes covers) and may declare uniforms of its own, whose values it hands over in
+ * `uniforms`. The cards are drawn the farthest first.
+ */
+export interface FlareKind {
+  glsl: string;
+  uniforms?: Record<string, THREE.IUniform>;
+  /**
+   * True if thrown() sees to its own smoke. Otherwise the fire's shader adds a little brown light wherever the
+   * fire hides what is behind it (in proportion to a), which is right for the noise and wrong for black soot.
+   */
+  ownSmoke?: boolean;
 }
 
-// Noise through a solid, the same again every sixteen cells up it.
-float n3(vec3 p) {
-  vec3 i = floor(p), f = fract(p);
-  f = f * f * (3.0 - 2.0 * f);
-  float y0 = mod(i.y, 16.0), y1 = mod(i.y + 1.0, 16.0);
-  vec2 a = vec2(37.0, 17.0) * i.z, b = vec2(37.0, 17.0) * (i.z + 1.0);
-  float near = mix(mix(hash2(vec2(i.x, y0) + a), hash2(vec2(i.x + 1.0, y0) + a), f.x), mix(hash2(vec2(i.x, y1) + a), hash2(vec2(i.x + 1.0, y1) + a), f.x), f.y);
-  float far = mix(mix(hash2(vec2(i.x, y0) + b), hash2(vec2(i.x + 1.0, y0) + b), f.x), mix(hash2(vec2(i.x, y1) + b), hash2(vec2(i.x + 1.0, y1) + b), f.x), f.y);
-  return mix(near, far, f.z);
-}
-// How near a place in a solid is to the heart of the cell it is in: 1 at the heart, falling away to the
-// walls between one cell and the next. (It is what gives a cloud of burning gas its round heads, packed
-// against one another with a crease between each and its neighbours, like a cauliflower's.)
-float billows(vec3 p) {
-  vec3 i = floor(p - 0.5), f = p - i;
-  float nearest = 9.0;
-  for (int z = 0; z < 2; z++) for (int y = 0; y < 2; y++) for (int x = 0; x < 2; x++) {
-    vec3 g = vec3(float(x), float(y), float(z));
-    vec3 cell = i + g;
-    vec2 key = vec2(cell.x, mod(cell.y, 16.0)) + vec2(37.0, 17.0) * cell.z;
-    vec3 heart = g + vec3(hash2(key), hash2(key + 11.3), hash2(key + 23.7));
-    nearest = min(nearest, length(f - heart));
-  }
-  return 1.0 - clamp(nearest / 0.9, 0.0, 1.0);
-}
-float fbm3(vec3 p) { return 0.5 * n3(p) + 0.3 * n3(p * 2.0 + vec3(5.0, 3.0, 9.0)) + 0.2 * n3(p * 4.0 + vec3(11.0, 7.0, 2.0)); }
-
+/** The fire as noise makes it: a column of billowing gas, followed through a step at a time. */
+const thrownOfNoise = /* glsl */ `
 // A ball of fire thrown up off a stack: it climbs through its burning, swelling and rolling over on
 // itself as it goes, drawing a stem of flame up after it; and by the end it is smoke.
 //
@@ -1330,6 +1314,62 @@ vec4 thrown(vec2 at, float seed, float through, float burn) {
   return vec4((lit + air * clear), 1.0 - clear) * vec4(vec3(last), last);
 }
 
+`;
+
+const fireFragmentWith = (thrown: string, ownSmoke: boolean) => /* glsl */ `
+#define HOST_SMOKE ${ownSmoke ? '0.0' : '1.0'}
+precision highp float;
+varying vec2 vF;
+// (a fire's own numbers are the same all over its card: handed on as they are, not smoothed across it.
+// Smoothed, they come out a hair different at every dot, and a hash makes a great deal of a hair.)
+flat varying vec4 vLook;
+flat varying vec2 vNow;
+flat varying vec3 vToward;
+flat varying float vDots;
+varying float vClear;
+uniform float uPhase;
+uniform float uPlain;
+uniform float uFlier;
+${shared}
+float pn(vec2 p) { return noiseAgain(p, 16.0); }
+float fbm(vec2 p) { return 0.55 * pn(p) + 0.29 * pn(p * 2.0 + vec2(7.0, 3.0)) + 0.16 * pn(p * 4.0 + vec2(19.0, 5.0)); }
+
+// (red where it is thin and cooling, orange in its body, yellow at its heart, and all but white where it is hottest)
+vec3 glowOf(float heat) {
+  return vec3(1.0, 0.13, 0.025) * 1.2 * smoothstep(0.0, 0.32, heat)
+       + vec3(1.0, 0.4, 0.07) * 2.6 * smoothstep(0.18, 0.72, heat)
+       + vec3(1.0, 0.78, 0.4) * 3.8 * smoothstep(0.62, 1.25, heat)
+       + vec3(1.0, 0.94, 0.78) * 3.0 * smoothstep(1.15, 1.9, heat);
+}
+
+// Noise through a solid, the same again every sixteen cells up it.
+float n3(vec3 p) {
+  vec3 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  float y0 = mod(i.y, 16.0), y1 = mod(i.y + 1.0, 16.0);
+  vec2 a = vec2(37.0, 17.0) * i.z, b = vec2(37.0, 17.0) * (i.z + 1.0);
+  float near = mix(mix(hash2(vec2(i.x, y0) + a), hash2(vec2(i.x + 1.0, y0) + a), f.x), mix(hash2(vec2(i.x, y1) + a), hash2(vec2(i.x + 1.0, y1) + a), f.x), f.y);
+  float far = mix(mix(hash2(vec2(i.x, y0) + b), hash2(vec2(i.x + 1.0, y0) + b), f.x), mix(hash2(vec2(i.x, y1) + b), hash2(vec2(i.x + 1.0, y1) + b), f.x), f.y);
+  return mix(near, far, f.z);
+}
+// How near a place in a solid is to the heart of the cell it is in: 1 at the heart, falling away to the
+// walls between one cell and the next. (It is what gives a cloud of burning gas its round heads, packed
+// against one another with a crease between each and its neighbours, like a cauliflower's.)
+float billows(vec3 p) {
+  vec3 i = floor(p - 0.5), f = p - i;
+  float nearest = 9.0;
+  for (int z = 0; z < 2; z++) for (int y = 0; y < 2; y++) for (int x = 0; x < 2; x++) {
+    vec3 g = vec3(float(x), float(y), float(z));
+    vec3 cell = i + g;
+    vec2 key = vec2(cell.x, mod(cell.y, 16.0)) + vec2(37.0, 17.0) * cell.z;
+    vec3 heart = g + vec3(hash2(key), hash2(key + 11.3), hash2(key + 23.7));
+    nearest = min(nearest, length(f - heart));
+  }
+  return 1.0 - clamp(nearest / 0.9, 0.0, 1.0);
+}
+float fbm3(vec3 p) { return 0.5 * n3(p) + 0.3 * n3(p * 2.0 + vec3(5.0, 3.0, 9.0)) + 0.2 * n3(p * 4.0 + vec3(11.0, 7.0, 2.0)); }
+
+${thrown}
 // A flame that is always there: a tongue of it, blown over and torn.
 vec4 standing(vec2 f, float seed) {
   // (each in its own time: one flickers faster than the next, and none begins where another does)
@@ -1347,8 +1387,13 @@ vec4 standing(vec2 f, float seed) {
 }
 
 void main() {
-  vec4 f = vLook.z < 0.5 ? thrown(vF, vLook.y, vNow.x, vNow.y) : vLook.z < 1.5 ? standing(vF, vLook.y) : vec4(vec3(0.03, 0.016, 0.009) * exp(-dot(vF - vec2(0.0, 2.2), (vF - vec2(0.0, 2.2)) * vec2(1.0, 0.55)) / 1.6), 0.0);
-  vec3 smoke = vec3(0.035, 0.022, 0.015) + vec3(0.5, 0.2, 0.06) * 0.1 * vNow.y;
+  // (a branch, and not a choice between three: so that a card of one kind does not pay for the others)
+  vec4 f;
+  if (vLook.z < 0.5) f = thrown(vF, vLook.y, vNow.x, vNow.y);
+  else if (vLook.z < 1.5) f = standing(vF, vLook.y);
+  else f = vec4(vec3(0.03, 0.016, 0.009) * exp(-dot(vF - vec2(0.0, 2.2), (vF - vec2(0.0, 2.2)) * vec2(1.0, 0.55)) / 1.6), 0.0);
+  // (what hides is smoke, and has a little light of its own; unless the fire's kind sees to its own smoke)
+  vec3 smoke = (vec3(0.035, 0.022, 0.015) + vec3(0.5, 0.2, 0.06) * 0.1 * vNow.y) * (vLook.z < 0.5 ? HOST_SMOKE : 1.0);
   gl_FragColor = vec4((f.rgb + smoke * f.a) * vClear, f.a * vClear) * (1.0 - uPlain);
 }
 `;
@@ -1364,6 +1409,8 @@ export class Flight {
   glow = 0;
   /** And which side most of it is on: -1 the eye's left .. 1 its right. */
   glowSide = 0;
+  /** Hold every thrown fire at this moment of its life (0 just lit .. 1 gone), whatever the time: for looking at one. */
+  forced: number | undefined;
   /** How many things it is built of, for the curious. */
   readonly built: { solids: number; lamps: number; fires: number };
   private readonly camera: THREE.CubeCamera;
@@ -1371,14 +1418,25 @@ export class Flight {
   /** How many dots a thing one unit across covers at one unit off, in whatever picture is being drawn: the lamps are sized by it. */
   private readonly dots = { value: 512 };
   private readonly fires: Fire[];
+  /** What the fires' cards are drawn with; and whether that is by a kind of flare handed in, and not by the city's own noise. */
+  private burning: THREE.ShaderMaterial | undefined;
+  flared = false;
   private readonly now: THREE.InstancedBufferAttribute;
+  private readonly bases: THREE.InstancedBufferAttribute;
+  private readonly looks: THREE.InstancedBufferAttribute;
+  /** Every fire's numbers in the order they were laid down, and the order they are drawn in now (farthest first). */
+  private readonly laid: { base: Float32Array; look: Float32Array; now: Float32Array; order: number[] };
+  private readonly far: Float32Array;
   /** For each fire, in each place it stands: whether the ball it is throwing up now is one that is seen. And how old each fire's was, last time. */
   private readonly shown: Uint8Array;
   private readonly lastAge: Float32Array;
+  /** Set when how far a stack may be and still throw is changed: which fires are seen is then settled afresh, all at once. */
+  private resettle = false;
   private readonly shared: {
     uPhase: THREE.IUniform<number>;
     uBig: THREE.IUniform<number>;
     uSees: THREE.IUniform<number>;
+    uThrows: THREE.IUniform<number>;
     uFlier: THREE.IUniform<number>;
     uBolt: THREE.IUniform<THREE.Vector3>;
     uPlain: THREE.IUniform<number>;
@@ -1391,7 +1449,7 @@ export class Flight {
    * face: how many dots across each face of the picture. seconds: how long a turn takes. big: how big
    * the lamps are drawn, to what they are (laid over an eye the picture is small, and a lamp its true size is lost).
    * height: how high the eye flies (the tall stacks are about 1). sees: how far off a stack can be and
-   * still throw up its fire.
+   * still throw up its fire. flare: how those fires are drawn, if not as the noise draws them (see FlareKind).
    */
   constructor(
     face = FACE,
@@ -1399,6 +1457,7 @@ export class Flight {
     big = 1,
     readonly height = 1,
     readonly sees: number = CITY.sees,
+    flare?: FlareKind,
   ) {
     this.target = new THREE.WebGLCubeRenderTarget(face, {
       type: THREE.HalfFloatType,
@@ -1412,6 +1471,7 @@ export class Flight {
       uPhase: { value: 0 },
       uBig: { value: big },
       uSees: { value: sees },
+      uThrows: { value: sees },
       uFlier: { value: 0 },
       uBolt: { value: new THREE.Vector3() },
       uPlain: { value: 0 },
@@ -1522,34 +1582,42 @@ export class Flight {
           look.set([fire.size, fire.seed, fire.glare ? 2 : fire.thrown ? 0 : 1, copy], n * 4);
           n++;
         }
+      // (The cards are drawn the farthest first, so that a near fire hides a far one and not the other way
+      // about. So each fire's numbers are kept as they were laid down, and handed to the card every time in
+      // order of distance.)
+      this.laid = { base, look, now: new Float32Array(many * 2), order: Array.from({ length: many }, (_, k) => k) };
+      this.far = new Float32Array(many);
       this.now = new THREE.InstancedBufferAttribute(new Float32Array(many * 2), 2);
-      this.now.setUsage(THREE.DynamicDrawUsage);
-      geometry.setAttribute('aBase', new THREE.InstancedBufferAttribute(base, 3));
-      geometry.setAttribute('aLook', new THREE.InstancedBufferAttribute(look, 4));
+      this.bases = new THREE.InstancedBufferAttribute(new Float32Array(base), 3);
+      this.looks = new THREE.InstancedBufferAttribute(new Float32Array(look), 4);
+      for (const each of [this.now, this.bases, this.looks]) each.setUsage(THREE.DynamicDrawUsage);
+      geometry.setAttribute('aBase', this.bases);
+      geometry.setAttribute('aLook', this.looks);
       geometry.setAttribute('aNow', this.now);
       geometry.instanceCount = many;
-      const cards = new THREE.Mesh(
-        geometry,
-        new THREE.ShaderMaterial({
-          vertexShader: fireVertex,
-          fragmentShader: fireFragment,
-          uniforms: {
-            uPhase: this.shared.uPhase,
-            uSees: this.shared.uSees,
-            uPlain: this.shared.uPlain,
-            uFlier: this.shared.uFlier,
-          },
-          transparent: true,
-          depthWrite: false,
-          side: THREE.DoubleSide,
-          blending: THREE.CustomBlending,
-          blendEquation: THREE.AddEquation,
-          blendSrc: THREE.OneFactor,
-          blendDst: THREE.OneMinusSrcAlphaFactor,
-          blendSrcAlpha: THREE.OneFactor,
-          blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
-        }),
-      );
+      this.flared = flare !== undefined;
+      this.burning = new THREE.ShaderMaterial({
+        vertexShader: fireVertex,
+        fragmentShader: fireFragmentWith(flare?.glsl ?? thrownOfNoise, flare?.ownSmoke ?? false),
+        uniforms: {
+          ...(flare?.uniforms ?? {}),
+          uDots: this.dots,
+          uPhase: this.shared.uPhase,
+          uSees: this.shared.uSees,
+          uPlain: this.shared.uPlain,
+          uFlier: this.shared.uFlier,
+        },
+        transparent: true,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        blending: THREE.CustomBlending,
+        blendEquation: THREE.AddEquation,
+        blendSrc: THREE.OneFactor,
+        blendDst: THREE.OneMinusSrcAlphaFactor,
+        blendSrcAlpha: THREE.OneFactor,
+        blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
+      });
+      const cards = new THREE.Mesh(geometry, this.burning);
       cards.frustumCulled = false;
       cards.renderOrder = 2;
       this.scene.add(cards);
@@ -1567,10 +1635,38 @@ export class Flight {
   }
 
   /**
+   * How far off a stack can be and still throw up its fire, as things are now: sees, until it is set otherwise.
+   * (The flier's own view looks a long way further than the eye mirrors, and with only the stacks about the
+   * eye burning most of what it looks at is dark.) Changing it settles afresh, at once, which of the fires
+   * now burning are seen: so it is for changing as one picture is cut to another, not while one is watched.
+   */
+  get throws(): number {
+    return this.shared.uThrows.value;
+  }
+  set throws(far: number) {
+    if (far === this.shared.uThrows.value) return;
+    this.shared.uThrows.value = far;
+    this.resettle = true;
+  }
+
+  /**
+   * Goes back to the city's own fires of noise: for when the card will not build the shader of the kind of
+   * flare that was handed in. (A fire of noise is better than no fire.)
+   */
+  ownFires(): void {
+    if (!this.burning || !this.flared) return;
+    this.flared = false;
+    this.burning.fragmentShader = fireFragmentWith(thrownOfNoise, false);
+    this.burning.needsUpdate = true;
+  }
+
+  /**
    * Put the flight where it is at this time (seconds, from any beginning), and draw what is round the eye
    * then. behind: how long the eye has been held still in all, while everything else went on (seconds).
+   * round: whether to draw the picture of everything round the eye (it is a good half of the work of a frame,
+   * and nothing but the eye looks at it).
    */
-  update(renderer: THREE.WebGLRenderer, time: number, behind = 0): void {
+  update(renderer: THREE.WebGLRenderer, time: number, behind = 0, round = true): void {
     const within = (t: number) => ((t % this.seconds) + this.seconds) % this.seconds;
     const turn = within(time);
     this.phase = turn / this.seconds;
@@ -1599,7 +1695,11 @@ export class Flight {
       let through = 0,
         burn = 1;
       if (fire.thrown) {
-        const age = (((turn - fire.first) % fire.every) + fire.every) % fire.every;
+        // (held at one moment of its life, if that is asked: for looking at it)
+        const age =
+          this.forced !== undefined
+            ? this.forced * fire.lasts
+            : (((turn - fire.first) % fire.every) + fire.every) % fire.every;
         through = Math.min(age / fire.lasts, 1);
         // (up in a quarter of a second, and dying away over the last part of it)
         const up = Math.min(age / 0.25, 1);
@@ -1612,12 +1712,12 @@ export class Flight {
         this.lastAge[i] = age;
         for (let copy = 0; copy < CITY.copies.length; copy++) {
           const k = copy * each + i;
-          if (begins) {
+          if (begins || this.resettle) {
             const ahead = fire.z + (CITY.copies[copy] ?? 0) * LOOP.length - this.along;
-            this.shown[k] = Math.hypot(fire.x, ahead) <= this.sees ? 1 : 0;
+            this.shown[k] = Math.hypot(fire.x, ahead) <= this.throws ? 1 : 0;
           }
-          const on = this.shown[k] === 1;
-          this.now.setXY(k, on ? through : 1, on ? burn : 0);
+          const on = this.shown[k] === 1 || this.forced !== undefined;
+          this.laid.now.set([on ? through : 1, on ? burn : 0], k * 2);
         }
         // (how near it is to the eye, by the shorter way round; and whether, there, it is burning)
         const ahead = ((((fire.z - this.along) % LOOP.length) + LOOP.length * 1.5) % LOOP.length) - LOOP.length / 2;
@@ -1630,14 +1730,35 @@ export class Flight {
         const near = burning * Math.exp(-Math.hypot(fire.x, ahead) / 5);
         glow += near;
         side += near * Math.sign(fire.x);
-      } else for (let copy = 0; copy < CITY.copies.length; copy++) this.now.setXY(copy * each + i, through, burn);
+      } else
+        for (let copy = 0; copy < CITY.copies.length; copy++) this.laid.now.set([through, burn], (copy * each + i) * 2);
     });
+    this.resettle = false;
+    // the cards, the farthest from the eye first
+    {
+      const { base, look, now, order } = this.laid;
+      const far = this.far;
+      for (let k = 0; k < far.length; k++)
+        far[k] = Math.hypot((base[k * 3] ?? 0) - eye.x, (base[k * 3 + 2] ?? 0) - eye.z);
+      order.sort((a, b) => (far[b] ?? 0) - (far[a] ?? 0) || a - b);
+      const bases = this.bases.array as Float32Array,
+        looks = this.looks.array as Float32Array,
+        nows = this.now.array as Float32Array;
+      order.forEach((k, n) => {
+        bases.set(base.subarray(k * 3, k * 3 + 3), n * 3);
+        looks.set(look.subarray(k * 4, k * 4 + 4), n * 4);
+        nows.set(now.subarray(k * 2, k * 2 + 2), n * 2);
+      });
+      this.bases.needsUpdate = true;
+      this.looks.needsUpdate = true;
+    }
     this.now.needsUpdate = true;
     this.glow = glow;
     this.glowSide = glow > 1e-4 ? side / glow : 0;
 
     this.backdrop.position.copy(eye);
     this.camera.position.copy(eye);
+    if (!round) return;
     const previous = renderer.getRenderTarget();
     this.dots.value = this.target.width / 2;
     this.camera.update(renderer, this.scene);
