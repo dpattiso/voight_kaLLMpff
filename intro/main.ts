@@ -6,7 +6,8 @@ import { compileMaterials, materialsOf } from '../src/scene/warmUp';
 import { said, shaderWeight, whenBuilt } from '../src/scene/loading';
 import { CityViewer, FACE, FlierView, Flight, LOOP, type FlareKind } from './city';
 import { centredForTheOpening, layingTheCityOver } from './overlay';
-import { Blasts, heardApart } from './sound';
+import { type Blast, Blasts, heardApart } from './sound';
+import { wavOf } from './capture';
 import { COMES_INTO_SIGHT, Craft, DEAD_AHEAD_AFTER, PASSES } from './craft';
 
 // The opening, tried out by itself: the game's eye, the whole of it in a wide picture, with a city
@@ -203,13 +204,29 @@ if (flare) {
   };
 }
 flight.fieldInEye = figure('eyefield', 0) > 0;
+/**
+ * `?capture` takes the opening as a film, a frame at a time: the page goes not by the clock on the wall but by
+ * one that is moved on from outside, by as much as one frame of the film lasts, and it draws a frame only when
+ * it is asked for one (see intro.capture, at the foot of the page). So the film runs evenly however long each
+ * frame took to draw. Every fire that is thrown is noted down with its time, for the sound to be made of
+ * afterwards.
+ */
+const CAPTURE = asked.has('capture');
+const captured = {
+  ms: 0,
+  ready: false,
+  fires: [] as (Blast & { at: number })[],
+  titledAt: undefined as number | undefined,
+};
+/** The clock on the wall, in milliseconds: or, taken as a film, the one that is moved on a frame at a time. */
+const wall = () => (CAPTURE ? captured.ms : performance.now());
 // The fires are heard as well as seen: each ball of fire as it is thrown up, from where it is. (Not until the
 // page has been clicked on or a key pressed in it: until then a browser lets a page make no sound, and a
 // line at the foot of the window says so.)
 const blasts = figure('sound', 1) > 0 ? new Blasts(figure('volume', 0.8)) : undefined;
 {
   const hint = document.getElementById('sound');
-  if (!blasts || asked.has('at')) hint?.classList.add('done');
+  if (!blasts || asked.has('at') || CAPTURE) hint?.classList.add('done');
   const wake = () => {
     blasts?.wake();
     hint?.classList.add('done');
@@ -219,17 +236,22 @@ const blasts = figure('sound', 1) > 0 ? new Blasts(figure('volume', 0.8)) : unde
   // Heard from where the picture is taken, and on the side the picture has it. (The eye's picture has what
   // is told as to the right on its right. The flier, going the same way, has it on his left; and looking
   // back, on his right again, and behind him for ahead.)
-  flight.onThrown = (fire) =>
-    blasts?.thrown(
-      !viewing.flier ? fire : flight.back ? { ...fire, ahead: -fire.ahead } : { ...fire, right: -fire.right },
-    );
+  flight.onThrown = (fire) => {
+    const heard = !viewing.flier
+      ? fire
+      : flight.back
+        ? { ...fire, ahead: -fire.ahead }
+        : { ...fire, right: -fire.right };
+    blasts?.thrown(heard);
+    if (CAPTURE) captured.fires.push({ ...heard, at: captured.ms / 1000 });
+  };
 }
 // (&through=0.4 holds every thrown fire at that moment of its life: for looking at one)
 flight.forced = asked.has('through') ? figure('through', 0) : undefined;
-let began = performance.now();
+let began = wall();
 /** The time, in seconds: from the address if one is given there (for a still of one moment), or as it passes. */
 const HELD = asked.has('at') ? figure('at', 0) : undefined;
-const clock = () => HELD ?? (performance.now() - began) / 1000;
+const clock = () => HELD ?? (wall() - began) / 1000;
 
 // Each picture has a flight of its own. The eye's stands still, over the one place where what it mirrors has
 // been arranged for it: a stack close by on its left, and others to its right and ahead. The flier's sets
@@ -263,7 +285,7 @@ window.addEventListener('keydown', (pressed) => {
   // and the title comes up. (Not the keys that are no key at all: shift and the like, and the function keys.)
   if (sequence.playing) {
     if (sequence.leaving === undefined && !/^(Shift|Control|Alt|Meta|CapsLock|Tab|F\d+)/.test(pressed.key))
-      sequence.leaving = performance.now();
+      sequence.leaving = wall();
     pressed.preventDefault();
     return;
   }
@@ -420,7 +442,7 @@ function shotLetsThrough(time: number): number {
   // (left by a key: down into black, and then the title)
   let leaves = 1;
   if (sequence.leaving !== undefined) {
-    leaves = 1 - Math.min((performance.now() - sequence.leaving) / 1000 / LEAVES_IN, 1);
+    leaves = 1 - Math.min((wall() - sequence.leaving) / 1000 / LEAVES_IN, 1);
     if (leaves <= 0) {
       sequence.playing = false;
       sequence.titled = true;
@@ -453,7 +475,7 @@ function shotLetsThrough(time: number): number {
  * when it is asked for: each picture is a shot, and a shot is taken from its beginning.)
  */
 function fromTheBeginning(): void {
-  began = performance.now();
+  began = wall();
   flying.pace = figure('pace', 0.1);
   flying.last = clock();
   flying.eye.stopped = figure('flying', 0) <= 0;
@@ -786,6 +808,17 @@ function showTheEye(): void {
   function frame(): void {
     // (which shot it is, and how much of it is let through, are settled before anything is drawn)
     canvas.style.opacity = String(shotLetsThrough(clock()));
+    // (Taken as a film, the name comes up by the film's clock and not the wall's; and under it there is
+    // nothing to draw.)
+    if (CAPTURE && sequence.titled) {
+      captured.titledAt ??= captured.ms;
+      const up = Math.min((captured.ms - captured.titledAt) / 1800, 1);
+      if (title) {
+        title.style.transition = 'none';
+        title.style.opacity = String(up * up * (3 - 2 * up));
+      }
+      return;
+    }
     const time = clock();
     const dt = Math.min(Math.max(time - last, 0), 0.1);
     last = time;
@@ -860,12 +893,16 @@ function showTheEye(): void {
           (viewing.reverse || HELD !== undefined || sequence.fading ? 1 : Math.min(Math.max(time / 2.5, 0), 1) ** 2),
         flierTurned(),
       );
-      requestAnimationFrame(frame);
+      again();
       return;
     }
     eye.renderScope(renderer, { zoom: ZOOM, pan, free: true, exposure: figure('exposure', 1.25), defocus: 0 });
-    requestAnimationFrame(frame);
+    again();
   }
+  /** The next frame, when the screen is ready for one: but taken as a film, only when one is asked for. */
+  const again = () => {
+    if (!CAPTURE) requestAnimationFrame(frame);
+  };
 
   // The eye's shader is the game's, and as long to build the first time: it is built before the first
   // picture is asked for, with the page left free, and how it is going is said meanwhile.
@@ -882,12 +919,51 @@ function showTheEye(): void {
     words?.classList.add('done');
     // (the first shot begins when there is something to show, not when the page began to load)
     if (sequence.playing) cutTo(0);
+    // (taken as a film: the whole of the title, the once through, with the name after it)
+    if (CAPTURE) playTheSequence(true);
     last = clock();
-    requestAnimationFrame(frame);
+    captured.ready = true;
+    again();
   });
 
   // (for trying things from the console)
   Object.assign(window, {
-    intro: { eye, flight, bio, lights, renderer, scope, blinks, blasts, heardApart, sequence, viewing, SHOTS },
+    intro: {
+      eye,
+      flight,
+      bio,
+      lights,
+      renderer,
+      scope,
+      blinks,
+      blasts,
+      heardApart,
+      sequence,
+      viewing,
+      SHOTS,
+      // (taken as a film: see CAPTURE)
+      capture: {
+        get ready() {
+          return captured.ready;
+        },
+        /** Draws the next frame of the film, the clock moved on by so many seconds first; and says where the film has got to. */
+        step(seconds: number) {
+          captured.ms += seconds * 1000;
+          frame();
+          return {
+            at: captured.ms / 1000,
+            shot: sequence.shot,
+            titled: captured.titledAt === undefined ? -1 : (captured.ms - captured.titledAt) / 1000,
+            fires: captured.fires.length,
+          };
+        },
+        /** Every fire thrown in the film so far, as it was heard, with its time. */
+        fires: () => captured.fires.slice(),
+        /** What is on the canvas, as a picture: for seeing that a photograph of the page has the frame just drawn. */
+        drawn: () => canvas.toDataURL('image/png'),
+        /** The sound of the film so far, made apart from any loudspeaker: a WAV file of so many seconds, in base64. */
+        heard: async (seconds: number) => wavOf(await heardApart(captured.fires, seconds), 2.5),
+      },
+    },
   });
 }

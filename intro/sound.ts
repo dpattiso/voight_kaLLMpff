@@ -215,10 +215,19 @@ export async function heardApart(fires: readonly (Blast & { at: number })[], sec
   const rate = 44100;
   const ctx = new OfflineAudioContext(2, Math.floor(rate * seconds), rate);
   const blasts = new Blasts(0.8, ctx);
-  for (const fire of [...fires].sort((a, b) => a.at - b.at)) {
-    // (an offline context's clock stands at nothing until it is played: so each is put in at its own time)
-    void ctx.suspend(Math.max(fire.at, 0)).then(() => {
-      blasts.thrown(fire);
+  // (An offline context's clock stands at nothing until it is played: so each is put in at its own time. It
+  // can be stopped only at the edges of the blocks it works in, and only once at any one of them: fires that
+  // go up within one block of each other are put in together.)
+  const BLOCK = 128;
+  const together = new Map<number, (Blast & { at: number })[]>();
+  for (const fire of fires) {
+    const block = Math.max(Math.ceil((Math.max(fire.at, 0) * rate) / BLOCK), 1);
+    together.set(block, [...(together.get(block) ?? []), fire]);
+  }
+  for (const [block, those] of together) {
+    if (block * BLOCK >= ctx.length) continue;
+    void ctx.suspend((block * BLOCK) / rate).then(() => {
+      for (const fire of those) blasts.thrown(fire);
       void ctx.resume();
     });
   }
