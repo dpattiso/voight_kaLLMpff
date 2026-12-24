@@ -45,17 +45,34 @@ export const CITY = {
   farShare: 0.5,
   /**
    * And the stacks that are stood for the eye where it stands still (see LOOP.stands): each so far to its
-   * right hand (the left is less than nothing) and so far ahead of it, so tall, with a fire so big, thrown
+   * right hand (the left is less than nothing: and it is the right of the eye's picture that is meant, which
+   * a flier going the same way has on his left) and so far ahead of it, so tall, with a fire so big, thrown
    * up first so many seconds into the turn (and then twice more in it), and built with so much of a whole
    * works. The first is close by on its left, almost under it: so that in the eye its fire begins low on
    * the left, and goes up the left of it. The second is in the right of the eye, and the third at the top.
    * forEye: it stands so close under the way that only the eye's own picture has its fire. (The flier,
    * going over a fire, would see that it is drawn flat.)
    */
+  /**
+   * The great houses, in the picture of what is behind: each so far to the right of the way and so far back
+   * along it from where the eye stands, so far across, so high at its crown, and with a mast so tall. (Lower
+   * than that picture is taken from: they are below where the sky meets the city, in among it.)
+   */
+  houses: [
+    { x: 5, back: 56, round: 3.4, high: 1.7, mast: 1.1 },
+    { x: 13, back: 74, round: 2.4, high: 1.25, mast: 0.8 },
+  ],
+  /** How long after the picture of what is behind begins its own fire is thrown up, in seconds. */
+  backAfter: 1,
   staged: [
     { x: -1.1, ahead: 0.4, tall: 1.3, size: 1.0, first: 0.8, share: 1, forEye: true },
     { x: 3.6, ahead: 2.0, tall: 1.6, size: 0.9, first: 5.8, share: 0.5, forEye: false },
     { x: 0.6, ahead: 8.0, tall: 1.8, size: 1.0, first: 10.6, share: 0.5, forEye: true },
+    // (And one close behind, a little to the right of the way back: its fire comes up into the picture of what
+    // is behind a second after that picture begins, and once in a turn after. It is a burner by itself, low,
+    // with nothing built about it, and so close under the picture that nothing of it is in the picture: only
+    // its fire is.)
+    { x: 0.8, ahead: -3.84, tall: 0.5, size: 1.15, first: 1, share: 0, forEye: false, forBack: true },
   ],
   /**
    * The oil field that lies about the place where the eye stands: how far to either side of the way it
@@ -69,6 +86,8 @@ export const CITY = {
   towers: 640,
   /** And how many knots of plain chimneys stand about the near part of it, and how many great blue lamps. */
   knots: 56,
+  /** And how many more knots of them there are close behind where the eye stands, put down by a chance of their own. */
+  moreKnots: 24,
   glares: 60,
   wide: 42,
   /** How long a ball of fire lasts (seconds, least and most), and how long before the eye comes level it begins
@@ -121,6 +140,8 @@ interface Fire {
   glare?: boolean;
   /** Thrown up only in the eye's own picture, not the flier's (see CITY.staged). */
   forEye?: boolean;
+  /** Thrown up only in the picture of what is behind, and first as that picture begins (see CITY.staged). */
+  forBack?: boolean;
   /** For one that is thrown: how often (seconds), when the first is (seconds into the turn), and how long each lasts. */
   every: number;
   first: number;
@@ -150,8 +171,40 @@ class Works {
     balls: [] as THREE.Matrix4[],
     thin: [] as THREE.Matrix4[],
   };
+  /**
+   * And what is stood once only, in the stretch the eye is in and no other: the towers close behind where it
+   * stands, which are for the picture of what is behind and are not wanted in the distance. (Their lamps too.)
+   */
+  readonly sole = {
+    boxes: [] as THREE.Matrix4[],
+    posts: [] as THREE.Matrix4[],
+    spires: [] as THREE.Matrix4[],
+    balls: [] as THREE.Matrix4[],
+    domes: [] as THREE.Matrix4[],
+    lamps: [] as number[],
+  };
+  /** Whether what is put down now is of that kind. */
+  soleOnly = false;
+  /**
+   * And what is stood once only and is black: black whatever light there is, a fire's included. (One tower,
+   * close in front of the picture of what is behind: a shape against the city and no more.)
+   */
+  readonly black = {
+    posts: [] as THREE.Matrix4[],
+    spires: [] as THREE.Matrix4[],
+    balls: [] as THREE.Matrix4[],
+  };
+  blackOnly = false;
+  /** Sharp points: pinnacles, and the spikes of a crown. (Only the tall stacks have them.) */
+  readonly points: THREE.Matrix4[] = [];
   /** Whether what is put down now is of that kind. */
   nearOnly = false;
+  /**
+   * How much of its height whatever is put down in the field now is given (and how high it is put): the field
+   * lies low, under the tall stacks, which are what stands up out of it. (How thick a pipe is, is as it was:
+   * it is lower, not flattened.)
+   */
+  low = 1;
   /** Whether what is put down now is left out after all. (The chance it is put down by is used all the same.) */
   mute = false;
   private readonly turnOf = new THREE.Quaternion();
@@ -165,11 +218,12 @@ class Works {
   /** A block, standing on (x, y, z): so wide, so tall and so deep, and turned so far about. */
   box(x: number, y: number, z: number, wide: number, tall: number, deep: number, turn = 0): void {
     if (this.mute) return;
-    (this.nearOnly ? this.near.boxes : this.boxes).push(
+    const low = this.nearOnly ? this.low : 1;
+    (this.soleOnly ? this.sole.boxes : this.nearOnly ? this.near.boxes : this.boxes).push(
       new THREE.Matrix4().compose(
-        new THREE.Vector3(x, y, z),
+        new THREE.Vector3(x, y * low, z),
         new THREE.Quaternion().setFromAxisAngle(UP, turn),
-        new THREE.Vector3(wide, tall, deep),
+        new THREE.Vector3(wide, tall * low, deep),
       ),
     );
   }
@@ -177,8 +231,62 @@ class Works {
   /** A round post standing on (x, y, z): so thick and so tall. Narrowing as it goes up, if asked. */
   post(x: number, y: number, z: number, thick: number, tall: number, narrowing = false): void {
     if (this.mute) return;
-    const kinds = this.nearOnly ? this.near : this;
+    const kinds = this.blackOnly ? this.black : this.soleOnly ? this.sole : this.nearOnly ? this.near : this;
+    const low = this.nearOnly ? this.low : 1;
     (narrowing ? kinds.spires : kinds.posts).push(
+      new THREE.Matrix4().compose(
+        new THREE.Vector3(x, y * low, z),
+        new THREE.Quaternion(),
+        new THREE.Vector3(thick, tall * low, thick),
+      ),
+    );
+  }
+
+  /** A pipe from one place to another. */
+  pipe(from: THREE.Vector3, to: THREE.Vector3, thick: number): void {
+    if (this.nearOnly && this.low !== 1) {
+      from = from.clone().setY(from.y * this.low);
+      to = to.clone().setY(to.y * this.low);
+    }
+    const along = to.clone().sub(from);
+    const long = along.length();
+    if (long < 1e-5 || this.mute) return;
+    this.turnOf.setFromUnitVectors(UP, along.divideScalar(long));
+    const kind = this.blackOnly
+      ? this.black.posts
+      : this.soleOnly
+        ? this.sole.posts
+        : this.nearOnly
+          ? thick < 0.03
+            ? this.near.thin
+            : this.near.posts
+          : this.posts;
+    kind.push(new THREE.Matrix4().compose(from, this.turnOf.clone(), new THREE.Vector3(thick, long, thick)));
+  }
+
+  /** A ball about (x, y, z): or, flattened, a dome. */
+  ball(x: number, y: number, z: number, round: number, flattened = 1): void {
+    if (this.mute) return;
+    (this.blackOnly
+      ? this.black.balls
+      : this.soleOnly
+        ? this.sole.balls
+        : this.nearOnly
+          ? this.near.balls
+          : this.balls
+    ).push(
+      new THREE.Matrix4().compose(
+        new THREE.Vector3(x, y * (this.nearOnly ? this.low : 1), z),
+        new THREE.Quaternion(),
+        new THREE.Vector3(round, round * flattened, round),
+      ),
+    );
+  }
+
+  /** A sharp point standing on (x, y, z): so thick at its foot, and so tall. */
+  point(x: number, y: number, z: number, thick: number, tall: number): void {
+    if (this.mute) return;
+    this.points.push(
       new THREE.Matrix4().compose(
         new THREE.Vector3(x, y, z),
         new THREE.Quaternion(),
@@ -187,24 +295,22 @@ class Works {
     );
   }
 
-  /** A pipe from one place to another. */
-  pipe(from: THREE.Vector3, to: THREE.Vector3, thick: number): void {
+  /** And one that leans: from its foot at one place to its point at another. */
+  pointTo(from: THREE.Vector3, to: THREE.Vector3, thick: number): void {
     const along = to.clone().sub(from);
     const long = along.length();
     if (long < 1e-5 || this.mute) return;
     this.turnOf.setFromUnitVectors(UP, along.divideScalar(long));
-    const kind = this.nearOnly ? (thick < 0.03 ? this.near.thin : this.near.posts) : this.posts;
-    kind.push(new THREE.Matrix4().compose(from, this.turnOf.clone(), new THREE.Vector3(thick, long, thick)));
+    this.points.push(new THREE.Matrix4().compose(from, this.turnOf.clone(), new THREE.Vector3(thick, long, thick)));
   }
 
-  /** A ball about (x, y, z): or, flattened, a dome. */
-  ball(x: number, y: number, z: number, round: number, flattened = 1): void {
-    if (this.mute) return;
-    (this.nearOnly ? this.near.balls : this.balls).push(
+  /** A great dome standing on the ground at (x, z): so far across, and so high at its crown. (Stood once only.) */
+  dome(x: number, z: number, round: number, high: number): void {
+    this.sole.domes.push(
       new THREE.Matrix4().compose(
-        new THREE.Vector3(x, y, z),
+        new THREE.Vector3(x, 0, z),
         new THREE.Quaternion(),
-        new THREE.Vector3(round, round * flattened, round),
+        new THREE.Vector3(round, high, round),
       ),
     );
   }
@@ -215,19 +321,145 @@ class Works {
     if (!this.mute) this.lamps.push(x, y, z, 0.5 * 4, 0.72 * 4, 1.0 * 4, own);
   }
 
-  /** A chimney: a plain stack that throws up no fire, on a foot, with a red or an orange lamp at its head. */
-  chimney(x: number, z: number, tall: number, thick: number): void {
-    this.box(x, 0, z, 3 * thick, 0.03, 3 * thick, this.random() * Math.PI);
-    this.post(x, 0.03, z, thick, tall * 0.55, true);
-    this.post(x, 0.03 + tall * 0.55, z, thick * 0.72, tall * 0.45 - 0.03);
-    this.post(x, tall * 0.55 + 0.02, z, thick * 0.72 + 0.02, 0.012);
-    this.post(x, tall - 0.02, z, thick * 0.95, 0.02);
-    this.lamp(x, tall + 0.015, z, this.random() < 0.6 ? RED : SODIUM, 2.6);
+  /**
+   * A great pipe up the side of a round thing that stands at (x, z): it comes in along the ground, turns up
+   * against the thing, and winds a little way round it as it climbs, standing off from it in a long swell and
+   * coming in to it again at the top. There is not a corner in it: it is all one bend. girth: how thick the
+   * thing is, at each share of the way up (0 its foot .. 1 as high as the pipe goes). from: which way round the
+   * pipe comes in. winds: how far round it goes on its way up. thick: how thick the pipe is.
+   */
+  winding(
+    x: number,
+    z: number,
+    high: number,
+    girth: (part: number) => number,
+    from: number,
+    winds: number,
+    thick: number,
+  ): void {
+    const steps = 12;
+    let was: THREE.Vector3 | undefined;
+    for (let i = -3; i <= steps; i++) {
+      const part = Math.max(i / steps, 0);
+      // (before it reaches the thing it is on the ground, coming in from a little way off)
+      const out = i < 0 ? -i * 2.2 * thick : 0;
+      const round = from + winds * part + 0.35 * Math.sin(part * Math.PI * 1.6);
+      const off = girth(part) + thick * (1.05 + 1.5 * Math.sin(part * Math.PI) * (1 - 0.6 * part)) + out;
+      const lifted = i < 0 ? thick * (1 + 0.5 * (3 + i)) : thick * 2.5 + (high - thick * 2.5) * part;
+      const at = new THREE.Vector3(x + Math.cos(round) * off, lifted, z + Math.sin(round) * off);
+      if (was) this.pipe(was, at, thick);
+      this.ball(at.x, at.y, at.z, thick * 1.02);
+      was = at;
+    }
+  }
+
+  /**
+   * A chimney: a stack that throws up no fire, on a foot, with a red or an orange lamp at its head. heavy: one
+   * of the heavy ones that stand close behind the eye, thick and built up in stages, each with a lamp a little
+   * unlike the next one's.
+   */
+  chimney(x: number, z: number, tall: number, thick: number, heavy = false, red = false): void {
+    if (!heavy) {
+      // (the city's own, all over it: a plain thin stack)
+      this.box(x, 0, z, 3 * thick, 0.03, 3 * thick, this.random() * Math.PI);
+      this.post(x, 0.03, z, thick, tall * 0.55, true);
+      this.post(x, 0.03 + tall * 0.55, z, thick * 0.72, tall * 0.45 - 0.03);
+      this.post(x, tall * 0.55 + 0.02, z, thick * 0.72 + 0.02, 0.012);
+      this.post(x, tall - 0.02, z, thick * 0.95, 0.02);
+      this.lamp(x, tall + 0.015, z, this.random() < 0.6 ? RED : SODIUM, 2.6);
+      return;
+    }
+    // A heavy thing, and no two sides of it alike. In the middle of it one straight stack, from the ground to
+    // its head, drawing in a very little as it goes up. Everything else is hung on that, to one side of it or
+    // the other and never the same on both: a lesser stack standing close against it and tied to it by a
+    // pipe or two; a drum slung part way up another side; a gallery standing out from it higher up, with a
+    // pipe going on up from the gallery; a swelling round it where one length of it is joined to the next,
+    // thicker on the one side; and two or three great pipes winding up it, all from much the same quarter.
+    const stout = thick * 2.4;
+    const turned = this.random() * Math.PI * 2;
+    const out = (round: number, far: number) => ({ x: x + Math.cos(round) * far, z: z + Math.sin(round) * far });
+    this.post(x, 0, z, stout * 1.45, 0.045, true);
+    this.post(x, 0.04, z, stout * 0.86, tall * 0.9, true);
+    this.post(x, tall * 0.9, z, stout * 0.62, tall * 0.1);
+    this.post(x, tall - 0.02, z, stout * 0.74, 0.02);
+    {
+      // (the swelling: a little off the stack's own middle)
+      const at = out(turned + 2.6, stout * 0.2);
+      this.ball(at.x, tall * this.between(0.4, 0.55), at.z, stout * 1.02, (tall * 0.09) / (stout * 1.02));
+    }
+    {
+      // (the lesser stack, and what ties it to the great one)
+      const at = out(turned, stout * 1.75),
+        high = tall * this.between(0.5, 0.78),
+        lesser = stout * this.between(0.4, 0.55);
+      this.post(at.x, 0, at.z, lesser * 1.3, 0.04, true);
+      this.post(at.x, 0.03, at.z, lesser, high, true);
+      this.post(at.x, high, at.z, lesser * 0.86, 0.03);
+      for (const part of [0.34, 0.72])
+        this.pipe(
+          new THREE.Vector3(x, high * part, z),
+          new THREE.Vector3(at.x, high * part + 0.03, at.z),
+          lesser * 0.34,
+        );
+    }
+    {
+      // (the drum, lying against it, with a pipe down from it to the ground)
+      const round = turned + this.between(1.9, 2.7),
+        at = out(round, stout * 1.25),
+        up = tall * this.between(0.2, 0.36),
+        drum = stout * this.between(0.42, 0.6);
+      this.ball(at.x, up, at.z, drum, 1.9);
+      const down = out(round + 0.5, stout * 1.9);
+      this.pipe(new THREE.Vector3(at.x, up - drum, at.z), new THREE.Vector3(down.x, 0, down.z), drum * 0.3);
+    }
+    {
+      // (the gallery, standing out to one side, and the pipe that goes on up from it and in to the head)
+      const round = turned + this.between(3.6, 4.8),
+        up = tall * this.between(0.58, 0.72),
+        at = out(round, stout * 1.0);
+      this.post(at.x, up, at.z, stout * 0.7, 0.014);
+      const from = out(round, stout * 1.5);
+      this.pipe(
+        new THREE.Vector3(from.x, up + 0.01, from.z),
+        new THREE.Vector3(from.x, tall * 0.9, from.z),
+        stout * 0.13,
+      );
+      this.pipe(new THREE.Vector3(from.x, tall * 0.9, from.z), new THREE.Vector3(x, tall * 0.95, z), stout * 0.13);
+      this.ball(from.x, tall * 0.9, from.z, stout * 0.15);
+    }
+    const girth = (part: number) => stout * (0.86 - 0.12 * part);
+    for (let k = 0, many = 2 + Math.floor(this.random() * 2); k < many; k++)
+      this.winding(
+        x,
+        z,
+        tall * this.between(0.55, 0.88),
+        girth,
+        // (all from one quarter of it, not shared out evenly round it)
+        turned + 0.8 + k * this.between(0.5, 0.9),
+        this.between(0.5, 1.4) * (this.random() < 0.5 ? 1 : -1),
+        stout * this.between(0.2, 0.34),
+      );
+    // (its lamp: anywhere from a deep red to the orange of sodium, and no two as bright as each other)
+    const own = this.random(),
+      warm = (own * 7.31) % 1;
+    // (a red one, not at its head but ten metres below it, on the side the picture of it is taken from)
+    if (red) this.lamp(x, tall - 0.48, z + stout * 0.62 + 0.03, [1.0, 0.09, 0.035], 6.5);
+    else this.lamp(x, tall + 0.02, z, [1.0, 0.12 + 0.36 * warm, 0.05 + 0.09 * warm], 1.9 + 1.8 * ((own * 3.77) % 1));
   }
 
   lamp(x: number, y: number, z: number, colour: Colour, bright = 1): void {
     const own = this.random() * 100;
-    if (!this.mute) this.lamps.push(x, y, z, colour[0] * bright, colour[1] * bright, colour[2] * bright, own);
+    const low = this.nearOnly ? this.low : 1;
+    if (!this.mute)
+      (this.soleOnly ? this.sole.lamps : this.lamps).push(
+        x,
+        y * low,
+        z,
+        colour[0] * bright,
+        colour[1] * bright,
+        colour[2] * bright,
+        own,
+      );
   }
 
   /** A lamp of whatever colour a city's lamps mostly are. */
@@ -275,7 +507,7 @@ function refinery(w: Works, x0: number, z0: number, tall: number, share = 1): vo
   // faces, a gallery at the head of each stage and a ring of pinnacles standing on the gallery; piers
   // stand off from its foot and lean buttresses in against it; and round the burner at its head is a
   // crown of spikes. Nothing about it is for show: it is what a very tall thin thing has to be to stand.
-  const foot = w.between(0.085, 0.115);
+  const foot = w.between(0.085, 0.115) * 1.5;
   w.box(x0, 0, z0, 3.6 * foot, 0.035, 3.6 * foot, 0);
   w.box(x0, 0, z0, 3.6 * foot, 0.035, 3.6 * foot, Math.PI / 4);
   w.box(x0, 0.035, z0, 2.8 * foot, 0.03, 2.8 * foot, Math.PI / 8);
@@ -308,24 +540,68 @@ function refinery(w: Works, x0: number, z0: number, tall: number, share = 1): vo
       const px = x0 + Math.cos(a) * gallery * 0.92,
         pz = z0 + Math.sin(a) * gallery * 0.92;
       const high = lift * (i === lifts - 1 ? 0.3 : 0.2) + 0.03;
-      w.post(px, y + lift, pz, 0.006 + 0.07 * thick, high, true);
-      w.ball(px, y + lift + high, pz, 0.006 + 0.03 * thick);
+      // (a pinnacle: a short shaft, a long sharp point on it, and a knob at the very tip)
+      w.post(px, y + lift, pz, 0.006 + 0.07 * thick, high * 0.45);
+      w.post(px, y + lift + high * 0.45 - 0.004, pz, 0.009 + 0.09 * thick, 0.006);
+      w.point(px, y + lift + high * 0.45, pz, 0.007 + 0.08 * thick, high * 1.35);
+      w.ball(px, y + lift + high * 1.8, pz, 0.004 + 0.02 * thick);
       if (k % 2 === 0)
-        w.lamp(px, y + lift + high + 0.012, pz, i === lifts - 1 ? RED : SODIUM, i === lifts - 1 ? 2.2 : 1.0);
+        w.lamp(px, y + lift + high * 1.8 + 0.012, pz, i === lifts - 1 ? RED : SODIUM, i === lifts - 1 ? 2.2 : 1.0);
+    }
+    // Between each rib and the next, a pointed arch, and a lesser one inside it: two leaning strokes that meet
+    // in a point, as a church window's head does. And up each rib, knobs at intervals, as crockets go up a spire.
+    for (let k = 0; k < faces; k++) {
+      const a0 = turned + (k * Math.PI * 2) / faces,
+        a1 = turned + ((k + 1) * Math.PI * 2) / faces,
+        mid = (a0 + a1) / 2;
+      const on = (a: number, part: number, out = 1.03) => {
+        const r = (thick + (above - thick) * part) * out;
+        return v(x0 + Math.cos(a) * r, y + lift * part, z0 + Math.sin(a) * r);
+      };
+      for (const [foot, head, inset] of [
+        [0.5, 0.9, 0],
+        [0.12, 0.42, 0.22],
+      ] as const) {
+        const left = a0 + (mid - a0) * inset,
+          right = a1 + (mid - a1) * inset;
+        w.pipe(on(left, foot), on(mid, head, 1.05), 0.0035 + 0.02 * thick);
+        w.pipe(on(right, foot), on(mid, head, 1.05), 0.0035 + 0.02 * thick);
+      }
+      for (let c = 1; c <= 3; c++) {
+        const at = on(a0, c / 4, 1.1);
+        w.ball(at.x, at.y, at.z, 0.006 + 0.035 * thick);
+      }
     }
     y += lift;
     thick = above;
   }
-  // (the burner: a cup at its head, and a crown of spikes leaning out round it)
+  // (the burner: a cup at its head, and a crown of long sharp spikes round it, leaning out, with a lesser one
+  // between each two)
   w.post(x0, tall - 0.06, z0, thick * 1.5, 0.06);
-  for (let k = 0; k < 6; k++) {
-    const a = turned + (k * Math.PI * 2) / 6;
-    w.pipe(
+  for (let k = 0; k < 12; k++) {
+    const a = turned + (k * Math.PI * 2) / 12,
+      great = k % 2 === 0;
+    w.pointTo(
       v(x0 + Math.cos(a) * thick * 1.4, tall - 0.05, z0 + Math.sin(a) * thick * 1.4),
-      v(x0 + Math.cos(a) * thick * 2.6, tall + 0.03, z0 + Math.sin(a) * thick * 2.6),
-      0.004,
+      v(
+        x0 + Math.cos(a) * thick * (great ? 3.2 : 2.2),
+        tall + (great ? 0.1 : 0.04),
+        z0 + Math.sin(a) * thick * (great ? 3.2 : 2.2),
+      ),
+      great ? 0.008 : 0.005,
     );
   }
+  // (and three great pipes up it from the ground, winding, to its second gallery: what it burns comes up them)
+  for (let k = 0; k < 3; k++)
+    w.winding(
+      x0,
+      z0,
+      tall * (0.5 + 0.07 * k),
+      (part) => foot * (1 - 0.45 * part) + 0.02,
+      turned + (k * Math.PI * 2) / 3 + 0.3,
+      (k % 2 ? -1 : 1) * (0.7 + 0.25 * k),
+      foot * 0.3,
+    );
   // piers standing off from its foot, each with a pinnacle of its own, and a buttress leaning in from each:
   // an arc of it up to the first gallery, and a lesser one over that to the second
   for (let k = 0; k < 6; k++) {
@@ -335,8 +611,13 @@ function refinery(w: Works, x0: number, z0: number, tall: number, share = 1): vo
     const out = foot * 3.4,
       pier = tall * 0.2;
     w.box(x0 + c * out, 0, z0 + s * out, 0.03, pier, 0.03, -a);
-    w.post(x0 + c * out, pier, z0 + s * out, 0.014, pier * 0.45, true);
-    w.ball(x0 + c * out, pier * 1.45, z0 + s * out, 0.009);
+    w.box(x0 + c * out, pier, z0 + s * out, 0.042, 0.008, 0.042, -a);
+    w.point(x0 + c * out, pier + 0.008, z0 + s * out, 0.017, pier * 0.75);
+    w.ball(x0 + c * out, pier * 1.75 + 0.008, z0 + s * out, 0.006);
+    // (and a lesser pier outside it, lower, with a point of its own: the buttress comes down in two steps)
+    w.box(x0 + c * out * 1.45, 0, z0 + s * out * 1.45, 0.024, pier * 0.55, 0.024, -a);
+    w.point(x0 + c * out * 1.45, pier * 0.55, z0 + s * out * 1.45, 0.013, pier * 0.4);
+    w.pipe(v(x0 + c * out * 1.45, pier * 0.5, z0 + s * out * 1.45), v(x0 + c * out, pier * 0.82, z0 + s * out), 0.006);
     const reach = (from: number, fromY: number, to: number, toY: number) => {
       let was: THREE.Vector3 | undefined;
       for (let j = 0; j <= 5; j++) {
@@ -731,6 +1012,8 @@ function oilfield(w: Works, yards: readonly { x: number; z: number }[]): void {
     front = zs + CITY.field.ahead;
   const either = () => (w.random() < 0.5 ? 1 : -1);
   const round = () => w.random() * Math.PI * 2;
+  // (All of it lies low: the pipes lowest, the things that stand among them not much higher. What stands up
+  // out of the field is the tall stacks, and nothing in it comes to a third of the height of one.)
   w.nearOnly = true;
 
   // ---- what ground is spoken for: the yards of the stacks, each run of pipe, and whatever is stood down ----
@@ -769,7 +1052,9 @@ function oilfield(w: Works, yards: readonly { x: number; z: number }[]): void {
     bore: number,
     has: { upper?: boolean; arches?: boolean; valves?: boolean; over?: boolean } = {},
   ) => {
-    const gap = bore * 2.5 + 0.03;
+    // (fine pipe, as it is from high up: a little over half as thick as it was first laid)
+    bore *= 0.55;
+    const gap = bore * 2.5 + 0.016;
     const across = (pipes - 1) * gap + 2 * bore;
     const heading = (a: Corner, b: Corner) => {
       const dx = b[0] - a[0],
@@ -881,6 +1166,7 @@ function oilfield(w: Works, yards: readonly { x: number; z: number }[]): void {
     });
   };
 
+  w.low = 0.2;
   // The trunks, along the way; and the runs across it. (Each at a height of its own: where two cross, one
   // goes over the other. None of them is ruled straight from end to end: each steps aside somewhere, as a run
   // does that was laid round what was there before it. The highest is a gantry, a little ahead of where the
@@ -1032,6 +1318,7 @@ function oilfield(w: Works, yards: readonly { x: number; z: number }[]): void {
     { arches: true },
   );
 
+  w.low = 0.6;
   // ---- tanks, in their bunds: a pad, a low wall round it, a stair round each tank, and the header it is filled by ----
   const tank = (x: number, z: number, drum: number, high: number) => {
     w.post(x, 0, z, drum, high);
@@ -1087,6 +1374,7 @@ function oilfield(w: Works, yards: readonly { x: number; z: number }[]): void {
     if (at) tank(at.x, at.z, drum, high);
   }
 
+  w.low = 0.55;
   // ---- round tanks up on legs, two or three in a row ----
   for (let i = 0; i < 5; i++) {
     const ball = w.between(0.26, 0.38),
@@ -1124,6 +1412,7 @@ function oilfield(w: Works, yards: readonly { x: number; z: number }[]): void {
     }
   }
 
+  w.low = 0.42;
   // ---- columns: tall drums in a row on a pad, a gallery round each every so far up, a ladder, a pipe off the
   // head of each over and down to a drum lying beside it, and lesser pipes off its side ----
   for (let i = 0; i < 16; i++) {
@@ -1178,6 +1467,7 @@ function oilfield(w: Works, yards: readonly { x: number; z: number }[]): void {
     w.lamp(tallest.x, tallest.high + 0.1, tallest.z, RED, 2.0);
   }
 
+  w.low = 0.7;
   // ---- drums lying side by side on saddles, a pipe off the top of each up to a line that runs over the lot,
   // and a gallery along beside it ----
   for (let i = 0; i < 14; i++) {
@@ -1220,6 +1510,7 @@ function oilfield(w: Works, yards: readonly { x: number; z: number }[]): void {
     w.lamp(walk.x, y + drum + 0.1, walk.z, w.random() < 0.7 ? SODIUM : WARM, 1.1);
   }
 
+  w.low = 0.45;
   // ---- heaters: a box of a furnace up on legs, a lesser box on it, and a stack on that; rows of pipe along its wall ----
   for (let i = 0; i < 12; i++) {
     const at = somewhere(0.4);
@@ -1247,6 +1538,7 @@ function oilfield(w: Works, yards: readonly { x: number; z: number }[]): void {
     w.lamp(at.x + broad / 2 + 0.02, 0.07 + high * 0.5, at.z, SODIUM, 1.0);
   }
 
+  w.low = 0.4;
   // ---- drilling derricks: four legs drawing together, braced all the way up, on a floor that stands on legs
   // of its own; the works beside it, and the pipe it drills with racked on bearers ----
   for (let i = 0; i < 20; i++) {
@@ -1291,6 +1583,7 @@ function oilfield(w: Works, yards: readonly { x: number; z: number }[]): void {
     for (const end of [-0.33, 0.33]) w.box(at.x + side * (footing * 1.35 + 0.13), 0, at.z + end, 0.3, 0.038, 0.03);
   }
 
+  w.low = 0.5;
   // ---- headers: a great pipe on bearers, and a comb of lesser ones coming up out of the ground and in to
   // it, each with its valve ----
   for (let i = 0; i < 28; i++) {
@@ -1329,6 +1622,7 @@ function oilfield(w: Works, yards: readonly { x: number; z: number }[]): void {
     w.lamp(lit.x, 0.44, lit.z, w.random() < 0.6 ? SODIUM : COLD, 1.1);
   }
 
+  w.low = 0.5;
   // ---- sheds, and masts with a great lamp at the head of each ----
   for (let i = 0; i < 14; i++) {
     const at = somewhere(0.3);
@@ -1346,6 +1640,7 @@ function oilfield(w: Works, yards: readonly { x: number; z: number }[]): void {
     w.lamp(at.x, high + 0.03, at.z, COLD, 2.4);
   }
 
+  w.low = 0.7;
   // ---- and the pumps: rank on rank of them, wherever there is ground left, each nodding over its well ----
   // (In ranks, as wells are drilled: so far apart, a little out of line. Each is stopped wherever in its
   // stroke it happens to be.)
@@ -1401,6 +1696,7 @@ function oilfield(w: Works, yards: readonly { x: number; z: number }[]): void {
     }
   }
 
+  w.low = 0.2;
   // ---- and lesser runs, a few pipes together, from anywhere to anywhere, over whatever is there: out one
   // way, along, and out again ----
   for (let i = 0; i < 40; i++) {
@@ -1425,6 +1721,7 @@ function oilfield(w: Works, yards: readonly { x: number; z: number }[]): void {
     );
   }
 
+  w.low = 0.2;
   // ---- and small pipes everywhere, from nowhere much to nowhere much: up, along, across, and down ----
   for (let i = 0; i < 420; i++) {
     const x = w.between(-wide + 0.5, wide - 0.5),
@@ -1442,6 +1739,7 @@ function oilfield(w: Works, yards: readonly { x: number; z: number }[]): void {
       w.ball(joint.x, joint.y, joint.z, thick * 1.15);
   }
   w.nearOnly = false;
+  w.low = 1;
 }
 
 /** One stretch of the city: its refineries, the oil field, and the blocks and towers between and beyond them. */
@@ -1508,12 +1806,30 @@ function stretch(seconds: number): Works {
       const x = stack.x,
         z = (((LOOP.stands + stack.ahead) % LOOP.length) + LOOP.length) % LOOP.length;
       const before = w.fires.length;
-      refinery(w, x, z, stack.tall, stack.share);
+      if (stack.share > 0) refinery(w, x, z, stack.tall, stack.share);
+      else {
+        // (a burner by itself: a plain heavy pipe out of the ground, and its fire)
+        w.post(x, 0, z, 0.09, stack.tall * 0.6, true);
+        w.post(x, stack.tall * 0.6, z, 0.065, stack.tall * 0.4);
+        w.post(x, stack.tall - 0.03, z, 0.08, 0.03);
+        w.fires.push({
+          x,
+          y: stack.tall,
+          z,
+          size: stack.size,
+          seed: w.between(1, 90),
+          thrown: true,
+          every: 1,
+          first: 0,
+          lasts: w.between(CITY.lasts[0], CITY.lasts[1]),
+        });
+      }
       staged.push({ x, z });
       const thrown = w.fires.slice(before).find((fire) => fire.thrown);
       if (thrown) {
         thrown.size = stack.size;
-        thrown.every = seconds / 3;
+        thrown.every = 'forBack' in stack ? seconds : seconds / 3;
+        if ('forBack' in stack) thrown.forBack = true;
         thrown.first = stack.first;
         thrown.forEye = stack.forEye;
       }
@@ -1588,6 +1904,72 @@ function stretch(seconds: number): Works {
     }
     w.mute = false;
   }
+  // And more chimneys than those, close behind where the eye stands and nowhere else: for the picture of
+  // what is behind, which is taken from low down, among them. (By a chance of their own, so that the rest of
+  // the city is what it was. None stands in a yard, or in the oil field; and they are stood once only, not in
+  // every copy of the stretch, so that there are none of them in the distance.)
+  {
+    const citys = w.random;
+    w.random = chance(1999);
+    w.soleOnly = true;
+    for (let i = 0; i < CITY.moreKnots; i++) {
+      const x = (w.random() < 0.5 ? 1 : -1) * w.between(0.9, 8);
+      const z = LOOP.stands - w.between(3.6, 13);
+      const many = 1 + Math.floor(w.random() * 3);
+      w.mute = inAYard(x, z, 1.7) || inTheField(x, z);
+      for (let k = 0; k < many; k++) {
+        const rare = w.random();
+        w.chimney(
+          x + w.between(-0.4, 0.4),
+          z + w.between(-0.4, 0.4),
+          0.6 + 1.5 * rare * (0.4 + 0.6 * rare),
+          w.between(0.02, 0.042),
+          true,
+        );
+      }
+      w.mute = false;
+    }
+    // And one more, by itself: some four hundred and fifty metres off in the picture of what is behind, on
+    // its left, with its head just above where the sky meets the city. It is black, and stays black when a fire goes up
+    // beside it: only the red lamp at its head is lit.
+    w.blackOnly = true;
+    w.chimney(-6.0, LOOP.stands - 21.6, 2.25, 0.05, true, true);
+    w.blackOnly = false;
+    // And the great houses: two of them, in the middle distance and beyond it, back along the way and a
+    // little to the right of it. They are our own: each a low round dome on a drum, far bigger than anything
+    // about it, with one thin mast standing on its crown. They are part of the city, and lit as it is: rings
+    // of lamps round each, one ring for every few storeys, most of them the orange of sodium, as far apart as
+    // the lamps in the streets below; and a red lamp at the head of the mast.
+    for (const house of CITY.houses) {
+      const x = house.x,
+        z = LOOP.stands - house.back;
+      w.post(x, 0, z, house.round * 1.03, 0.14);
+      w.dome(x, z, house.round, house.high);
+      w.post(x, house.high - 0.05, z, 0.05, house.mast * 0.6, true);
+      w.post(x, house.high - 0.05 + house.mast * 0.6, z, 0.022, house.mast * 0.4);
+      w.lamp(x, house.high + house.mast, z, RED, 2.6);
+      for (const part of [0.1, 0.26, 0.42, 0.58, 0.74, 0.88]) {
+        const ring = house.round * Math.sqrt(1 - part * part) * 1.01;
+        const many = Math.floor((Math.PI * 2 * ring) / 0.5);
+        const begins = w.random() * Math.PI * 2;
+        for (let k = 0; k < many; k++) {
+          const a = begins + (k * Math.PI * 2) / many;
+          const pick = w.random();
+          // (not every one is lit)
+          if (pick < 0.42) continue;
+          w.lamp(
+            x + Math.cos(a) * ring,
+            house.high * part + 0.02,
+            z + Math.sin(a) * ring,
+            pick < 0.8 ? SODIUM : pick < 0.93 ? WARM : COLD,
+            0.85,
+          );
+        }
+      }
+    }
+    w.soleOnly = false;
+    w.random = citys;
+  }
   return w;
 }
 
@@ -1597,6 +1979,8 @@ const FIRES = CITY.plants + CITY.beyond + CITY.staged.length;
 
 /** What the shaders share: the same chance, and noise that comes round again. */
 const shared = /* glsl */ `
+uniform vec3 uField;           // the oil field: how far to either side of the way it goes, and from where to where along it
+uniform float uBlue;           // 1: looked back over, the air has blue in it
 const float PI = 3.14159265;
 const float LOOP_LONG = ${LOOP.length.toFixed(1)};
 const float HAZE = ${CITY.haze.toFixed(4)};
@@ -1642,6 +2026,9 @@ float lampOf(vec2 id, float plot, float salt, out vec2 lamp, out vec3 own) {
   if (along) stands.x = 0.5 + 0.2 * (r2 - 0.5);
   if (across) stands.y = 0.5 + 0.2 * (r3 - 0.5);
   lamp = (id + stands) * plot;
+  // (the oil field has no lamps but its own: none of the city's stands in it)
+  float stood = mod(lamp.y, LOOP_LONG);
+  if (abs(lamp.x) < uField.x && stood > uField.y && stood < uField.z) return 0.0;
   own = vec3(r1, r2, r3);
   return step(1.0 - (district * (0.03 + 0.8 * kept) + 0.07 * kept), r1);
 }
@@ -1734,38 +2121,19 @@ vec3 farLamps(vec3 d, float ground) {
   return col * step(0.88, r1) * spot * (0.4 + r2);
 }
 
-// The great houses: two of them, so far off behind the way that they are shapes against the last of the light
-// and no more: black, with not a lamp on them. They are our own, and built as the stacks are built, as a great
-// church is: a hall of three storeys, each set back from the one under it, a tower going up out of the middle
-// of it with a mast at its head, and a lesser tower at either shoulder. The further one has its towers the
-// other way about: a low middle one, and the two at its shoulders tall. (They are drawn on the sky, as the
-// hills are: nothing so far away is built. And they are looked for only behind.)
-vec3 houses(vec3 f, vec3 d, float up) {
-  if (d.z >= 0.0) return f;
+// One lamp, warm white, high up and a very long way off behind the way, going slowly down the sky toward the
+// horizon for the whole of the turn; and a lesser one of the same colour all but on top of it (it is so far
+// off that there is next to nothing between them), that goes on and off once a second: the two lamps of one
+// thing flying. (They are let fade at the turn's end, and come up
+// again at its beginning.)
+vec3 skyLamp(vec3 d) {
+  if (d.z >= 0.0 || d.y <= 0.0) return vec3(0.0);
   float a = atan(-d.x, -d.z);
-  for (int i = 0; i < 2; i++) {
-    float at = i == 0 ? -0.105 : 0.175, wide = i == 0 ? 0.07 : 0.05, high = i == 0 ? 0.062 : 0.04;
-    float middle = i == 0 ? 1.5 : 0.95, shoulder = i == 0 ? 0.8 : 1.3;
-    float u = (a - at) / wide, v = up / high, out_ = abs(u);
-    if (out_ > 1.05 || v > 1.75) continue;
-    // the hall, storey on storey; the tower in its middle, drawing in a little as it goes up; the shoulder towers
-    float hall = v < 0.26 ? 1.0 - 0.12 * v : v < 0.46 ? 0.8 : v < 0.62 ? 0.6 : 0.0;
-    float body = step(out_, hall);
-    body = max(body, step(v, middle) * step(out_, 0.27 - 0.05 * v));
-    body = max(body, step(v, middle + 0.2) * step(out_, 0.02));
-    body = max(body, step(v, shoulder) * step(abs(out_ - 0.62), 0.085));
-    body = max(body, step(v, shoulder + 0.2) * step(abs(out_ - 0.62), 0.012));
-    // (the nearer is black; the further has a little of the air's colour in it, being further)
-    f = mix(f, i == 0 ? vec3(0.00012, 0.0001, 0.0001) : vec3(0.0011, 0.0007, 0.0006), body);
-  }
-  // And one red lamp, high up and a very long way off on that side, going slowly down the sky toward the
-  // horizon for the whole of the turn. (It is let fade at the turn's end, and come up again at its beginning.)
-  {
-    vec2 off = vec2(a, up) - vec2(-0.43 + 0.1 * uPhase, 0.14 - 0.075 * uPhase);
-    float seen = smoothstep(0.0, 0.04, uPhase) * (1.0 - smoothstep(0.95, 1.0, uPhase));
-    f += vec3(1.7, 0.13, 0.07) * seen * (exp(-dot(off, off) / 1.6e-6) + 0.12 * exp(-dot(off, off) / 2.5e-5));
-  }
-  return f;
+  vec2 at = vec2(0.42 - 0.1 * uPhase, 0.14 - 0.075 * uPhase);
+  vec2 off = vec2(a, d.y) - at, after = off - vec2(0.0019, 0.0007);
+  float seen = smoothstep(0.0, 0.04, uPhase) * (1.0 - smoothstep(0.95, 1.0, uPhase));
+  float blinks = step(0.84, fract(uPhase * ${LOOP.seconds.toFixed(1)}));
+  return vec3(1.0, 0.8, 0.56) * seen * (0.7 * (exp(-dot(off, off) / 1.2e-6) + 0.08 * exp(-dot(off, off) / 1.6e-5)) + 0.6 * blinks * exp(-dot(after, after) / 7.0e-7));
 }
 
 vec3 sky(vec3 d) {
@@ -1829,7 +2197,7 @@ vec3 sky(vec3 d) {
   float round2 = atan(d.x, d.z);
   float hills = 0.006 + 0.0045 * sin(round2 * 5.0 + 1.0) + 0.003 * sin(round2 * 11.0 + 4.0) + 0.0012 * sin(round2 * 37.0);
   f *= smoothstep(hills, hills + 0.0016, up);
-  f = houses(f, d, up);
+  f += skyLamp(d);
   f = mix(f, vec3(0.0075, 0.0038, 0.0026), 0.85 * exp(-up / 0.0035));
   return mix(c, f, uFlier);
 }
@@ -1856,7 +2224,7 @@ void main() {
     // every fire lights the ground about its stack: a very little (lit up, the ground shows as the flat thing it is)
     for (int i = 0; i < FIRES; i++) {
       vec2 off = vec2(at.x - uFires[i].x, alongFrom(at.y, uFires[i].z));
-      col += vec3(1.0, 0.42, 0.12) * uFires[i].w * 0.012 * exp(-dot(off, off) / 2.2);
+      col += vec3(1.0, 0.42, 0.12) * uFires[i].w * 0.006 * exp(-dot(off, off) / 2.2);
     }
     // the haze, which is black, takes all of it with distance: long before the horizon, where the lamps
     // would be crowded together into a band of light, there is nothing left of them
@@ -1871,6 +2239,7 @@ void main() {
     col += uFlier * 1.5 * farLamps(d, ground) * smoothstep(110.0, 260.0, ground);
     col = mix(col, sky(vec3(d.x, 0.0, d.z)), mix(smoothstep(11.0, 55.0, ground), 0.0, uFlier));
     col = mix(col, vec3(0.0075, 0.0038, 0.0026), uFlier * smoothstep(170.0, 900.0, ground));
+    col += uBlue * vec3(0.002, 0.0048, 0.0062) * (1.0 - exp(-ground * 0.02)) * exp(-ground * 0.006);
   } else col = sky(d);
   gl_FragColor = vec4(col, 1.0);
 }
@@ -1906,7 +2275,9 @@ uniform float uThrows;
 uniform float uFlier;
 uniform float uPlain;
 uniform float uLampLight;      // how brightly the city's lamps light what is built beside them
+uniform float uLit;            // how much of a fire's light it takes
 uniform float uWash;           // how much of a fire's light carries a long way, over and above what falls close to it
+uniform float uSeams;          // how much it is laid in sheets with seams between (a pipe is not: on one, sheets look like brickwork)
 uniform vec4 uFires[FIRES];
 ${shared}
 void main() {
@@ -1917,8 +2288,8 @@ void main() {
   bool roof = abs(n.y) > 0.6;
   vec2 laid = roof ? vAt.xz * 24.0 : vec2(dot(vAt.xz, vec2(-n.z, n.x)) * 26.0, vAt.y * 38.0);
   vec2 panel = floor(laid);
-  float seam = smoothstep(0.4, 0.5, max(abs(fract(laid.x) - 0.5), abs(fract(laid.y) - 0.5)));
-  float made = (0.72 + 0.5 * hash2(panel + (roof ? 0.0 : 31.0))) * (1.0 - 0.55 * seam) * (0.8 + 0.4 * noiseAgain(laid * 0.23, 4096.0));
+  float seam = uSeams * smoothstep(0.4, 0.5, max(abs(fract(laid.x) - 0.5), abs(fract(laid.y) - 0.5)));
+  float made = mix(0.97, 0.72 + 0.5 * hash2(panel + (roof ? 0.0 : 31.0)), uSeams) * (1.0 - 0.55 * seam) * (0.8 + 0.4 * noiseAgain(laid * 0.23, 4096.0));
   float shines = hash2(panel + 57.0);
   if (uPlain > 0.5) {
     // (plain daylight from over one shoulder, and the sky's own: nothing else)
@@ -1939,14 +2310,17 @@ void main() {
     vec3 to = vec3(uFires[i].x - vAt.x, uFires[i].y - vAt.y, -alongFrom(vAt.z, uFires[i].z));
     float far2 = dot(to, to);
     float turned = dot(n, to) * inversesqrt(max(far2, 1e-4));
-    col += made * vec3(1.0, 0.45, 0.14) * uFires[i].w * (0.2 + 0.8 * max(turned, 0.0)) * (0.08 + 0.55 * max(n.y, 0.0) * smoothstep(0.02, 0.1, vAt.y)) * stands * (1.0 / (1.0 + 1.3 * far2) + uWash / (1.0 + 0.1 * far2));
+    col += made * vec3(1.0, 0.45, 0.14) * uFires[i].w * (0.2 + 0.8 * max(turned, 0.0)) * (0.08 + 0.55 * max(n.y, 0.0) * smoothstep(0.02, 0.1, vAt.y)) * stands * uLit * (1.0 / (1.0 + 1.3 * far2) + uWash / (1.0 + 0.1 * far2));
     // (and the panels that take a shine throw the fire back: a glint, where the angle is right)
     vec3 half_ = normalize(to * inversesqrt(max(far2, 1e-4)) + normalize(uEye - vAt));
-    col += vec3(1.0, 0.6, 0.3) * uFires[i].w * shines * shines * pow(max(dot(n, half_), 0.0), mix(10.0, 70.0, shines)) * 0.5 * stands * (1.0 - 0.7 * seam) / (1.0 + 0.6 * far2);
+    col += vec3(1.0, 0.6, 0.3) * uFires[i].w * shines * shines * pow(max(dot(n, half_), 0.0), mix(10.0, 70.0, shines)) * 0.5 * stands * uLit * (1.0 - 0.7 * seam) / (1.0 + 0.6 * far2);
   }
   // the air between: far off, a thing is not black but the colour of the haze, and darker than what is lit behind it
   float far = length(vAt - uEye);
   col = mix(col, vec3(0.0008, 0.0006, 0.0005), max(1.0 - exp(-far * HAZE * 1.6), smoothstep(14.0, 60.0, far)));
+  // (Looked back over, the air between has blue in it: a thing is the paler and the bluer the further off it
+  // stands, and one row of towers is told from the row behind it.)
+  col = mix(col, vec3(0.003, 0.0085, 0.0115), uBlue * 0.9 * (1.0 - exp(-far * 0.028)));
   // Some of the city's lamps are lamps indeed, and light what stands beside them: a little way up a tower's
   // side, the wall of a block, the foot of a stack. Not all of them: about half, and those only close to.
   // (They light nothing that is lower than they are themselves: down there they are not asked about.)
@@ -2036,13 +2410,14 @@ uniform float uDots;
 ${shared}
 // the wind: it carries the top of every fire the same way, whichever side it is seen from
 const vec3 WIND = vec3(0.26, 0.0, -0.12);
+uniform vec3 uBlow;      // a wind that carries a thrown fire off as it burns: how far, for each of its own heights up it is, by the time it is burnt out
 void main() {
   vec2 f = vec2(position.x * 8.0, position.y * 7.2 + 3.0);
   vec3 toEye = cameraPosition - aBase;
   vec3 right = normalize(cross(vec3(0.0, 1.0, 0.0), toEye));
   // (the wind takes a fire's top, not the glare in the air behind a stack; and that glare is behind it)
   float fire = step(aLook.z, 1.5);
-  vec3 at = aBase + (right * f.x + vec3(0.0, 1.0, 0.0) * f.y + fire * (aLook.z < 0.5 ? 0.0 : 0.1 + 0.9 * hash1(aLook.y * 0.37)) * WIND * max(f.y, 0.0)) * aLook.x - (1.0 - fire) * 0.9 * normalize(toEye);
+  vec3 at = aBase + (right * f.x + vec3(0.0, 1.0, 0.0) * f.y + fire * (aLook.z < 0.5 ? 0.0 : 0.1 + 0.9 * hash1(aLook.y * 0.37)) * WIND * max(f.y, 0.0) + fire * uBlow * aNow.x * max(f.y, 0.0)) * aLook.x - (1.0 - fire) * 0.9 * normalize(toEye);
   vF = f;
   vLook = aLook;
   vNow = aNow;
@@ -2307,8 +2682,10 @@ export class Flight {
   private resettle = false;
   /** For the oil field alone: how much of a fire's light carries over it, and how brightly the lamps among it light it. */
   readonly fieldWash = { value: 0.3 };
-  private readonly fieldLamps = { value: 0.4 };
   private stagedOn = true;
+  /** The wind the fires are carried off by (see uBlow): none, but in the picture of what is behind. */
+  private readonly blow = { value: new THREE.Vector3() };
+  private turnNow = 0;
   /** What is built, and the oil field's pipework: each all in one piece, so that it can be put elsewhere along the way. */
   private readonly cityStands = new THREE.Group();
   private readonly fieldStands = new THREE.Group();
@@ -2340,6 +2717,10 @@ export class Flight {
     uLooks: THREE.IUniform<number>;
     uLampLight: THREE.IUniform<number>;
     uWash: THREE.IUniform<number>;
+    uSeams: THREE.IUniform<number>;
+    uLit: THREE.IUniform<number>;
+    uField: THREE.IUniform<THREE.Vector3>;
+    uBlue: THREE.IUniform<number>;
     uEye: THREE.IUniform<THREE.Vector3>;
     uFires: THREE.IUniform<THREE.Vector4[]>;
   };
@@ -2354,7 +2735,7 @@ export class Flight {
     face = FACE,
     readonly seconds = LOOP.seconds,
     big = 1,
-    readonly height = 1,
+    public height = 1,
     readonly sees: number = CITY.sees,
     flare?: FlareKind,
   ) {
@@ -2377,6 +2758,12 @@ export class Flight {
       uLooks: { value: 1 },
       uLampLight: { value: 0.1 },
       uWash: { value: 0 },
+      uSeams: { value: 1 },
+      uLit: { value: 1 },
+      uField: {
+        value: new THREE.Vector3(CITY.field.wide, LOOP.stands - CITY.field.behind, LOOP.stands + CITY.field.ahead),
+      },
+      uBlue: { value: 0 },
       uEye: { value: new THREE.Vector3(0, 1, 0) },
       uFires: { value: Array.from({ length: FIRES }, () => new THREE.Vector4()) },
     };
@@ -2410,8 +2797,13 @@ export class Flight {
       fragmentShader: solidFragment,
       uniforms: this.shared,
     });
-    let solid = city;
-    const stand = (geometry: THREE.BufferGeometry, places: THREE.Matrix4[], stood: readonly number[] = copies) => {
+    let solid: THREE.Material = city;
+    const stand = (
+      geometry: THREE.BufferGeometry,
+      places: THREE.Matrix4[],
+      stood: readonly number[] = copies,
+      once = false,
+    ) => {
       if (places.length === 0) return;
       const mesh = new THREE.InstancedMesh(geometry, solid, places.length * stood.length);
       const moved = new THREE.Matrix4(),
@@ -2423,27 +2815,49 @@ export class Flight {
       }
       mesh.instanceMatrix.needsUpdate = true;
       mesh.frustumCulled = false;
-      (solid === city ? this.cityStands : this.fieldStands).add(mesh);
-      if (solid !== city) this.field.push(mesh);
+      if (once) this.scene.add(mesh);
+      else (solid === city ? this.cityStands : this.fieldStands).add(mesh);
+      if (once || solid !== city) this.field.push(mesh);
     };
     stand(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), works.boxes);
     stand(new THREE.CylinderGeometry(1, 1, 1, 14).translate(0, 0.5, 0), works.posts);
     stand(new THREE.CylinderGeometry(0.72, 1, 1, 14).translate(0, 0.5, 0), works.spires);
     stand(new THREE.IcosahedronGeometry(1, 1), works.balls);
-    // (and what is stood only about the eye: in the copy it is in, and the next one ahead)
-    const about = [0, 1];
+    stand(new THREE.ConeGeometry(1, 1, 8).translate(0, 0.5, 0), works.points);
+    // (and what is stood only about the eye: in the copy it is in, and the next two ahead. The furthest of
+    // them comes and goes a hundred off and more, where the air has taken everything.)
+    const about = [0, 1, 2];
     // (The field is what the fires beside the eye are there to light: so on it a fire's light carries, and the
     // lamps among it light it more than the city's light the city.)
     solid = new THREE.ShaderMaterial({
       vertexShader: solidVertex,
       fragmentShader: solidFragment,
-      uniforms: { ...this.shared, uWash: this.fieldWash, uLampLight: this.fieldLamps },
+      uniforms: {
+        ...this.shared,
+        uWash: this.fieldWash,
+        uLampLight: { value: 0 },
+        uSeams: { value: 0.2 },
+        uLit: { value: 0.5 },
+      },
     });
     stand(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), works.near.boxes, about);
     stand(new THREE.CylinderGeometry(1, 1, 1, 14).translate(0, 0.5, 0), works.near.posts, about);
     stand(new THREE.CylinderGeometry(0.72, 1, 1, 14).translate(0, 0.5, 0), works.near.spires, about);
     stand(new THREE.IcosahedronGeometry(1, 1), works.near.balls, about);
     stand(new THREE.CylinderGeometry(1, 1, 1, 7, 1, true).translate(0, 0.5, 0), works.near.thin, about);
+    solid = city;
+
+    // (and what is stood once only: in the stretch the eye is in, wherever the rest have been put; and in the
+    // flier's picture, not the eye's)
+    stand(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), works.sole.boxes, [0], true);
+    stand(new THREE.CylinderGeometry(1, 1, 1, 14).translate(0, 0.5, 0), works.sole.posts, [0], true);
+    stand(new THREE.CylinderGeometry(0.72, 1, 1, 14).translate(0, 0.5, 0), works.sole.spires, [0], true);
+    stand(new THREE.IcosahedronGeometry(1, 1), works.sole.balls, [0], true);
+    stand(new THREE.SphereGeometry(1, 48, 16, 0, Math.PI * 2, 0, Math.PI / 2), works.sole.domes, [0], true);
+    solid = new THREE.MeshBasicMaterial({ color: 0x000000 });
+    stand(new THREE.CylinderGeometry(1, 1, 1, 14).translate(0, 0.5, 0), works.black.posts, [0], true);
+    stand(new THREE.CylinderGeometry(0.72, 1, 1, 14).translate(0, 0.5, 0), works.black.spires, [0], true);
+    stand(new THREE.IcosahedronGeometry(1, 1), works.black.balls, [0], true);
     solid = city;
 
     // its lamps
@@ -2482,6 +2896,28 @@ export class Flight {
       points.frustumCulled = false;
       points.renderOrder = 1;
       this.cityStands.add(points);
+      // (and the lamps of what is stood once only: once, and for the flier only, as those are)
+      const few = works.sole.lamps.length / 7;
+      if (few > 0) {
+        const l = works.sole.lamps;
+        const at = new Float32Array(few * 3),
+          colour = new Float32Array(few * 3),
+          own = new Float32Array(few);
+        for (let i = 0; i < few; i++) {
+          at.set([l[i * 7] ?? 0, l[i * 7 + 1] ?? 0, l[i * 7 + 2] ?? 0], i * 3);
+          colour.set([l[i * 7 + 3] ?? 0, l[i * 7 + 4] ?? 0, l[i * 7 + 5] ?? 0], i * 3);
+          own[i] = l[i * 7 + 6] ?? 0;
+        }
+        const sole = new THREE.BufferGeometry();
+        sole.setAttribute('position', new THREE.BufferAttribute(at, 3));
+        sole.setAttribute('aTint', new THREE.BufferAttribute(colour, 3));
+        sole.setAttribute('aSeed', new THREE.BufferAttribute(own, 1));
+        const soleLamps = new THREE.Points(sole, this.lampStuff);
+        soleLamps.frustumCulled = false;
+        soleLamps.renderOrder = 1;
+        this.scene.add(soleLamps);
+        this.field.push(soleLamps);
+      }
     }
 
     // its fires
@@ -2519,6 +2955,7 @@ export class Flight {
         fragmentShader: fireFragmentWith(flare?.glsl ?? thrownOfNoise, flare?.ownSmoke ?? false),
         uniforms: {
           ...(flare?.uniforms ?? {}),
+          uBlow: this.blow,
           uDots: this.dots,
           uPhase: this.shared.uPhase,
           uSees: this.shared.uSees,
@@ -2542,7 +2979,8 @@ export class Flight {
     }
     this.built = {
       solids:
-        (works.boxes.length + works.posts.length + works.spires.length + works.balls.length) * copies.length +
+        (works.boxes.length + works.posts.length + works.spires.length + works.balls.length + works.points.length) *
+          copies.length +
         Object.values(works.near).reduce((sum, kind) => sum + kind.length, 0) * about.length,
       lamps: (works.lamps.length / 7) * copies.length,
       fires: this.fires.length * copies.length,
@@ -2577,6 +3015,9 @@ export class Flight {
     return this.stagedOn;
   }
   set staged(on: boolean) {
+    // (it is changed as one picture is cut to the other: and which fires are seen is settled afresh for
+    // the place the other is taken from)
+    if (on !== this.stagedOn) this.resettle = true;
     this.stagedOn = on;
   }
 
@@ -2596,6 +3037,10 @@ export class Flight {
     this.cityStands.position.z = this.shift * LOOP.length;
     this.fieldStands.position.z = (on ? -1 : 0) * LOOP.length;
     this.shared.uLooks.value = on ? -1 : 1;
+    this.shared.uBlue.value = on ? 1 : 0;
+    // (a wind of two metres a second, toward the left of that picture: over the five seconds a fire burns,
+    // ten metres, at its top)
+    this.blow.value.set(on ? -0.1 : 0, 0, 0);
     this.resettle = true;
   }
 
@@ -2637,6 +3082,25 @@ export class Flight {
   }
 
   /**
+   * The picture of what is behind begins now: the stack that stands close behind for it throws up its fire at
+   * once (and once in every turn from now).
+   */
+  beginBack(): void {
+    for (const fire of this.fires) if (fire.forBack) fire.first = (this.turnNow + CITY.backAfter) % this.seconds;
+  }
+
+  /**
+   * Everything is put back as it was when the page began: which fires are seen is settled afresh, and the
+   * fire the picture of what is behind begins with waits for that picture again. (The time is put back by
+   * whoever keeps it.)
+   */
+  restart(): void {
+    this.lastAge.fill(-1);
+    this.resettle = true;
+    for (const fire of this.fires) if (fire.forBack) fire.first = CITY.backAfter;
+  }
+
+  /**
    * Goes back to the city's own fires of noise: for when the card will not build the shader of the kind of
    * flare that was handed in. (A fire of noise is better than no fire.)
    */
@@ -2657,6 +3121,7 @@ export class Flight {
     const within = (t: number) => ((t % this.seconds) + this.seconds) % this.seconds;
     const turn = within(time);
     this.phase = turn / this.seconds;
+    this.turnNow = turn;
     this.along = (within(time - behind) / this.seconds) * LOOP.length;
     const eye = this.shared.uEye.value.set(0, this.height, this.along);
     this.shared.uPhase.value = this.phase;
@@ -2696,6 +3161,8 @@ export class Flight {
         // along the way: only if it is near enough to the eye then. (And at the very first, for one
         // already burning.)
         const begins = age < (this.lastAge[i] ?? 0) || (this.lastAge[i] ?? -1) < 0;
+        // (one stood for the eye alone, or for the picture of what is behind, burns in no other picture)
+        const allowed = fire.forBack ? this.back : this.stagedOn || !fire.forEye;
         // (one that is found already burning, at the very first or after the page has been away, is not told of)
         const justNow = begins && age < 0.5 && this.forced === undefined;
         this.lastAge[i] = age;
@@ -2705,7 +3172,7 @@ export class Flight {
             const ahead = fire.z + ((CITY.copies[copy] ?? 0) + this.shift) * LOOP.length - this.along;
             this.shown[k] = Math.hypot(fire.x, ahead) <= this.throws ? 1 : 0;
           }
-          const on = (this.shown[k] === 1 || this.forced !== undefined) && (this.stagedOn || !fire.forEye);
+          const on = (this.shown[k] === 1 || this.forced !== undefined) && allowed;
           if (justNow && on)
             this.onThrown?.({
               right: fire.x,
@@ -2720,8 +3187,7 @@ export class Flight {
         const nearest = CITY.copies.indexOf(
           (Math.round((this.along + ahead - fire.z) / LOOP.length) - this.shift) as (typeof CITY.copies)[number],
         );
-        const burning =
-          nearest >= 0 && this.shown[nearest * each + i] === 1 && (this.stagedOn || !fire.forEye) ? burn : 0;
+        const burning = nearest >= 0 && this.shown[nearest * each + i] === 1 && allowed ? burn : 0;
         const lit = this.shared.uFires.value[tall++];
         lit?.set(fire.x, fire.y + 1.2 * fire.size, fire.z, burning);
         const near = burning * Math.exp(-Math.hypot(fire.x, ahead) / 5);
@@ -2770,7 +3236,6 @@ export class Flight {
   /** How brightly the city's lamps light what is built beside them (0: they light nothing). */
   set lampLight(much: number) {
     this.shared.uLampLight.value = much;
-    this.fieldLamps.value = much * 4;
   }
 
   /** Every light out, and plain daylight let in: for looking at what is built. */

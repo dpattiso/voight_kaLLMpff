@@ -134,19 +134,20 @@ export class Blasts {
     side.connect(straight).connect(this.out);
     side.connect(thrownBack).connect(this.air);
 
-    // The thump: one low note, falling as it dies.
-    {
+    // The thump: one very low note, falling as it dies, and slow to die. (With the same an octave over it, much
+    // fainter: a small loudspeaker cannot say the low one at all, and would otherwise say nothing.)
+    for (const over of [1, 2]) {
       const note = ctx.createOscillator();
       note.type = 'sine';
-      note.frequency.setValueAtTime(92 * (0.85 + 0.3 * own), at);
-      note.frequency.exponentialRampToValueAtTime(29, at + 0.6);
+      note.frequency.setValueAtTime(58 * over * (0.88 + 0.24 * own), at);
+      note.frequency.exponentialRampToValueAtTime(21 * over, at + 0.9);
       const swell = ctx.createGain();
       swell.gain.setValueAtTime(0.0001, at);
-      swell.gain.exponentialRampToValueAtTime(0.8 * (0.45 + 0.55 * near), at + 0.012);
-      swell.gain.exponentialRampToValueAtTime(0.0001, at + 1.25);
+      swell.gain.exponentialRampToValueAtTime((over === 1 ? 1.15 : 0.28) * (0.5 + 0.5 * near), at + 0.02);
+      swell.gain.exponentialRampToValueAtTime(0.0001, at + (over === 1 ? 2.4 : 1.5));
       note.connect(swell).connect(side);
       note.start(at);
-      note.stop(at + 1.3);
+      note.stop(at + 2.5);
     }
 
     // The blast: a burst of noise, bright for an instant and then closing down to a rumble.
@@ -156,15 +157,15 @@ export class Blasts {
       const closing = ctx.createBiquadFilter();
       closing.type = 'lowpass';
       closing.Q.value = 0.7;
-      closing.frequency.setValueAtTime(600 + 4200 * near, at);
-      closing.frequency.exponentialRampToValueAtTime(190, at + 1.3);
+      closing.frequency.setValueAtTime(240 + 1300 * near, at);
+      closing.frequency.exponentialRampToValueAtTime(60, at + 1.6);
       const swell = ctx.createGain();
       swell.gain.setValueAtTime(0.0001, at);
-      swell.gain.exponentialRampToValueAtTime(1.7, at + 0.015);
-      swell.gain.exponentialRampToValueAtTime(0.0001, at + 1.9);
+      swell.gain.exponentialRampToValueAtTime(1.9, at + 0.02);
+      swell.gain.exponentialRampToValueAtTime(0.0001, at + 2.4);
       burst.connect(closing).connect(swell).connect(side);
       burst.start(at, Math.random() * 0.4);
-      burst.stop(at + 2);
+      burst.stop(at + 2.5);
     }
 
     // The roar: the fire burning as it goes up, for as long as it burns. Low, and never steady: it flutters.
@@ -174,19 +175,19 @@ export class Blasts {
       burning.loop = true;
       const low = ctx.createBiquadFilter();
       low.type = 'lowpass';
-      low.frequency.value = 900 * (0.55 + 0.75 * near);
+      low.frequency.value = 300 * (0.55 + 0.75 * near);
       const floor = ctx.createBiquadFilter();
       floor.type = 'highpass';
-      floor.frequency.value = 38;
+      floor.frequency.value = 24;
       const swell = ctx.createGain();
       swell.gain.setValueAtTime(0.0001, at);
-      swell.gain.linearRampToValueAtTime(0.8, at + 0.35);
-      swell.gain.linearRampToValueAtTime(0.45, at + 0.5 * lasts);
+      swell.gain.linearRampToValueAtTime(1.3, at + 0.35);
+      swell.gain.linearRampToValueAtTime(0.75, at + 0.5 * lasts);
       swell.gain.linearRampToValueAtTime(0.0001, at + 0.95 * lasts);
       const flutter = ctx.createOscillator();
       flutter.type = 'triangle';
-      flutter.frequency.setValueAtTime(8 + 6 * own, at);
-      flutter.frequency.linearRampToValueAtTime(4 + 3 * own, at + lasts);
+      flutter.frequency.setValueAtTime(5 + 4 * own, at);
+      flutter.frequency.linearRampToValueAtTime(2.5 + 2 * own, at + lasts);
       const depth = ctx.createGain();
       depth.gain.setValueAtTime(0.16, at);
       depth.gain.linearRampToValueAtTime(0.0001, at + 0.9 * lasts);

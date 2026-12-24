@@ -59,12 +59,38 @@
       #sound.done {
         opacity: 0;
       }
+      /* (the title: the game's own name, in a narrow heavy letter set wide and a red of our own, coming up out
+         of black. Whatever narrow letter the machine has is used: none is fetched.) */
+      #title {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: #d4281c;
+        font-family:
+          'Bahnschrift Condensed', 'Bahnschrift', 'Arial Narrow', 'Roboto Condensed', 'Helvetica Neue', Impact,
+          sans-serif;
+        font-stretch: condensed;
+        font-weight: 700;
+        font-size: clamp(22px, 5.2vw, 84px);
+        letter-spacing: 0.2em;
+        text-indent: 0.2em;
+        text-shadow: 0 0 0.35em rgba(212, 40, 28, 0.35);
+        opacity: 0;
+        transition: opacity 1.8s ease;
+        pointer-events: none;
+      }
+      #title.shown {
+        opacity: 1;
+      }
     </style>
   </head>
   <body>
     <div id="shot"><canvas id="scene"></canvas></div>
     <div id="said" role="status" aria-live="polite">Loading the opening</div>
-    <div id="sound">click, or press any key, for sound</div>
+    <div id="sound">click for sound</div>
+    <div id="title">VOIGHT-KALLMPFF</div>
     <script type="module" src="./main.ts"></script>
   </body>
 </html>

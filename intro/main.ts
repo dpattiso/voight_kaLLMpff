@@ -8,7 +8,7 @@ import { CityViewer, FACE, FlierView, Flight, LOOP, type FlareKind } from './cit
 import { centredForTheOpening, gentlerStrands, layingTheCityOver, pigmentedFloor } from './overlay';
 import { anatomyOf, growIris, type IrisAnatomy } from './iris';
 import { Blasts, heardApart } from './sound';
-import { Craft } from './craft';
+import { COMES_INTO_SIGHT, Craft, DEAD_AHEAD_AFTER, PASSES } from './craft';
 
 // The opening, tried out by itself: the game's eye, the whole of it in a wide picture, with a city
 // going by laid over it.
@@ -93,11 +93,23 @@ import { Craft } from './craft';
 //   &stands=6      where along the way the eye stands (the stretch is 48 long): it stands still, over the place
 //                  where what it mirrors is arranged for it. &flying=1 has it flying from the start, as the
 //                  flier does; and
+//   Left to itself the page plays the title sequence, round and round: the picture of what is ahead, until
+//   the craft has gone by; the eye, for four seconds; the picture of what is behind, until the craft is dead
+//   ahead in it and a good way off; and the eye again. The first comes up out of black, the last goes down
+//   into it, and between them one is cut straight to the next.
+//   Any key takes the page out of the sequence: the picture goes down into black and the title comes up. With
+//   the title up, T plays the whole of it, the sequence once through and then the title; Enter goes on to the game, if the address says where it is
+//   (&game=); and the keys below take the pictures one at a time, by hand. (&sequence=0 has no sequence from
+//   the start, and nor has a page asked for one picture, or one moment: &view=, &at=.)
+//   1, 2, 3 and 4 go to one of the sequence's shots by itself, from its beginning, and stay in it.
+//   0 (or Home) puts everything back as it was when the page began: every flight, the craft, the fires.
+//   (So does going from one picture to another: each is a shot, taken from its beginning.)
 //   Space starts the flight that is shown, where it is, and stops it again. S goes over to the flier's own view of the
 //   city (and back): &view=flier starts there. R turns the flier's view about, to look back the way it has
 //   come (and round again): far off that way stand the great houses, a patrol craft that came up past the
 //   flier is seen going off toward them, and one red lamp high up goes slowly down the sky; &view=reverse
-//   starts there, and &craft=0 has no craft. &flierdown=7 how far below level it looks, &flierfield=34 how
+//   starts there (&reverseheight=2.1 how high it is taken from, &reversedown=3 how far below level it looks),
+//   &craftafter=8 how long after that picture begins the craft comes into it, and &craft=0 has no craft. &flierdown=7 how far below level it looks, &flierfield=34 how
 //   much it takes in, &flierlamps=0.5 how big the lamps are drawn, &flierexposure=1.4 how long the film is exposed.
 //
 //   the city alone, with no eye (quick: nothing to wait for)
@@ -161,11 +173,12 @@ if (FLARES !== 'noise' && /^[\w-]+$/.test(FLARES)) {
   }
 }
 
+const HEIGHT = figure('height', 4);
 const flight = new Flight(
   Math.round(figure('face', FACE)),
   SECONDS,
   figure('lamps', asked.has('city') ? 1 : 2),
-  figure('height', 4),
+  HEIGHT,
   figure('reach', 20),
   flare,
 );
@@ -204,12 +217,17 @@ const blasts = figure('sound', 1) > 0 ? new Blasts(figure('volume', 0.8)) : unde
   };
   window.addEventListener('pointerdown', wake);
   window.addEventListener('keydown', wake);
-  // (heard from where the picture is taken, and the way it faces: looking back, left is right)
-  flight.onThrown = (fire) => blasts?.thrown(flight.back ? { ...fire, right: -fire.right, ahead: -fire.ahead } : fire);
+  // Heard from where the picture is taken, and on the side the picture has it. (The eye's picture has what
+  // is told as to the right on its right. The flier, going the same way, has it on his left; and looking
+  // back, on his right again, and behind him for ahead.)
+  flight.onThrown = (fire) =>
+    blasts?.thrown(
+      !viewing.flier ? fire : flight.back ? { ...fire, ahead: -fire.ahead } : { ...fire, right: -fire.right },
+    );
 }
 // (&through=0.4 holds every thrown fire at that moment of its life: for looking at one)
 flight.forced = asked.has('through') ? figure('through', 0) : undefined;
-const began = performance.now();
+let began = performance.now();
 /** The time, in seconds: from the address if one is given there (for a still of one moment), or as it passes. */
 const HELD = asked.has('at') ? figure('at', 0) : undefined;
 const clock = () => HELD ?? (performance.now() - began) / 1000;
@@ -223,22 +241,69 @@ const STANDS = (figure('stands', LOOP.stands) / LOOP.length) * SECONDS;
 const flying = {
   pace: figure('pace', 0.1),
   last: clock(),
-  eye: { stopped: figure('flying', 0) <= 0, gone: STANDS },
+  // (set flying from the start, and held at one moment for a still, it has flown for as long as that moment says)
+  eye: {
+    stopped: figure('flying', 0) <= 0,
+    gone: STANDS + (figure('flying', 0) > 0 ? (HELD ?? 0) * figure('pace', 0.1) : 0),
+  },
   flier: { stopped: false, gone: STANDS + (HELD ?? 0) * figure('pace', 0.1) },
+  // (the picture of what is behind is taken going that way: back along the way, from the same place)
+  reverse: { stopped: false, gone: STANDS - (HELD ?? 0) * figure('pace', 0.1) },
 };
 /** The flight of the picture that is shown. (The city by itself is the flier's.) */
-const shownFlight = () => (viewing.flier || asked.has('city') ? flying.flier : flying.eye);
+const shownFlight = () =>
+  viewing.flier ? (viewing.reverse ? flying.reverse : flying.flier) : asked.has('city') ? flying.flier : flying.eye;
 window.addEventListener('keydown', (pressed) => {
+  if (pressed.repeat || pressed.ctrlKey || pressed.metaKey || pressed.altKey) return;
+  // (M stops the sound of the fires, and starts it again: whatever else is going on)
+  if (pressed.code === 'KeyM') {
+    if (blasts) blasts.muted = !blasts.muted;
+    return;
+  }
+  // While the title sequence is playing, any key takes the page out of it: the picture goes down into black,
+  // and the title comes up. (Not the keys that are no key at all: shift and the like, and the function keys.)
+  if (sequence.playing) {
+    if (sequence.leaving === undefined && !/^(Shift|Control|Alt|Meta|CapsLock|Tab|F\d+)/.test(pressed.key))
+      sequence.leaving = performance.now();
+    pressed.preventDefault();
+    return;
+  }
+  // (and T plays the whole of the title, from wherever the page is: the sequence the once through, and the
+  // name after it)
+  if (pressed.code === 'KeyT') {
+    playTheSequence(true);
+    return;
+  }
+  // (with the title up, Enter goes on to the game, if the address says where that is: &game=)
+  if (pressed.code === 'Enter' && sequence.titled) {
+    const game = asked.get('game');
+    if (game) location.href = game;
+    return;
+  }
   // (and S goes over from the eye to the flier's own view of the city, and back)
-  if (pressed.code === 'KeyS') viewing.flier = !viewing.flier;
+  if (pressed.code === 'KeyS') {
+    byHand();
+    viewing.flier = !viewing.flier;
+    fromTheBeginning();
+  }
+  // (and 1, 2, 3 and 4 go to one of the shots by itself, from its beginning, and stay in it: for taking them one
+  // at a time)
+  {
+    const asked = ['Digit1', 'Digit2', 'Digit3', 'Digit4'].indexOf(pressed.code);
+    if (asked >= 0) {
+      byHand();
+      sequence.fading = true;
+      cutTo(asked);
+    }
+  }
   // (and R turns the flier's view about, to look back the way it has come, and round again: from the eye,
   // it goes over to the flier's view looking back)
   if (pressed.code === 'KeyR') {
+    byHand();
     viewing.reverse = viewing.flier ? !viewing.reverse : true;
     viewing.flier = true;
+    fromTheBeginning();
   }
-  // (and M stops the sound of the fires, and starts it again)
-  if (pressed.code === 'KeyM' && blasts) blasts.muted = !blasts.muted;
   // (and L puts every light out and lets plain daylight in, for looking at what is built)
   if (pressed.code === 'KeyL') flight.plain = !flight.plain;
   // (and F goes on to the next way of drawing the flares: each is made as the page starts, so the page starts again)
@@ -250,6 +315,12 @@ window.addEventListener('keydown', (pressed) => {
     location.href = to.href;
   }
   // (- and = slow the flight and quicken it, by a quarter at a time)
+  // (and 0 puts everything back as it was when the page began: every picture's flight at the place it starts
+  // from and going at the pace it started at, the eye standing still, and the time at its beginning, so that
+  // the craft, the lamp in the sky and every fire begin again. Whichever picture is shown is still shown.)
+  if (pressed.code === 'Digit0' || pressed.code === 'Numpad0' || pressed.code === 'Home') {
+    fromTheBeginning();
+  }
   if (pressed.code === 'Minus') flying.pace = Math.max(flying.pace / 1.25, 0.01);
   if (pressed.code === 'Equal') flying.pace = Math.min(flying.pace * 1.25, 4);
   if (pressed.code !== 'Space') return;
@@ -270,14 +341,129 @@ flight.plain = asked.has('plain');
 flight.lampLight = figure('lamplight', 0.1);
 const flier = new FlierView(flight);
 const craft = figure('craft', 1) > 0 && !asked.has('city') ? new Craft(flight) : undefined;
+/**
+ * The shots, in the order they are played, and how long each is held (seconds): the picture of what is ahead
+ * until the craft has gone by; the eye; the picture of what is behind, until the craft is dead ahead in it
+ * and a good way off; and the eye again. The first comes up out of black and the last goes down into it
+ * (comesUp, goesDown: seconds, and none at all for a plain cut); between them one is cut straight to the next.
+ * After the last of them the first begins again.
+ */
+/** How long after the picture of what is behind begins the craft comes into it (seconds). */
+const CRAFT_AFTER = figure('craftafter', 8);
+const SHOTS: readonly { shows: 'ahead' | 'eye' | 'behind'; lasts: number; comesUp: number; goesDown: number }[] = [
+  { shows: 'ahead', lasts: PASSES, comesUp: 2.5, goesDown: 0 },
+  { shows: 'eye', lasts: 4, comesUp: 0, goesDown: 0 },
+  // (held until the craft, going, is dead ahead and a good way off: and let go there)
+  { shows: 'behind', lasts: CRAFT_AFTER + DEAD_AHEAD_AFTER - (COMES_INTO_SIGHT - PASSES), comesUp: 0, goesDown: 0 },
+  { shows: 'eye', lasts: 13, comesUp: 0, goesDown: 2.5 },
+];
+/**
+ * Whether they are being played one after another, round and round (the title sequence: what the page does
+ * left to itself), and which is on now. leaving: when a key took the page out of the sequence, by the clock
+ * on the wall; the picture goes down into black from then, and the title comes up. titled: the title is up.
+ */
+const sequence = {
+  playing: figure('sequence', 1) > 0 && !asked.has('view') && !asked.has('at') && !asked.has('city'),
+  shot: 0,
+  leaving: undefined as number | undefined,
+  titled: false,
+  /** Played the once through, and the title after it (when it is asked for with T); and not round and round. */
+  once: false,
+  /** Whether a shot comes up out of black at all (not when one picture, or one moment, was asked for in the address). */
+  fading: !asked.has('view') && !asked.has('at') && !asked.has('city'),
+};
+/** How long the picture takes to go down into black when the sequence is left (seconds). */
+const LEAVES_IN = 0.9;
+const title = document.getElementById('title');
+/** Plays the title sequence, from its first shot: round and round, or the once through with the title after it. */
+function playTheSequence(once: boolean): void {
+  title?.classList.remove('shown');
+  sequence.once = once;
+  sequence.playing = true;
+  sequence.fading = true;
+  sequence.leaving = undefined;
+  sequence.titled = false;
+  cutTo(0);
+}
+/** Takes the page out of whatever it was doing with the title, for a picture asked for by hand. */
+function byHand(): void {
+  title?.classList.remove('shown');
+  sequence.playing = false;
+  sequence.leaving = undefined;
+  sequence.titled = false;
+}
+/** Goes to one of the shots, from its beginning. */
+function cutTo(shot: number): void {
+  const now = SHOTS[shot];
+  if (!now) return;
+  sequence.shot = shot;
+  viewing.flier = now.shows !== 'eye';
+  viewing.reverse = now.shows === 'behind';
+  fromTheBeginning();
+}
+/** How much of the picture is let through just now: all of it, but as the last shot goes down into black. (Asked once a frame: it also goes on to the next shot when this one's time is up.) */
+function shotLetsThrough(time: number): number {
+  const now = SHOTS[sequence.shot];
+  // (a still of one moment is wanted as it is)
+  if (!now || HELD !== undefined || !sequence.fading) return 1;
+  if (sequence.titled) return 0;
+  // (left by a key: down into black, and then the title)
+  let leaves = 1;
+  if (sequence.leaving !== undefined) {
+    leaves = 1 - Math.min((performance.now() - sequence.leaving) / 1000 / LEAVES_IN, 1);
+    if (leaves <= 0) {
+      sequence.playing = false;
+      sequence.titled = true;
+      title?.classList.add('shown');
+      return 0;
+    }
+  }
+  if (sequence.playing && time >= now.lasts) {
+    // (played the once through, the last of them is followed by the title)
+    if (sequence.once && sequence.shot === SHOTS.length - 1) {
+      sequence.playing = false;
+      sequence.titled = true;
+      title?.classList.add('shown');
+      return 0;
+    }
+    // (round and round: after the last of them, the first)
+    cutTo((sequence.shot + 1) % SHOTS.length);
+    return shotLetsThrough(clock());
+  }
+  // (a shot called for by itself comes up out of black as it does in the sequence, and then stays)
+  const up = now.comesUp > 0 ? Math.min(Math.max(time / now.comesUp, 0), 1) : 1;
+  const down = sequence.playing && now.goesDown > 0 ? Math.min(Math.max((now.lasts - time) / now.goesDown, 0), 1) : 1;
+  return up * up * (3 - 2 * up) * down * down * (3 - 2 * down) * leaves;
+}
+
+/**
+ * Everything is put back as it was when the page began: every picture's flight at the place it starts from
+ * and going at the pace it started at, the eye standing still, and the time at its beginning, so that the
+ * craft, the lamp in the sky and every fire begin again. (Done when one picture is cut to another, as well as
+ * when it is asked for: each picture is a shot, and a shot is taken from its beginning.)
+ */
+function fromTheBeginning(): void {
+  began = performance.now();
+  flying.pace = figure('pace', 0.1);
+  flying.last = clock();
+  flying.eye.stopped = figure('flying', 0) <= 0;
+  flying.flier.stopped = flying.reverse.stopped = false;
+  flying.eye.gone = STANDS + (figure('flying', 0) > 0 ? (HELD ?? 0) * flying.pace : 0);
+  flying.flier.gone = STANDS + (HELD ?? 0) * flying.pace;
+  flying.reverse.gone = STANDS - (HELD ?? 0) * flying.pace;
+  flight.restart();
+}
+
 /** How far behind the time the flight that is shown has fallen, by this time. (Asked once a frame.) */
 function heldBack(time: number): number {
   const going = shownFlight();
-  if (!going.stopped) going.gone += Math.max(time - flying.last, 0) * flying.pace;
+  if (!going.stopped) going.gone += Math.max(time - flying.last, 0) * flying.pace * (going === flying.reverse ? -1 : 1);
   flying.last = time;
   return time - going.gone;
 }
 
+// (played as a sequence, it begins with the first shot)
+if (sequence.playing) cutTo(0);
 if (asked.has('city')) showTheCity();
 else showTheEye();
 
@@ -630,6 +816,8 @@ function showTheEye(): void {
   let last = clock();
   let fireOnEye = 0;
   function frame(): void {
+    // (which shot it is, and how much of it is let through, are settled before anything is drawn)
+    canvas.style.opacity = String(shotLetsThrough(clock()));
     const time = clock();
     const dt = Math.min(Math.max(time - last, 0), 0.1);
     last = time;
@@ -637,8 +825,17 @@ function showTheEye(): void {
     flight.throws = viewing.flier ? FLIER_REACH : flight.sees;
     flight.staged = !viewing.flier;
     flight.back = viewing.flier && Math.cos(degrees(flierTurned())) < 0;
+    // (the picture of what is behind is taken from lower down: from about the height of the tall stacks' heads)
+    flight.height = viewing.flier && viewing.reverse ? figure('reverseheight', 2.1) : HEIGHT;
     flight.update(renderer, time, heldBack(time), !viewing.flier);
-    craft?.update(flight.phase * SECONDS, SECONDS);
+    // The craft. In the picture of what is ahead, and in the eye's, it keeps the turn's time. In the picture
+    // of what is behind it keeps that picture's own: it comes into sight so long after the picture begins,
+    // whenever that was (and is far off behind, and gone, long before the turn is out).
+    {
+      const behind = viewing.flier && viewing.reverse;
+      const its = behind ? COMES_INTO_SIGHT - CRAFT_AFTER + time : flight.phase * SECONDS;
+      craft?.update(its, behind ? its + 100 : SECONDS);
+    }
     // The eye is held on what is ahead of it, as a living eye is: never quite still. (It wanders a
     // whole number of times in a turn of the flight, so as to be where it was when that comes round.)
     const turn = flight.phase * Math.PI * 2;
@@ -686,10 +883,13 @@ function showTheEye(): void {
     if (viewing.flier) {
       flier.render(
         renderer,
-        figure('flierdown', 7),
+        viewing.reverse ? figure('reversedown', 3) : figure('flierdown', 7),
         figure('flierfield', 34),
         figure('flierlamps', 0.5),
-        figure('flierexposure', 1.4),
+        // (the picture of what is ahead comes up out of black, over its first two seconds and a half: but
+        // not a still of one moment, which is wanted as it is)
+        figure('flierexposure', 1.4) *
+          (viewing.reverse || HELD !== undefined || sequence.fading ? 1 : Math.min(Math.max(time / 2.5, 0), 1) ** 2),
         flierTurned(),
       );
       requestAnimationFrame(frame);
@@ -712,10 +912,14 @@ function showTheEye(): void {
     if (words) words.textContent = said(ready, building.length, waited);
   }).then(() => {
     words?.classList.add('done');
+    // (the first shot begins when there is something to show, not when the page began to load)
+    if (sequence.playing) cutTo(0);
     last = clock();
     requestAnimationFrame(frame);
   });
 
   // (for trying things from the console)
-  Object.assign(window, { intro: { eye, flight, bio, lights, renderer, scope, blinks, blasts, heardApart } });
+  Object.assign(window, {
+    intro: { eye, flight, bio, lights, renderer, scope, blinks, blasts, heardApart, sequence, viewing, SHOTS },
+  });
 }

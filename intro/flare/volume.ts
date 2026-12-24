@@ -1278,15 +1278,18 @@ vec4 thrown(vec2 at, float seed, float through, float _burn) {
   // from the side the eye is really on: the wind that leans them all blows the one way over the whole city.
   float hand = hash1(seed * 5.9) < 0.5 ? -1.0 : 1.0;
   float burst = min(floor(hash1(seed * 8.3) * VOL_BURSTS), VOL_BURSTS - 1.0);
-  vec2 f = at / vec2(0.9 + 0.2 * hash1(seed * 2.1), 0.9 + 0.16 * hash1(seed * 3.3));
+  vec2 f = at / vec2(0.78 + 0.44 * hash1(seed * 2.1), 0.84 + 0.36 * hash1(seed * 3.3));
   vec2 toward = normalize(vToward.xz + vec2(1e-5, 0.0));
   vec2 side = vec2(dot(toward, VOL_ACROSS), dot(toward, VOL_WIND));
-  // (and each is turned a little about its own stack besides, as much as a twelfth of the way round either
-  // way: so that two of one burst, seen from the one place, do not show the one outline)
-  float turn = hash1(seed * 4.7) - 0.5;
+  // (And each is turned about its own stack besides, anywhere at all round it: so that two of one burst,
+  // seen from the one place, show different sides of it, and are not known for the same fire. The wind that
+  // leans them is another matter, and leans them all the one way still.)
+  float turn = (hash1(seed * 4.7) - 0.5) * 6.2832;
   side = vec2(side.x * cos(turn) - side.y * sin(turn), side.x * sin(turn) + side.y * cos(turn));
   // (and it is gone before its time is up: it does not go out all at once)
   float last = 1.0 - smoothstep(0.96, 0.99, through);
+  // (nor do any two keep the same time: one is quick at first and lingers, another slow to get going)
+  through = pow(through, 0.82 + 0.4 * hash1(seed * 9.7));
   float size = volCell(through * VOL_LASTS, burst);
   float layer = burst * VOL_FRAMES + clamp(volFrame(through), 0.0, VOL_FRAMES - 1.0) + 0.5;
   vec2 cells = f / size;
