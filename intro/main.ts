@@ -5,8 +5,7 @@ import type { LightState } from '../src/scene/LightRig';
 import { compileMaterials, materialsOf } from '../src/scene/warmUp';
 import { said, shaderWeight, whenBuilt } from '../src/scene/loading';
 import { CityViewer, FACE, FlierView, Flight, LOOP, type FlareKind } from './city';
-import { centredForTheOpening, gentlerStrands, layingTheCityOver, pigmentedFloor } from './overlay';
-import { anatomyOf, growIris, type IrisAnatomy } from './iris';
+import { centredForTheOpening, layingTheCityOver } from './overlay';
 import { Blasts, heardApart } from './sound';
 import { COMES_INTO_SIGHT, Craft, DEAD_AHEAD_AFTER, PASSES } from './craft';
 
@@ -527,66 +526,6 @@ function showTheEye(): void {
   }
   const SEED = figure('seed', 33.1);
   eye.setSeed(SEED);
-  // The iris is the opening's own (iris.ts), grown in place of the game's and drawn by the game's own
-  // bake. Each eye's anatomy is settled from its number; any part of it can be given in the address.
-  if (figure('owniris', 1) > 0) {
-    const maker = eye as unknown as {
-      bakeFibres: (r: THREE.WebGLRenderer) => void;
-      fibreMesh: THREE.Mesh;
-      fibreMaterial: THREE.ShaderMaterial;
-      fibreFloorMaterial: THREE.ShaderMaterial;
-    };
-    maker.fibreMaterial.fragmentShader = gentlerStrands(maker.fibreMaterial.fragmentShader);
-    maker.fibreFloorMaterial.fragmentShader = pigmentedFloor(maker.fibreFloorMaterial.fragmentShader);
-    // (how much pigment lies over the strands: told from the eye's own colour, which is brown by as much as
-    // it is redder than it is blue; or given)
-    const outer = eye.uniforms.uColOuter.value as THREE.Vector3;
-    const pigment = {
-      value: figure(
-        'pigment',
-        THREE.MathUtils.clamp((outer.x - outer.z) / Math.max(outer.x, outer.y, outer.z, 1e-3), 0, 1),
-      ),
-    };
-    maker.fibreMaterial.uniforms.uIntroPigment = pigment;
-    maker.fibreFloorMaterial.uniforms.uIntroPigment = pigment;
-    maker.fibreMaterial.needsUpdate = maker.fibreFloorMaterial.needsUpdate = true;
-    const gamesOwn = maker.bakeFibres.bind(eye);
-    const given: Partial<IrisAnatomy> = {};
-    const names: [keyof IrisAnatomy, string][] = [
-      ['collaretteAt', 'collar'],
-      ['wavers', 'wavers'],
-      ['cords', 'cords'],
-      ['stout', 'stout'],
-      ['arches', 'arches'],
-      ['arched', 'arched'],
-      ['archDeep', 'archdeep'],
-      ['crypts', 'crypts'],
-      ['cryptSize', 'cryptsize'],
-      ['cryptsOut', 'cryptsout'],
-      ['rootCrypts', 'rootcrypts'],
-      ['under', 'under'],
-      ['ragged', 'ragged'],
-      ['lip', 'lip'],
-    ];
-    for (const [part, name] of names) if (asked.has(name)) given[part] = figure(name, 0);
-    let grownFor = Number.NaN;
-    maker.bakeFibres = (r) => {
-      gamesOwn(r); // (the veins of the white are grown there too, with the game's own iris)
-      const seed = eye.uniforms.uSeed.value as number;
-      if (seed === grownFor) return;
-      const grown = growIris(seed, { ...anatomyOf(seed), ...given });
-      const geometry = new THREE.BufferGeometry();
-      geometry.setAttribute('position', new THREE.BufferAttribute(grown.position, 2));
-      geometry.setAttribute('aShape', new THREE.BufferAttribute(grown.shape, 3));
-      geometry.setAttribute('aTint', new THREE.BufferAttribute(grown.tint, 4));
-      geometry.setIndex(new THREE.BufferAttribute(grown.index, 1));
-      geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(0.5, 0.5, 0), 2);
-      maker.fibreMesh.geometry.dispose();
-      maker.fibreMesh.geometry = geometry;
-      grownFor = seed;
-      gamesOwn(r); // (drawn again, with ours in its place)
-    };
-  }
   eye.reticle = false;
   // (and never shown: left to itself it is there at first and fades, which a still of one moment would catch)
   (eye as unknown as { reticleShown: number }).reticleShown = 0;
@@ -615,20 +554,33 @@ function showTheEye(): void {
     uIntroAxis: { value: new THREE.Vector2(figure('axisx', 0), figure('axisy', 0)) },
     uIntroTakes: { value: new THREE.Vector3(figure('soft', 1.2), figure('wet', 0.3), figure('show', 0)) },
     uIntroShine: { value: new THREE.Vector2(figure('shine', 4), figure('rimshine', 0)) },
-    uIntroDrops: {
-      value: [
-        new THREE.Vector3(figure('drop1at', 0.5), figure('drop1wide', 0.035), figure('drop1', 3)),
-        new THREE.Vector3(figure('drop2at', 0.98), figure('drop2wide', 0.022), figure('drop2', 1.4)),
-      ],
-    },
-    uIntroIrisSoft: { value: figure('irissoft', 0.6) },
-    uIntroLip: { value: new THREE.Vector2(figure('lipwide', 0.13), figure('lipdark', 0.6)) },
-    uIntroCurl: { value: figure('curl', 0) },
-    uIntroRim: { value: new THREE.Vector3(figure('rimlit', 0.55), figure('rimwet', 0.25), figure('tearline', 0.3)) },
-    uIntroLid: {
-      value: new THREE.Vector3(figure('lidroll', 0.06), figure('lidrollat', 0.14), figure('lidrollwide', 0.09)),
-    },
   });
+  // (The eye's own cut is the game's now: its full lower lid, the drops on that lid's edge, its lashes, the
+  // lip of its pupil. The opening sets them to its own figures, which can be given in the address.)
+  {
+    const u = eye.uniforms;
+    (u.uLidDrops.value as THREE.Vector3[])[0]?.set(
+      figure('drop1at', 0.5),
+      figure('drop1wide', 0.035),
+      figure('drop1', 3),
+    );
+    (u.uLidDrops.value as THREE.Vector3[])[1]?.set(
+      figure('drop2at', 0.98),
+      figure('drop2wide', 0.022),
+      figure('drop2', 1.4),
+    );
+    // (lit by nothing in particular: there is no room here for them to mirror)
+    (u.uDropLight.value as THREE.Vector3).set(0.9, 0.97, 1.0);
+    u.uIrisSoft.value = figure('irissoft', 0.6);
+    (u.uPupilLip.value as THREE.Vector2).set(figure('lipwide', 0.13), figure('lipdark', 0.6));
+    u.uLashCurl.value = figure('curl', 0);
+    (u.uRimWet.value as THREE.Vector3).set(figure('rimlit', 0.55), figure('rimwet', 0.25), figure('tearline', 0.3));
+    (u.uLidRoll.value as THREE.Vector3).set(
+      figure('lidroll', 0.06),
+      figure('lidrollat', 0.14),
+      figure('lidrollwide', 0.09),
+    );
+  }
   // Three lamps show in the eye, as bright ovals on the cornea: a large one well out to the right of the
   // pupil, a lesser one nearer it and higher, and a small one low down. Each is put where it is wanted on
   // the cornea (how far out from its middle, as a share of the way to its edge, and which way round, in

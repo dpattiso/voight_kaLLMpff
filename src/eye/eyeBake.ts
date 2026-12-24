@@ -72,6 +72,7 @@ precision highp float;
 uniform float uSeed;
 uniform vec3 uColInner;
 uniform vec3 uColOuter;
+uniform float uPigment;     // how much pigment lies over the strands: 0 a blue or grey eye .. 1 a brown one, felted over
 varying vec2 vPos;
 varying vec3 vShape;
 varying vec4 vTint;
@@ -86,7 +87,7 @@ void main() {
   // height: a rounded strand, pressed down where the iris folds as the pupil opens (contraction furrows)
   float h = vShape.y - vShape.z * (1.0 - crown);
   float fold = 0.5 + 0.5 * sin(t * 44.0 + 4.0 * noise3(polar(a, 2.0, uSeed)));
-  h -= 0.11 * fold * fold * fold * smoothstep(0.52, 0.72, t) * smoothstep(1.0, 0.92, t);
+  h -= (0.11 + 0.15 * uPigment) * fold * fold * fold * smoothstep(0.52, 0.72, t) * smoothstep(1.0, 0.92, t);
   h = clamp(h, 0.02, 1.0);
 
   // colour: the pupil side and the outer side differ, and no two strands are quite alike
@@ -94,15 +95,18 @@ void main() {
   float lum = dot(col, vec3(0.3, 0.5, 0.2));
   float layer = kind < 0.5 ? 0.74 : kind < 1.5 ? 0.96 : kind < 2.5 ? 1.14 : kind < 3.5 ? 0.98 : 1.16;
   // the front cords carry less pigment: paler, and a little greyer
-  if (kind > 1.5 && kind < 2.5 || kind > 3.5) col = mix(col, vec3(lum) * 1.15 + 0.03, 0.22);
-  col *= layer * mix(0.62, 1.45, vTint.x);
+  if (kind > 1.5 && kind < 2.5 || kind > 3.5) col = mix(col, vec3(lum) * 1.15 + 0.03, 0.22 * (1.0 - 0.85 * uPigment));
+  // (nor is one strand very unlike the next; and a brown eye's are all of a colour, with a fine grain on it)
+  col *= mix(layer, 1.0, 0.6 * uPigment) * mix(mix(0.78, 1.3, vTint.x), mix(0.93, 1.1, vTint.x), uPigment);
+  col *= 1.0 + 0.24 * uPigment * (noise3(polar(a, 240.0, t * 200.0 + uSeed)) - 0.5);
   col *= 0.86 + 0.28 * noise3(vec3(t * 11.0, vTint.z * 61.0, uSeed));          // uneven along its length
   // freckles of pigment lying on the upper layers
   float fleck = smoothstep(0.66, 0.84, noise3(polar(a, 13.0, t * 7.0 + uSeed * 5.0)));
   fleck *= smoothstep(0.22, 0.42, t) * step(0.5, kind);
   col = mix(col, vec3(0.46, 0.23, 0.06) * (0.8 + 0.5 * vTint.x), fleck * 0.62);
   // the flanks of a strand face away from the light and sit in each other's shade
-  col *= 0.62 + 0.38 * crown;
+  // (a strand's flanks are only a little darker than its crest: these are not wires. Under pigment, hardly at all.)
+  col *= mix(0.84, 0.95, uPigment) + mix(0.16, 0.05, uPigment) * crown;
 
   gl_FragColor = vec4(col, h);
   gl_FragDepth = 1.0 - h;                          // the higher strand wins
@@ -115,11 +119,12 @@ precision highp float;
 varying vec2 vUv;
 uniform float uSeed;
 uniform vec3 uColOuter;
+uniform float uPigment;
 ${NOISE_GLSL}
 void main() {
   float a = vUv.x * 6.28318530718;
   float n = noise3(polar(a, 40.0, vUv.y * 30.0 + uSeed));
-  gl_FragColor = vec4((uColOuter * 0.13 + vec3(0.014, 0.010, 0.009)) * (0.7 + 0.6 * n), 0.02);
+  gl_FragColor = vec4((uColOuter * mix(0.13, 0.46, uPigment) + vec3(0.014, 0.010, 0.009)) * (0.7 + 0.6 * n), 0.02);
   gl_FragDepth = 0.99;
 }
 `;

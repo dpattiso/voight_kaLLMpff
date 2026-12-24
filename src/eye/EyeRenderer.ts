@@ -556,13 +556,14 @@ export class EyeRenderer {
       uShift: { value: 0 },
       uColInner: { value: new THREE.Vector3() },
       uColOuter: { value: new THREE.Vector3() },
+      uPigment: { value: 0 },
     },
   });
   private readonly fibreFloorMaterial = new THREE.ShaderMaterial({
     vertexShader: bakeVertex,
     fragmentShader: fibreFloorFragment,
     depthFunc: THREE.AlwaysDepth,
-    uniforms: { uSeed: { value: 1 }, uColOuter: { value: new THREE.Vector3() } },
+    uniforms: { uSeed: { value: 1 }, uColOuter: { value: new THREE.Vector3() }, uPigment: { value: 0 } },
   });
   // The cinematic eye's skin: fine relief (furrows, pores) that tiles. The same for every subject.
   private readonly skinBake = new THREE.WebGLRenderTarget(SKIN_SIZE, SKIN_SIZE, {
@@ -728,6 +729,13 @@ export class EyeRenderer {
       uShadow: { value: 0 },
       uShadowCol: { value: new THREE.Vector3() },
       uLash: { value: 0.15 },
+      uLashCurl: { value: 0.15 },
+      uLidRoll: { value: new THREE.Vector3(0.06, 0.14, 0.09) },
+      uLidDrops: { value: [new THREE.Vector3(0.5, 0.035, 1.2), new THREE.Vector3(0.98, 0.022, 0.6)] },
+      uDropLight: { value: new THREE.Vector3(-1, -1, -1) },
+      uRimWet: { value: new THREE.Vector3(0.55, 0.25, 0.3) },
+      uPupilLip: { value: new THREE.Vector2(0.13, 0.6) },
+      uIrisSoft: { value: 0.6 },
       tWindow: { value: clearSky() },
       uSweepX: { value: 0 },
       uFrame: { value: new THREE.Vector3(0, 0, 1) },
@@ -978,6 +986,15 @@ export class EyeRenderer {
     const floor = this.fibreFloorMaterial.uniforms;
     floor.uSeed.value = seed;
     (floor.uColOuter.value as THREE.Vector3).copy(u.uColOuter.value as THREE.Vector3);
+    // (How much pigment lies over the strands is told from the eye's own colour: it is a brown eye by as
+    // much as it is redder than it is blue. A light iris is bare strands; a brown one has pigment over them
+    // like felt.)
+    const outer = u.uColOuter.value as THREE.Vector3;
+    fu.uPigment.value = floor.uPigment.value = THREE.MathUtils.clamp(
+      (outer.x - outer.z) / Math.max(outer.x, outer.y, outer.z, 1e-3),
+      0,
+      1,
+    );
 
     const autoClear = renderer.autoClear;
     renderer.setRenderTarget(this.fibreBake);
@@ -1060,6 +1077,8 @@ export class EyeRenderer {
     u.uShadow.value = look.shadow;
     (u.uShadowCol.value as THREE.Vector3).fromArray(look.shadowColor);
     u.uLash.value = look.lashes;
+    // (lashes are drawn as they grow; and by as much as they are painted, curled)
+    u.uLashCurl.value = look.lashes;
     u.uVeinReach.value = look.veinReach;
     (u.uLashCol.value as THREE.Vector3).fromArray(look.lashColor);
     (u.uLashForm.value as THREE.Vector3).set(look.lashDensity, look.lashLength, look.lowerLashes);

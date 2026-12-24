@@ -399,8 +399,11 @@ describe('the face round the eye', () => {
     expect(count(cinematic, 'lashShadow(xLash + 0.11, along,')).toBe(2);
     expect(count(cinematic, 'float spread = LASH_SHADOW.x + LASH_SHADOW.y * max(stood, 0.0);')).toBe(2);
     // (the lashes themselves are drawn as before)
-    // (rooted at the outer edge of the lid's rim, which has some width to it)
-    expect(cinematic).toContain('vec4 lower = lashStroke(lowX + 0.11, e - RIM_LO,');
+    // (rooted at the outer edge of the lid's rim, which has some width to it: and not all on one line, each a
+    // little above or below its neighbours)
+    expect(cinematic).toContain(
+      'vec4 lower = lashStroke(lowX + 0.11, e - RIM_LO - 0.02 * (tn(vec2(lowX * 17.0, 7.3)) - 0.5),',
+    );
   });
 
   it('never takes a power of a negative number at the outer corner', () => {
@@ -444,7 +447,9 @@ describe('grown iris', () => {
     expect(iris.strands).toBeGreaterThan(2500);
     const kinds = new Set<number>();
     for (let i = 3; i < iris.tint.length; i += 4) kinds.add(iris.tint[i]);
-    expect([...kinds].sort()).toEqual(Object.values(FibreKind));
+    // (every layer but a collarette: none is drawn as a ribbon of its own. It is where the pupil's strands end
+    // and the heavy cords begin, and the arches that join those cords are its scalloped edge.)
+    expect([...kinds].sort()).toEqual(Object.values(FibreKind).filter((kind) => kind !== FibreKind.Collarette));
   });
 
   it('gives every vertex its full set of attributes, all finite', () => {
@@ -478,24 +483,26 @@ describe('grown iris', () => {
   });
 
   it('parts the upper strands around the crypts', () => {
-    expect(iris.crypts.length).toBeGreaterThan(20);
-    // Count the vertices of the upper layers that lie in the core of any pit, and
+    // (they are in the arches of the collarette, one to an arch at the most, with a few small ones near the root)
+    expect(iris.crypts.length).toBeGreaterThan(8);
+    // Count the places along the cords of the upper layers that lie in the core of any pit, and
     // compare with how many would lie there if the pits had no effect. The odd
-    // strand does bridge a pit, as in a real iris, but only the odd one.
+    // cord does bridge a pit, as in a real iris, but only the odd one. (The cords, that is: the loose
+    // weave of finer strands under them is what shows in a pit, and is not parted by one.)
     let upper = 0,
       inCores = 0;
-    for (let i = 0; i < vertices; i++) {
-      const kind = iris.tint[4 * i + 3];
-      if (kind !== FibreKind.Mid && kind !== FibreKind.Front) continue;
-      const u = iris.position[2 * i],
-        t = iris.position[2 * i + 1];
-      if (t < 0.3) continue;
-      upper++;
-      for (const crypt of iris.crypts) {
-        const d = u - crypt.u;
-        if (Math.abs(t - crypt.t) < crypt.halfT * 0.25 && Math.abs(d - Math.round(d)) < crypt.halfU * 0.3) {
-          inCores++;
-          break;
+    for (const cord of iris.cords) {
+      for (let i = 0; i < cord.path.length; i += 2) {
+        const u = cord.path[i],
+          t = cord.path[i + 1];
+        if (t < 0.3) continue;
+        upper++;
+        for (const crypt of iris.crypts) {
+          const d = u - crypt.u;
+          if (Math.abs(t - crypt.t) < crypt.halfT * 0.25 && Math.abs(d - Math.round(d)) < crypt.halfU * 0.3) {
+            inCores++;
+            break;
+          }
         }
       }
     }
@@ -993,7 +1000,8 @@ describe('light in the body of the eye', () => {
     expect(eyeFragment).toContain('within * soaked * IRIS_BODY * mix(1.0, 0.45, h)');
     const body = Number(/const float IRIS_BODY = ([\d.]+);/.exec(eyeFragment)![1]);
     expect(body).toBeGreaterThan(0.25);
-    expect(body).toBeLessThan(0.7);
+    // (a good deal of it: the stuff of an iris lets light into it and through it, and its strands are not wires)
+    expect(body).toBeLessThanOrEqual(0.75);
     // (the classic eye is as it was)
   });
 
