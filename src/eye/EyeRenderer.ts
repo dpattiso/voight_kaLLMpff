@@ -34,8 +34,6 @@ import { IRIS_RADIUS, WINDOW_SPAN, ownNumbers, eyeFragment, eyeVertex } from './
 import { flareFragment, scopeFragment } from './scopeShader';
 import { ShutterBudget, between, drawingsFor, moments, travel, type Pose } from './shutter';
 
-/** Where the scope's eyepiece is centred: the clear part of the screen, above the console and beside the dossier. */
-const SCOPE_CENTRE = new THREE.Vector2(0.3, 0.3);
 /** How many millimetres one of the eye's units is (its iris, 0.78 across the radius, is 11.7 mm wide). */
 export const MM_PER_UNIT = 7.5;
 /**
@@ -150,9 +148,11 @@ const SCOPE_ACROSS = 1.72;
 export const SCOPE_STOPS = -1.81;
 /**
  * How much further up than its widest view the scope can be moved: far enough to bring the under edge of
- * the brow into the top of the picture, and no further. (Only up: there is nothing more below, or to either side.)
+ * the brow into the top of the picture, and no further. (Up, and toward the nose as far as SCOPE_STOPS: there
+ * is nothing more below, or to the other side.) It was 0.5 when the widest view was aimed below the eye; the
+ * top of the picture gets as high as it did then.
  */
-export const SCOPE_UP = 0.5;
+export const SCOPE_UP = 0.215;
 /**
  * The machine's own screen: how much of the eye its picture takes in (1 was the whole opening, lids and all,
  * with a good deal of bare brow over it; 0.77 was the iris with white to either side and the lids over and
@@ -189,8 +189,9 @@ export function scopeWide(aspect: number): number {
  *   aspect  the picture's width over its height
  *   iris    where the iris is
  *   pan     how far the examiner has moved the picture, in the eye's units
- * Close in, the lens follows the iris, and the examiner may move it about from
- * there: but only within what the widest view takes in. The pan that could be
+ * At its widest the iris is in the middle of the picture. Close in, the lens follows the iris, and the
+ * examiner may move it about from there: but only within what the widest view takes in (and, toward the
+ * nose and upward, a little beyond it). The pan that could be
  * used is given back, so that one that could not does not build up.
  */
 export function scopeFraming(
@@ -212,15 +213,18 @@ export function scopeFraming(
   const wide = scopeWide(aspect);
   const scale = wide / z;
   const follow = THREE.MathUtils.clamp((z - 1) / 1.5, 0, 1);
-  // the widest view: its edge on the nose's side is at the inner corner, whatever the picture's shape
-  const wideX = SCOPE_STOPS + wide * aspect,
-    wideY = SCOPE_AIM_Y - SCOPE_CENTRE.y * wide;
-  const aimX = wideX + SCOPE_CENTRE.x * wide;
-  const baseX = THREE.MathUtils.lerp(aimX, iris.x, follow) - SCOPE_CENTRE.x * scale;
-  const baseY = THREE.MathUtils.lerp(SCOPE_AIM_Y, iris.y, follow) - SCOPE_CENTRE.y * scale;
+  // The widest view, which is what the scope starts at: the iris in the middle of the picture, as it is with
+  // the head at rest and the eye on the lens. (It was aimed lower and further toward the nose, to keep the eye
+  // clear of the examiner's panels, and so showed a good deal of the lower lid and cut the top of the iris off.)
+  const wideX = PUPIL_AT,
+    wideY = SCOPE_AIM_Y;
+  const baseX = THREE.MathUtils.lerp(wideX, iris.x, follow);
+  const baseY = THREE.MathUtils.lerp(wideY, iris.y, follow);
   const roomX = (wide - scale) * aspect,
     roomY = wide - scale;
-  const x = THREE.MathUtils.clamp(baseX + pan.x, wideX - roomX, wideX + roomX);
+  // (toward the nose it goes a little further than its widest view, at any zoom: as far as the inner corner of
+  // the eye, where its edge stops, whatever the picture's shape)
+  const x = THREE.MathUtils.clamp(baseX + pan.x, SCOPE_STOPS + scale * aspect, wideX + roomX);
   const y = THREE.MathUtils.clamp(baseY + pan.y, wideY - roomY, wideY + roomY + SCOPE_UP);
   return { x, y, scale, panX: x - baseX, panY: y - baseY };
 }
@@ -1247,8 +1251,9 @@ export class EyeRenderer {
     if (!this.focusPending && Math.abs(time - this.focusAsked) > FOCUS_LOOKS) {
       this.focusAsked = time;
       this.focusPending = true;
-      const x = Math.round(size.x * (0.5 + (0.5 * SCOPE_CENTRE.x * size.y) / size.x));
-      const y = Math.round(size.y * (0.5 + 0.5 * SCOPE_CENTRE.y));
+      // (the eyepiece is centred in the picture)
+      const x = Math.round(size.x * 0.5);
+      const y = Math.round(size.y * 0.5);
       void renderer
         .readRenderTargetPixelsAsync(this.scopeTarget, x, y, 1, 1, this.focusPixel)
         .then(() => {
@@ -1367,7 +1372,6 @@ export class EyeRenderer {
     su.uAspect.value = size.x / size.y;
     su.uTime.value = time;
     su.uExposure.value = shot.exposure;
-    (su.uCentre.value as THREE.Vector2).copy(SCOPE_CENTRE);
     (su.uTexel.value as THREE.Vector2).set(1 / size.x, 1 / size.y);
     su.uFocus.value = this.focusOn(renderer, size, time, sinceLast) + shot.defocus;
     // The reticle: where the iris and the pupil are in the picture, as the lens has them, and how
@@ -1375,11 +1379,7 @@ export class EyeRenderer {
     this.reticleShown += ((this.reticle ? 1 : 0) - this.reticleShown) * (1 - Math.exp(-sinceLast / 0.12));
     su.uReticle.value = this.reticleShown;
     const irisSeen = (RETICLE.iris * IRIS_RADIUS * now.headScale) / scale;
-    (su.uIrisAt.value as THREE.Vector3).set(
-      (irisX - x) / scale - SCOPE_CENTRE.x,
-      (irisY - y) / scale - SCOPE_CENTRE.y,
-      irisSeen,
-    );
+    (su.uIrisAt.value as THREE.Vector3).set((irisX - x) / scale, (irisY - y) / scale, irisSeen);
     su.uPupilR.value = (RETICLE.pupil * now.pupil * IRIS_RADIUS * now.headScale) / scale;
     su.uPupilMm.value = 2 * now.pupil * IRIS_RADIUS * MM_PER_UNIT;
     su.uMm.value = now.headScale / (MM_PER_UNIT * scale);

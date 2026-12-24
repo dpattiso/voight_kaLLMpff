@@ -309,12 +309,30 @@ describe('the scope, moved about', () => {
   const iris = { x: 0.16, y: 0 };
   const within = (f: { x: number; y: number; scale: number }, aspect: number) => {
     const wide = scopeFraming(1, aspect, iris);
-    expect(f.x - f.scale * aspect).toBeGreaterThanOrEqual(wide.x - wide.scale * aspect - 1e-9);
+    // (toward the nose it goes a little further than its widest view: as far as the inner corner of the eye)
+    expect(f.x - f.scale * aspect).toBeGreaterThanOrEqual(SCOPE_STOPS - 1e-9);
     expect(f.x + f.scale * aspect).toBeLessThanOrEqual(wide.x + wide.scale * aspect + 1e-9);
     expect(f.y - f.scale).toBeGreaterThanOrEqual(wide.y - wide.scale - 1e-9);
     // (upward it goes a little further than its widest view: as far as the under edge of the brow)
     expect(f.y + f.scale).toBeLessThanOrEqual(wide.y + wide.scale + SCOPE_UP + 1e-9);
   };
+
+  it('starts with the iris in the middle of the picture, whatever the shape of the screen', () => {
+    for (const aspect of [1, 4 / 3, 16 / 10, 16 / 9, 21 / 9]) {
+      const wide = scopeFraming(1, aspect, iris);
+      expect(wide.x).toBeCloseTo(iris.x, 9);
+      expect(wide.y).toBeCloseTo(iris.y, 9);
+      // and closing in keeps it there
+      for (const zoom of [1.5, 2.5, 4.5]) {
+        const f = scopeFraming(zoom, aspect, iris);
+        expect(f.x).toBeCloseTo(iris.x, 9);
+        expect(f.y).toBeCloseTo(iris.y, 9);
+      }
+    }
+    // as much of the picture is over the iris as under it: the lower lid has no more of it than the upper
+    const wide = scopeFraming(1, 16 / 9, iris);
+    expect(wide.y + wide.scale - iris.y).toBeCloseTo(iris.y - (wide.y - wide.scale), 9);
+  });
 
   it('can be moved up to the edge of the brow, at any zoom, and no further', () => {
     for (const zoom of [1, 2, 4.5]) {
@@ -322,7 +340,8 @@ describe('the scope, moved about', () => {
       const up = scopeFraming(zoom, 16 / 9, iris, { x: 0, y: 9 });
       const wide = scopeFraming(1, 16 / 9, iris);
       expect(up.y + up.scale).toBeCloseTo(wide.y + wide.scale + SCOPE_UP, 9);
-      expect(up.y).toBeGreaterThan(rest.y + 0.3);
+      // (at its widest that is not far: the view is aimed at the iris now, and has most of the way to the brow already)
+      expect(up.y).toBeGreaterThan(rest.y + 0.2);
       // (and down it stops where it always did)
       const down = scopeFraming(zoom, 16 / 9, iris, { x: 0, y: -9 });
       expect(down.y - down.scale).toBeCloseTo(wide.y - wide.scale, 9);
@@ -378,10 +397,13 @@ describe('the scope, moved about', () => {
           const f = scopeFraming(zoom, aspect, { x: -0.3, y: 0 }, pan);
           expect(f.x - f.scale * aspect).toBeGreaterThanOrEqual(SCOPE_STOPS - 1e-9);
         }
-    // at its widest that edge is exactly there, and the far edge is short of the outer corner on any screen
+    // at its widest that edge is short of there, for the view is centred on the iris: moved toward the nose as
+    // far as it goes, it is exactly there. The far edge is short of the outer corner on any screen
     for (const aspect of [4 / 3, 16 / 9, 21 / 9]) {
       const wide = scopeFraming(1, aspect, iris);
-      expect(wide.x - wide.scale * aspect).toBeCloseTo(SCOPE_STOPS, 9);
+      expect(wide.x - wide.scale * aspect).toBeGreaterThan(SCOPE_STOPS);
+      const nosewards = scopeFraming(1, aspect, iris, { x: -9, y: 0 });
+      expect(nosewards.x - nosewards.scale * aspect).toBeCloseTo(SCOPE_STOPS, 9);
       expect(wide.x + wide.scale * aspect).toBeLessThan(1.98 + 0.16);
       expect(wide.scale).toBeCloseTo(scopeWide(aspect), 12);
       expect(wide.scale).toBeLessThanOrEqual(SCOPE_WIDE);
