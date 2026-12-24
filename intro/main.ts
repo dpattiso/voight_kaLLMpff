@@ -7,6 +7,8 @@ import { said, shaderWeight, whenBuilt } from '../src/scene/loading';
 import { CityViewer, FACE, FlierView, Flight, LOOP, type FlareKind } from './city';
 import { centredForTheOpening, gentlerStrands, layingTheCityOver, pigmentedFloor } from './overlay';
 import { anatomyOf, growIris, type IrisAnatomy } from './iris';
+import { Blasts, heardApart } from './sound';
+import { Craft } from './craft';
 
 // The opening, tried out by itself: the game's eye, the whole of it in a wide picture, with a city
 // going by laid over it.
@@ -77,6 +79,9 @@ import { anatomyOf, growIris, type IrisAnatomy } from './iris';
 //   &lamps=2       how big the city's lamps are drawn, to what they are
 //   &reach=20      how far off a stack can be and still throw up its fire
 //   &flierreach=60 and how far off in the flier's own view, which looks a long way further than the eye mirrors
+//   &eyefield=1    lets the eye mirror the oil field's pipework as well (it does not: over an eye it is a tangle of lines)
+//   &sound=0       no sound of the fires (there is none anyway until the page is clicked on, or a key pressed:
+//                  a browser allows none before); &volume=0.8 how loud. The M key stops it and starts it.
 //   &height=4      how high the eye flies (the tall stacks are about 1): above the fires, so that looking down it sees them
 //   &loop=45       how long the flight takes to come round again, in seconds: longer is slower
 //   &face=1024     how finely the city is drawn
@@ -85,8 +90,14 @@ import { anatomyOf, growIris, type IrisAnatomy } from './iris';
 //
 //   &pace=0.1      how fast the flight goes, to what it was built to go (the fires keep their own time);
 //                  the - and = keys slow it and quicken it.
-//   Space stops the flight where it is, and starts it again. S goes over to the flier's own view of the
-//   city (and back): &view=flier starts there; &flierdown=7 how far below level it looks, &flierfield=34 how
+//   &stands=6      where along the way the eye stands (the stretch is 48 long): it stands still, over the place
+//                  where what it mirrors is arranged for it. &flying=1 has it flying from the start, as the
+//                  flier does; and
+//   Space starts the flight that is shown, where it is, and stops it again. S goes over to the flier's own view of the
+//   city (and back): &view=flier starts there. R turns the flier's view about, to look back the way it has
+//   come (and round again): far off that way stand the great houses, a patrol craft that came up past the
+//   flier is seen going off toward them, and one red lamp high up goes slowly down the sky; &view=reverse
+//   starts there, and &craft=0 has no craft. &flierdown=7 how far below level it looks, &flierfield=34 how
 //   much it takes in, &flierlamps=0.5 how big the lamps are drawn, &flierexposure=1.4 how long the film is exposed.
 //
 //   the city alone, with no eye (quick: nothing to wait for)
@@ -179,6 +190,23 @@ if (flare) {
     }
   };
 }
+flight.fieldInEye = figure('eyefield', 0) > 0;
+// The fires are heard as well as seen: each ball of fire as it is thrown up, from where it is. (Not until the
+// page has been clicked on or a key pressed in it: until then a browser lets a page make no sound, and a
+// line at the foot of the window says so.)
+const blasts = figure('sound', 1) > 0 ? new Blasts(figure('volume', 0.8)) : undefined;
+{
+  const hint = document.getElementById('sound');
+  if (!blasts || asked.has('at')) hint?.classList.add('done');
+  const wake = () => {
+    blasts?.wake();
+    hint?.classList.add('done');
+  };
+  window.addEventListener('pointerdown', wake);
+  window.addEventListener('keydown', wake);
+  // (heard from where the picture is taken, and the way it faces: looking back, left is right)
+  flight.onThrown = (fire) => blasts?.thrown(flight.back ? { ...fire, right: -fire.right, ahead: -fire.ahead } : fire);
+}
 // (&through=0.4 holds every thrown fire at that moment of its life: for looking at one)
 flight.forced = asked.has('through') ? figure('through', 0) : undefined;
 const began = performance.now();
@@ -186,12 +214,31 @@ const began = performance.now();
 const HELD = asked.has('at') ? figure('at', 0) : undefined;
 const clock = () => HELD ?? (performance.now() - began) / 1000;
 
-// The space bar stops the flight where it is, and starts it again: only the flight. The fires go on
-// burning, and the eye blinking, while it is stopped.
-const flying = { stopped: false, behind: 0, last: clock(), pace: figure('pace', 0.1) };
+// Each picture has a flight of its own. The eye's stands still, over the one place where what it mirrors has
+// been arranged for it: a stack close by on its left, and others to its right and ahead. The flier's sets
+// out from that same place and goes on over the city. The space bar starts whichever is shown, where it is,
+// and stops it again: only the flight. The fires go on burning, and the eye blinking, while it is stopped.
+// (How far each has got is kept as the time it would have taken, flying as the flight was built to fly.)
+const STANDS = (figure('stands', LOOP.stands) / LOOP.length) * SECONDS;
+const flying = {
+  pace: figure('pace', 0.1),
+  last: clock(),
+  eye: { stopped: figure('flying', 0) <= 0, gone: STANDS },
+  flier: { stopped: false, gone: STANDS + (HELD ?? 0) * figure('pace', 0.1) },
+};
+/** The flight of the picture that is shown. (The city by itself is the flier's.) */
+const shownFlight = () => (viewing.flier || asked.has('city') ? flying.flier : flying.eye);
 window.addEventListener('keydown', (pressed) => {
   // (and S goes over from the eye to the flier's own view of the city, and back)
   if (pressed.code === 'KeyS') viewing.flier = !viewing.flier;
+  // (and R turns the flier's view about, to look back the way it has come, and round again: from the eye,
+  // it goes over to the flier's view looking back)
+  if (pressed.code === 'KeyR') {
+    viewing.reverse = viewing.flier ? !viewing.reverse : true;
+    viewing.flier = true;
+  }
+  // (and M stops the sound of the fires, and starts it again)
+  if (pressed.code === 'KeyM' && blasts) blasts.muted = !blasts.muted;
   // (and L puts every light out and lets plain daylight in, for looking at what is built)
   if (pressed.code === 'KeyL') flight.plain = !flight.plain;
   // (and F goes on to the next way of drawing the flares: each is made as the page starts, so the page starts again)
@@ -199,7 +246,7 @@ window.addEventListener('keydown', (pressed) => {
     const next = FLARE_KINDS[(FLARE_KINDS.indexOf(FLARES) + 1) % FLARE_KINDS.length] ?? 'volume';
     const to = new URL(location.href);
     to.searchParams.set('flares', next);
-    to.searchParams.set('view', viewing.flier ? 'flier' : 'eye');
+    to.searchParams.set('view', viewing.flier ? (viewing.reverse ? 'reverse' : 'flier') : 'eye');
     location.href = to.href;
   }
   // (- and = slow the flight and quicken it, by a quarter at a time)
@@ -207,18 +254,28 @@ window.addEventListener('keydown', (pressed) => {
   if (pressed.code === 'Equal') flying.pace = Math.min(flying.pace * 1.25, 4);
   if (pressed.code !== 'Space') return;
   pressed.preventDefault();
-  flying.stopped = !flying.stopped;
+  shownFlight().stopped = !shownFlight().stopped;
 });
-/** Which picture is shown: the eye's, or the flier's (also `?view=flier` in the address). */
-const viewing = { flier: asked.get('view') === 'flier' };
+/**
+ * Which picture is shown: the eye's, or the flier's (also `?view=flier` in the address); and whether the
+ * flier's is of what is behind it (`?view=reverse`).
+ */
+const viewing = {
+  flier: asked.get('view') === 'flier' || asked.get('view') === 'reverse',
+  reverse: asked.get('view') === 'reverse',
+};
+/** How far round to its right hand the flier's view looks, in degrees: half way round, looking back. */
+const flierTurned = () => figure('flierturn', 0) + (viewing.reverse ? 180 : 0);
 flight.plain = asked.has('plain');
 flight.lampLight = figure('lamplight', 0.1);
 const flier = new FlierView(flight);
-/** How long the flight has been held still in all, by this time. (Asked once a frame.) */
+const craft = figure('craft', 1) > 0 && !asked.has('city') ? new Craft(flight) : undefined;
+/** How far behind the time the flight that is shown has fallen, by this time. (Asked once a frame.) */
 function heldBack(time: number): number {
-  flying.behind += Math.max(time - flying.last, 0) * (1 - (flying.stopped ? 0 : flying.pace));
+  const going = shownFlight();
+  if (!going.stopped) going.gone += Math.max(time - flying.last, 0) * flying.pace;
   flying.last = time;
-  return flying.behind;
+  return time - going.gone;
 }
 
 if (asked.has('city')) showTheCity();
@@ -238,7 +295,7 @@ function showTheCity(): void {
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);
-  Object.assign(window, { intro: { flight, renderer, viewer } });
+  Object.assign(window, { intro: { flight, renderer, viewer, blasts, heardApart } });
 }
 
 /** The eye, with the city over it. */
@@ -578,7 +635,10 @@ function showTheEye(): void {
     last = time;
     // (the picture round the eye is drawn only while the eye is what is shown)
     flight.throws = viewing.flier ? FLIER_REACH : flight.sees;
+    flight.staged = !viewing.flier;
+    flight.back = viewing.flier && Math.cos(degrees(flierTurned())) < 0;
     flight.update(renderer, time, heldBack(time), !viewing.flier);
+    craft?.update(flight.phase * SECONDS, SECONDS);
     // The eye is held on what is ahead of it, as a living eye is: never quite still. (It wanders a
     // whole number of times in a turn of the flight, so as to be where it was when that comes round.)
     const turn = flight.phase * Math.PI * 2;
@@ -630,7 +690,7 @@ function showTheEye(): void {
         figure('flierfield', 34),
         figure('flierlamps', 0.5),
         figure('flierexposure', 1.4),
-        figure('flierturn', 0),
+        flierTurned(),
       );
       requestAnimationFrame(frame);
       return;
@@ -657,5 +717,5 @@ function showTheEye(): void {
   });
 
   // (for trying things from the console)
-  Object.assign(window, { intro: { eye, flight, bio, lights, renderer, scope, blinks } });
+  Object.assign(window, { intro: { eye, flight, bio, lights, renderer, scope, blinks, blasts, heardApart } });
 }

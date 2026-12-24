@@ -40,11 +40,31 @@
       #said.done {
         opacity: 0;
       }
+      /* (what must be done before the fires can be heard: gone as soon as it has been) */
+      #sound {
+        position: fixed;
+        left: 0;
+        right: 0;
+        bottom: 2.5vh;
+        color: #4f6f70;
+        font:
+          11px/1.4 'Courier New',
+          ui-monospace,
+          monospace;
+        letter-spacing: 0.06em;
+        text-align: center;
+        transition: opacity 0.6s ease;
+        pointer-events: none;
+      }
+      #sound.done {
+        opacity: 0;
+      }
     </style>
   </head>
   <body>
     <div id="shot"><canvas id="scene"></canvas></div>
     <div id="said" role="status" aria-live="polite">Loading the opening</div>
+    <div id="sound">click, or press any key, for sound</div>
     <script type="module" src="./main.ts"></script>
   </body>
 </html>
