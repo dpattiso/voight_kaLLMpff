@@ -349,9 +349,16 @@ const craft = figure('craft', 1) > 0 && !asked.has('city') ? new Craft(flight) :
  */
 /** How long after the picture of what is behind begins the craft comes into it (seconds). */
 const CRAFT_AFTER = figure('craftafter', 8);
-const SHOTS: readonly { shows: 'ahead' | 'eye' | 'behind'; lasts: number; comesUp: number; goesDown: number }[] = [
+const SHOTS: readonly {
+  shows: 'ahead' | 'eye' | 'behind';
+  lasts: number;
+  comesUp: number;
+  goesDown: number;
+  /** (of the eye) with none of the fires that are stood for it: the great one on its left is kept for the last shot */
+  calm?: boolean;
+}[] = [
   { shows: 'ahead', lasts: PASSES, comesUp: 2.5, goesDown: 0 },
-  { shows: 'eye', lasts: 4, comesUp: 0, goesDown: 0 },
+  { shows: 'eye', lasts: 4, comesUp: 0, goesDown: 0, calm: true },
   // (held until the craft, going, is dead ahead and a good way off: and let go there)
   { shows: 'behind', lasts: CRAFT_AFTER + DEAD_AHEAD_AFTER - (COMES_INTO_SIGHT - PASSES), comesUp: 0, goesDown: 0 },
   { shows: 'eye', lasts: 13, comesUp: 0, goesDown: 2.5 },
@@ -366,6 +373,8 @@ const sequence = {
   shot: 0,
   leaving: undefined as number | undefined,
   titled: false,
+  /** Whether the shot that is on is one of the eye with none of its own fires (see SHOTS). */
+  calm: false,
   /** Played the once through, and the title after it (when it is asked for with T); and not round and round. */
   once: false,
   /** Whether a shot comes up out of black at all (not when one picture, or one moment, was asked for in the address). */
@@ -387,6 +396,7 @@ function playTheSequence(once: boolean): void {
 /** Takes the page out of whatever it was doing with the title, for a picture asked for by hand. */
 function byHand(): void {
   title?.classList.remove('shown');
+  sequence.calm = false;
   sequence.playing = false;
   sequence.leaving = undefined;
   sequence.titled = false;
@@ -396,6 +406,7 @@ function cutTo(shot: number): void {
   const now = SHOTS[shot];
   if (!now) return;
   sequence.shot = shot;
+  sequence.calm = now.calm === true;
   viewing.flier = now.shows !== 'eye';
   viewing.reverse = now.shows === 'behind';
   fromTheBeginning();
@@ -775,7 +786,7 @@ function showTheEye(): void {
     last = time;
     // (the picture round the eye is drawn only while the eye is what is shown)
     flight.throws = viewing.flier ? FLIER_REACH : flight.sees;
-    flight.staged = !viewing.flier;
+    flight.staged = !viewing.flier && !sequence.calm;
     flight.back = viewing.flier && Math.cos(degrees(flierTurned())) < 0;
     // (the picture of what is behind is taken from lower down: from about the height of the tall stacks' heads)
     flight.height = viewing.flier && viewing.reverse ? figure('reverseheight', 2.1) : HEIGHT;
