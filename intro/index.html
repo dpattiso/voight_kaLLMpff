@@ -84,6 +84,24 @@
       #title.shown {
         opacity: 1;
       }
+      /* (Lettered, if the letter for it is on this machine: see letterTheTitle in main.ts. It has capitals
+         only, so the name's small letters are the same capitals, smaller.) */
+      #title.lettered {
+        font-family: 'VK Title', sans-serif;
+        font-stretch: normal;
+        font-weight: 400;
+        font-size: clamp(24px, 5.6vw, 120px);
+        letter-spacing: 0.06em;
+        text-indent: 0.06em;
+        white-space: nowrap;
+      }
+      #title.lettered .small {
+        font-size: 0.8em;
+      }
+      /* (the V stands off what follows it by more than the other letters do) */
+      #title.lettered span:first-child {
+        margin-right: -0.1em;
+      }
     </style>
   </head>
   <body>

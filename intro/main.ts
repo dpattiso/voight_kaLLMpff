@@ -405,6 +405,39 @@ const sequence = {
 /** How long the picture takes to go down into black when the sequence is left (seconds). */
 const LEAVES_IN = 0.9;
 const title = document.getElementById('title');
+/**
+ * The name is set in a letter of its own, if the file of it is here (intro/fonts/BLADRMF_.TTF: Phil
+ * Steinschneider's Blade Runner Movie Font, which is not ours to hand on and so is not kept with the game).
+ * Without it the name is as it was, in whatever narrow letter the machine has. Only the letters on the small
+ * keys are used: the capital keys of this letter are not letters but pieces of another name, and a figure.
+ */
+async function letterTheTitle(): Promise<void> {
+  if (!title) return;
+  try {
+    const letter = new FontFace('VK Title', `url(${new URL('fonts/BLADRMF_.TTF', document.baseURI).href})`);
+    document.fonts.add(await letter.load());
+  } catch {
+    return;
+  }
+  title.setAttribute('aria-label', title.textContent ?? '');
+  title.replaceChildren(
+    ...[
+      ['v', false],
+      ['oight-', true],
+      ['k', false],
+      ['a', true],
+      ['llm', false],
+      ['pff', true],
+    ].map(([said, small]) => {
+      const piece = document.createElement('span');
+      piece.textContent = String(said);
+      if (small === true) piece.className = 'small';
+      return piece;
+    }),
+  );
+  title.classList.add('lettered');
+}
+const lettered = letterTheTitle();
 /** Plays the title sequence, from its first shot: round and round, or the once through with the title after it. */
 function playTheSequence(once: boolean): void {
   title?.classList.remove('shown');
@@ -922,7 +955,10 @@ function showTheEye(): void {
     // (taken as a film: the whole of the title, the once through, with the name after it)
     if (CAPTURE) playTheSequence(true);
     last = clock();
-    captured.ready = true;
+    // (a film is not begun until the name's letter has come, or is known not to be coming)
+    void lettered.finally(() => {
+      captured.ready = true;
+    });
     again();
   });
 
