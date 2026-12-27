@@ -22,6 +22,8 @@ it wrong either way and somebody pays for it.
 It is a homage to the interrogation scene in _Blade Runner_, and you do not
 need to have seen the film to play.
 
+**[Watch the trailer](https://youtu.be/eBkwoTJllJI)** (1:54, with sound).
+
 ![The examiner's desk with a subject's file, questions and interview; the machine's screens close up; and a subject's eye through the scope](docs/screenshot.jpg)
 
 _Left: an interview under way. Top right: the machine's screens close up, with
