@@ -11,11 +11,6 @@ import { loadMinimised, saveMinimised, toggleMinimised, type PanelId } from './p
 import { rankFor, type Career, type Outcome } from './scoring';
 import { MAX_QUESTION_LENGTH } from './types';
 import { Dictation } from '../voice/Dictation';
-import type { VoiceMode } from '../voice/Voice';
-import type { MusicLevel } from '../audio/Music';
-import type { TubeStyle } from '../crt/crtMaterial';
-import type { Graphics } from '../scene/graphics';
-import type { FrameCap } from '../scene/frameRate';
 
 export interface HudActions {
   askPreset(id: string): void;
@@ -25,14 +20,6 @@ export interface HudActions {
   act(act: Act): void;
   /** The examiner was shot, and another takes the desk: nothing on file. */
   startOver(): void;
-  setVoiceMode(mode: VoiceMode): void;
-  setSound(on: boolean): void;
-  setMusic(level: MusicLevel): void;
-  setTubeStyle(style: TubeStyle): void;
-  setGraphics(level: Graphics): void;
-  /** How many pictures a second are drawn (scene/frameRate.ts). */
-  setFrames(cap: FrameCap): void;
-  setView(view: View): void;
   /** Take the whole screen, or give it back. */
   toggleFullscreen(): void;
   /** Run the last response back in the scope, slowly (or stop doing so). */
@@ -133,83 +120,11 @@ export class Hud {
     { type: 'button', className: 'mic', ariaLabel: 'Ask by voice', title: 'Ask by voice' },
     'Mic',
   );
-  private readonly voiceSelect = el(
-    'select',
-    { ariaLabel: 'Voice' },
-    el('option', { value: 'neural' }, 'Voice: neural'),
-    el('option', { value: 'browser' }, 'Voice: browser'),
-    el('option', { value: 'off' }, 'Voice: off'),
-  );
-  private readonly voiceStatus = el('span', { className: 'count' });
-  private readonly soundSelect = el(
-    'select',
-    { ariaLabel: 'Sound' },
-    el('option', { value: 'on' }, 'Sound: on'),
-    el('option', { value: 'off' }, 'Sound: off'),
-  );
-  private readonly viewSelect = el(
-    'select',
-    {
-      ariaLabel: 'View',
-      title:
-        'Room (1): the whole machine. Monitor (2): its screen, close up. Scope (3): the eye itself. Scroll to zoom, and on through to the next view; drag to move about.',
-    },
-    el('option', { value: 'room' }, 'View: room'),
-    el('option', { value: 'monitor' }, 'View: monitor'),
-    el('option', { value: 'scope' }, 'View: scope'),
-  );
-  private readonly musicSelect = el(
-    'select',
-    {
-      ariaLabel: 'Music',
-      title: 'An optional score for synthesiser, played here as you work. Off unless you ask for it.',
-    },
-    el('option', { value: 'off' }, 'Music: off'),
-    el('option', { value: 'soft' }, 'Music: soft'),
-    el('option', { value: 'on' }, 'Music: on'),
-  );
-  private readonly graphicsSelect = el(
-    'select',
-    {
-      ariaLabel: 'Picture',
-      title:
-        'Film: the room as a film camera has it (light in the smoke, a lens with a depth of field, grain). Plain: without, for a slower graphics card.',
-    },
-    el('option', { value: 'film' }, 'Picture: film'),
-    el('option', { value: 'plain' }, 'Picture: plain'),
-  );
-  private readonly framesSelect = el(
-    'select',
-    {
-      ariaLabel: 'Frames',
-      title:
-        'How many pictures a second are drawn. Thirty is easy on a laptop, which slows its processor when the graphics card runs hot. Sixty, or every one the screen offers, is smoother and costs more.',
-    },
-    el('option', { value: '30' }, 'Frames: 30'),
-    el('option', { value: '60' }, 'Frames: 60'),
-    el('option', { value: '0' }, 'Frames: all'),
-  );
-  private readonly tubeSelect = el(
-    'select',
-    {
-      ariaLabel: 'Screens',
-      title:
-        'CRT: the monitors as real tubes, a broadcast picture on stripes of coloured phosphor. Sharp: ideal screens.',
-    },
-    el('option', { value: 'crt' }, 'Screens: CRT'),
-    el('option', { value: 'sharp' }, 'Screens: sharp'),
-  );
+  private readonly voiceStatus = el('div', { className: 'count warn', hidden: true });
   private readonly fullscreenButton = el(
     'button',
     { type: 'button', title: 'Fill the whole screen (F)' },
     'Full screen',
-  );
-  /** The game's settings, kept out of the way until asked for. */
-  private readonly options = el('div', { id: 'options', hidden: true });
-  private readonly optionsButton = el(
-    'button',
-    { type: 'button', title: 'Voice, sound, picture, view and the rest' },
-    'Options',
   );
   // What the examiner has pinned from the subject's answers, to put back to them later.
   private readonly notesBox = el('div', { id: 'notes', hidden: true });
@@ -217,6 +132,8 @@ export class Hud {
   private readonly dictation = new Dictation();
   private readonly nextButton = el('button', { type: 'button', hidden: true }, 'Next subject');
   private readonly modal = el('div', { id: 'modal', hidden: true });
+  /** What going away from the open dialog does (Escape, or a click off it). Nothing, where it has to be answered. */
+  private leaveModal: (() => void) | undefined;
   private readonly root: HTMLElement;
   private answerLine: HTMLElement | undefined;
   private busy = false;
@@ -243,63 +160,22 @@ export class Hud {
       this.blurb,
       el('div', { className: 'label' }, 'Verdict'),
       el('div', { className: 'row verdicts' }, this.humanButton, this.replicantButton),
-      el('div', { className: 'row spaced' }, this.count, el('span', { className: 'row' }, this.optionsButton, manual)),
+      el(
+        'div',
+        { className: 'row spaced' },
+        this.count,
+        el('span', { className: 'row' }, this.fullscreenButton, manual),
+      ),
       el('div', { className: 'row spaced' }, this.composure),
       el('div', { className: 'row spaced' }, this.careerLine, this.nextButton),
-      this.options,
-      el('div', { className: 'row spaced' }, this.voiceStatus),
+      this.voiceStatus,
     );
-    this.options.append(
-      el('div', { className: 'row spaced' }, this.viewSelect, this.fullscreenButton),
-      el('div', { className: 'row spaced' }, this.voiceSelect, this.soundSelect),
-      el('div', { className: 'row spaced' }, this.musicSelect),
-      el('div', { className: 'row spaced' }, this.graphicsSelect, this.tubeSelect),
-      el('div', { className: 'row spaced' }, this.framesSelect),
-      el('div', { className: 'count keys' }, '1 room · 2 monitor · 3 scope · scroll to zoom through · F full screen'),
-    );
-    this.optionsButton.setAttribute('aria-expanded', 'false');
-    this.optionsButton.addEventListener('click', () => {
-      this.options.hidden = !this.options.hidden;
-      this.optionsButton.classList.toggle('on', !this.options.hidden);
-      this.optionsButton.setAttribute('aria-expanded', String(!this.options.hidden));
-      this.optionsButton.blur(); // so the keys go back to the game
-      this.actions.layoutChanged();
-    });
     this.fullscreenButton.hidden = !document.documentElement.requestFullscreen;
     this.fullscreenButton.addEventListener('click', () => {
       this.actions.toggleFullscreen();
       this.fullscreenButton.blur();
     });
     const cards = this.panel('cards', 'Questions', undefined, this.cards);
-    this.framesSelect.addEventListener('change', () => {
-      this.actions.setFrames(Number(this.framesSelect.value) as FrameCap);
-      this.framesSelect.blur();
-    });
-    this.graphicsSelect.addEventListener('change', () => {
-      this.actions.setGraphics(this.graphicsSelect.value as Graphics);
-      this.graphicsSelect.blur();
-    });
-    this.tubeSelect.addEventListener('change', () => {
-      this.actions.setTubeStyle(this.tubeSelect.value as TubeStyle);
-      this.tubeSelect.blur();
-    });
-    this.viewSelect.addEventListener('change', () => {
-      this.actions.setView(this.viewSelect.value as View);
-      this.viewSelect.blur(); // so the keys go back to the game
-    });
-    this.musicSelect.addEventListener('change', () => {
-      this.actions.activateAudio();
-      this.actions.setMusic(this.musicSelect.value as MusicLevel);
-      this.musicSelect.blur();
-    });
-    this.soundSelect.addEventListener('change', () => {
-      this.actions.activateAudio();
-      this.actions.setSound(this.soundSelect.value === 'on');
-    });
-    this.voiceSelect.addEventListener('change', () => {
-      this.actions.activateAudio();
-      this.actions.setVoiceMode(this.voiceSelect.value as VoiceMode);
-    });
     this.micButton.hidden = !Dictation.supported;
     this.micButton.addEventListener('click', () => this.toggleMic());
 
@@ -327,7 +203,18 @@ export class Hud {
     this.root = el('div', { id: 'hud' }, dossier, el('div', { id: 'console' }, cards, talk), this.modal);
     document.body.append(this.root);
     window.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && this.modal.dataset.dismissable === 'true') this.closeModal();
+      if (e.key !== 'Escape' || this.modal.hidden || !this.leaveModal) return;
+      e.stopImmediatePropagation(); // (this Escape is the dialog's: it does not also leave the view behind it)
+      this.leaveModal();
+    });
+    // A click off the dialog leaves it too: one that began off it as well, so that dragging over the
+    // words to pick them out, and letting go outside, does not.
+    let beganOff = false;
+    this.modal.addEventListener('pointerdown', (e) => {
+      beganOff = e.target === this.modal;
+    });
+    this.modal.addEventListener('click', (e) => {
+      if (beganOff && e.target === this.modal) this.leaveModal?.();
     });
   }
 
@@ -573,19 +460,10 @@ export class Hud {
   }
 
   // ---------- voice ----------
-  /** warn: what is being heard is not the voice that was chosen. */
-  setVoice(mode: VoiceMode, status: string, warn = false): void {
-    this.voiceSelect.value = mode;
-    this.voiceStatus.textContent = status;
-    this.voiceStatus.classList.toggle('warn', warn);
-  }
-
-  setSound(on: boolean): void {
-    this.soundSelect.value = on ? 'on' : 'off';
-  }
-
-  setMusic(level: MusicLevel): void {
-    this.musicSelect.value = level;
+  /** Say why nobody is heard to speak, where they should be; or, with nothing to say, take that away. */
+  setVoiceTrouble(trouble: string): void {
+    this.voiceStatus.textContent = trouble;
+    this.voiceStatus.hidden = !trouble;
   }
 
   /**
@@ -605,26 +483,13 @@ export class Hud {
     );
   }
 
-  setFrames(cap: FrameCap): void {
-    this.framesSelect.value = String(cap);
-  }
-
-  setGraphics(level: Graphics): void {
-    this.graphicsSelect.value = level;
-  }
-
-  setTube(style: TubeStyle): void {
-    this.tubeSelect.value = style;
-  }
-
   /** Whether the game has the whole screen. */
   setFullscreen(on: boolean): void {
-    this.fullscreenButton.textContent = on ? 'Leave full screen' : 'Full screen';
+    this.fullscreenButton.textContent = on ? 'Window' : 'Full screen';
     this.fullscreenButton.classList.toggle('on', on);
   }
 
   setView(view: View): void {
-    this.viewSelect.value = view;
     this.root.dataset.view = view;
   }
 
@@ -709,17 +574,21 @@ export class Hud {
   }
 
   // ---------- modal screens ----------
-  private openModal(dismissable: boolean, ...content: Child[]): void {
+  /** leave: what Escape, or a click off the dialog, does; undefined where one of its buttons has to be pressed. */
+  private openModal(leave: (() => void) | undefined, ...content: Child[]): void {
     const box = el('div', { className: 'panel sheet', role: 'dialog', ariaModal: 'true' }, ...content);
     this.modal.replaceChildren(box);
-    this.modal.dataset.dismissable = String(dismissable);
+    this.leaveModal = leave;
     this.modal.dataset.kind = '';
     this.modal.hidden = false;
-    box.querySelector<HTMLElement>('[data-primary]')?.focus();
+    // (its main button is at the foot: to go to that must not take a long page down there with it)
+    box.querySelector<HTMLElement>('[data-primary]')?.focus({ preventScroll: true });
+    box.scrollTop = 0;
   }
 
   private closeModal(): void {
     this.modal.hidden = true;
+    this.leaveModal = undefined;
     this.modal.replaceChildren();
     if (!this.input.disabled) this.input.focus({ preventScroll: true });
   }
@@ -768,7 +637,7 @@ export class Hud {
     const manual = el('button', { type: 'button' }, 'Field manual');
     manual.addEventListener('click', () => this.showManual(() => this.showStart(career)));
     this.openModal(
-      false,
+      undefined,
       el('div', { className: 'label' }, 'Rep-detect unit'),
       el(
         'h2',
@@ -797,9 +666,10 @@ export class Hud {
   showManual(onClose?: () => void): void {
     const close = el('button', { type: 'button', className: 'primary' }, 'Close');
     close.dataset.primary = '';
-    close.addEventListener('click', () => (onClose ? onClose() : this.closeModal()));
+    const leave = onClose ?? (() => this.closeModal());
+    close.addEventListener('click', leave);
     this.openModal(
-      !onClose,
+      leave,
       el('div', { className: 'label' }, 'Field manual'),
       el('h2', {}, 'Reading the machine'),
       this.manualBody(),
@@ -914,7 +784,7 @@ export class Hud {
     ].join(' · ');
 
     this.openModal(
-      false,
+      undefined,
       el(
         'div',
         { className: 'label' },
@@ -976,7 +846,7 @@ export class Hud {
       `difficulty ${end.difficulty}`,
     ].join(' · ');
     this.openModal(
-      false,
+      undefined,
       el('div', { className: 'label' }, 'Case not closed'),
       el('h2', { className: 'bad' }, 'You were shot.'),
       el(

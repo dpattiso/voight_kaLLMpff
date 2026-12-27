@@ -1,29 +1,28 @@
-import { BrowserEngine } from './BrowserEngine';
 import { NeuralEngine } from './NeuralEngine';
 import { SilentEngine } from './SilentEngine';
 import type { Clip, VoiceEngine, VoiceSpec } from './types';
 
-export type VoiceMode = 'off' | 'browser' | 'neural';
-export const VOICE_MODES: VoiceMode[] = ['off', 'browser', 'neural'];
+export type VoiceMode = 'off' | 'neural';
+export const VOICE_MODES: VoiceMode[] = ['off', 'neural'];
 
 const STORAGE_KEY = 'vk-voice';
 
-/** Slower than this and speech would lag the conversation, so the browser voice is used instead. */
+/** Slower than this and speech would lag the conversation, so the answers are only written. */
 const MAX_REAL_TIME_FACTOR = 0.9;
 
 /**
- * Chooses which engine speaks. In neural mode the browser voice covers for the
- * model while it loads, and takes over, saying so, if the model cannot be used.
+ * Chooses which engine speaks. While the neural voice loads, and if it cannot be
+ * used, nothing is said aloud: the words are written at the pace of speech, and the
+ * status says why. (The browser's own voices used to stand in. They were not worth hearing.)
  */
 export class Voice implements VoiceEngine {
   mode: VoiceMode;
   /** Short description of what is happening, for the interface. */
   status = '';
-  /** True when the voice being heard is not the one that was asked for. */
+  /** True when a voice was asked for and there is none to be heard, yet or at all. */
   fallback = false;
   onStatus: (status: string) => void = () => {};
   private readonly silent = new SilentEngine();
-  private readonly browser = BrowserEngine.supported ? new BrowserEngine() : undefined;
   private readonly neural = new NeuralEngine();
   private neuralReady = false;
   private neuralFailed = '';
@@ -59,24 +58,20 @@ export class Voice implements VoiceEngine {
     }
     this.stop();
     if (mode === 'off') return this.report('Voice off');
-    if (mode === 'browser')
-      return this.report(this.browser ? 'Browser voice' : 'No browser voice available', !this.browser);
     if (this.neuralReady) return this.report(this.named());
-    if (this.neuralFailed)
-      return this.report(`NOT the neural voice: ${this.neuralFailed}. Using the browser voice.`, true);
-    this.report('Neural voice loading; browser voice until then', true);
+    if (this.neuralFailed) return this.report(`No voice: ${this.neuralFailed}`, true);
+    this.report('Voice loading', true);
     this.neural
       .load((seconds) => {
         if (this.mode !== 'neural' || this.neuralReady) return;
         // (only Kokoro fetches itself on first use: Scylla's Band was fetched when it was installed)
         const first = seconds > 20 && this.neural.voice === 'kokoro' ? ' (first use downloads about 325 MB)' : '';
-        this.report(`Neural voice loading, ${Math.round(seconds)} s${first}; browser voice until then`, true);
+        this.report(`Voice loading, ${Math.round(seconds)} s${first}`, true);
       })
       .then(() => {
         if (this.neural.realTimeFactor > MAX_REAL_TIME_FACTOR) {
           this.neuralFailed = `it runs at ${this.neural.realTimeFactor.toFixed(1)}x real time here, too slow to converse`;
-          if (this.mode === 'neural')
-            this.report(`NOT the neural voice: ${this.neuralFailed}. Using the browser voice.`, true);
+          if (this.mode === 'neural') this.report(`No voice: ${this.neuralFailed}`, true);
           return;
         }
         this.neuralReady = true;
@@ -85,8 +80,7 @@ export class Voice implements VoiceEngine {
       .catch((err: unknown) => {
         this.neuralFailed = err instanceof Error ? err.message : 'it could not be loaded';
         console.warn('[vk] neural voice failed to load:', err);
-        if (this.mode === 'neural')
-          this.report(`NOT the neural voice: ${this.neuralFailed}. Using the browser voice.`, true);
+        if (this.mode === 'neural') this.report(`No voice: ${this.neuralFailed}`, true);
       });
   }
 
@@ -102,9 +96,7 @@ export class Voice implements VoiceEngine {
   }
 
   private get engine(): VoiceEngine {
-    if (this.mode === 'off') return this.silent;
-    if (this.mode === 'neural' && this.neuralReady) return this.neural;
-    return this.browser ?? this.silent;
+    return this.mode === 'neural' && this.neuralReady ? this.neural : this.silent;
   }
 
   prepare(text: string, spec: VoiceSpec): Clip {
@@ -112,7 +104,6 @@ export class Voice implements VoiceEngine {
   }
 
   stop(): void {
-    this.browser?.stop();
     this.neural.stop();
   }
 }

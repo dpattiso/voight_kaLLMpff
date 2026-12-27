@@ -228,9 +228,10 @@ Difficulty (1 to 10) sets how advanced the replicants are. The more advanced
 the model, the closer its responses sit to a human's. Higher levels also take
 away the machine's readouts and shorten the question budget.
 
-The **View** setting chooses what you look at. _Monitor_ (or F3) pushes in
+The keys 1, 2 and 3 choose what you look at, and scrolling goes through them. 1 is the
+room. 2, the _monitor_ (or F3), pushes in
 on the machine's main screen so the eye fills the frame, still as the tube
-shows it. _Scope_ (or F2) puts the machine aside and shows the eye directly, full
+shows it. 3, the _scope_ (or F2), puts the machine aside and shows the eye directly, full
 screen, as a film camera would: the lens is sharp on the iris and soft in
 front of and behind it, a darting eye or a blink is blurred by the shutter,
 and bright points flare. Scroll to close in on the iris, Esc to return to
@@ -245,7 +246,10 @@ identical in both.
 The subject's answers come over the internet. With no connection the question cards, the box and
 the microphone are shut until it is back; a verdict can still be given on what has been heard.
 
-**Frames** sets how many pictures a second are drawn: _30_ (the default), _60_, or _all_ the screen
+The settings below are in the developer console: press the backquote key (`` ` ``) and open **Options**.
+The game remembers them.
+
+**Pictures a second** sets how many pictures a second are drawn: _30_ (the default), _60_, or _all_ the screen
 offers. Thirty halves the work asked of the graphics card, which matters on a laptop that slows its
 processor when the card runs hot.
 
@@ -288,15 +292,16 @@ button in its title bar that folds it down out of the way of the scene; **+**
 brings it back, and the game remembers how you left them. The line for asking
 a question stays when the transcript is folded.
 
-**Music** is optional and off unless you turn it on (_soft_ or _on_, in the
-subject's file). It is a suite of four slow movements for synthesiser,
+**Music** is optional and off unless you turn it on (_soft_ or _on_, under
+**Options** in the developer console). It is a suite of four slow movements for synthesiser,
 written for the game and worked out afresh each time it is played: held
 chords on a detuned brass pad, a lead that bends into its notes, bells with
 long echoes, a pedal bass and a very large hall.
 
 The developer console is always there but kept out of sight: press the
 backquote key (`` ` ``, top left of the keyboard) to show or hide it. It
-exposes the hidden model and the scene controls. Adding `?debug` to the
+exposes the hidden model, the scene controls and the game's settings (**Options**:
+voices, sound, music and the picture). Adding `?debug` to the
 address starts with it showing.
 
 With the console up, **T** (or **View → the trace**) puts a chart recorder
@@ -347,7 +352,7 @@ of in the same form.
 | Biometrics  | `src/sim`                                        | A response model per subject drives pupil, flush, pulse, and the small involuntary movements of the face (`MicroExpressions.ts`). The machine measures from the signals alone. `examiner.ts` is the reference examiner used to tune the difficulty curve.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | Subject     | `server`                                         | Characters, prompts and the API, served by the Vite dev server under `/api`. The hidden parts of a character never reach the browser.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | Game        | `src/game`                                       | Interview flow, question bank, scoring, career and interface. What a subject does when pressed too far is `escalation.ts`; whole interviews written out for the tests and the console are `scenarios.ts`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| Voice       | `src/voice`, `server/tts.ts`                     | Two neural voices synthesised by the local server, each character with their own. Scylla's Band, where it is installed (`npm run voice:setup`, `server/scylla.ts`), makes speech about ten times faster than real time on a laptop CPU and is directed line by line: how much the subject puts into it follows their state (`src/voice/strain.ts`). Otherwise Kokoro, about twice real time; first use downloads about 325 MB. Falls back to the browser's speech synthesis, and says so, if neither can load.                                                                                                                                                                                                                                                                                                                  |
+| Voice       | `src/voice`, `server/tts.ts`                     | Two neural voices synthesised by the local server, each character with their own. Scylla's Band, where it is installed (`npm run voice:setup`, `server/scylla.ts`), makes speech about ten times faster than real time on a laptop CPU and is directed line by line: how much the subject puts into it follows their state (`src/voice/strain.ts`). Otherwise Kokoro, about twice real time; first use downloads about 325 MB. If neither can load, or the machine is too slow for them, the answers are written and not spoken, and the game says why.                                                                                                                                                                                                                                                                         |
 | Sound       | `src/audio`                                      | Rain, room tone, machine sounds, breath and passing flyers, synthesised in the browser.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | Light       | `src/scene/LightRig.ts`                          | Traffic outside the window (`Traffic.ts`, `craft.ts`: rounded speeders that bank along spline paths and keep clear of one another, far lanes, a rare hauler that hovers and scans with its searchlights, an advertising barge), flyers overhead and drifting neon. One lighting state drives the room and the subject's eye, and the pupil reacts to it.                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | Performance | `src/game/cues.ts`                               | The subject's answer can carry stage cues (`[pause]`, `[look away]`, `[drag]`…) that the game acts out on the eye, the breath and the cigarette rather than speaking. Each answer also opens with a hidden state line (`src/sim/state.ts`): what the subject felt, how wound up and angry they are, and what a smoker does with the cigarette, and what they mean to do about being questioned (stay, refuse, leave, threaten, attack: how far that is allowed to go is `src/game/escalation.ts`). The body, the voice (`src/voice/strain.ts`) and the smoking (`src/scene/Cigarette.ts`) follow it. The subject is also told where they are (`server/prompts.ts`) and, with each question, what has just gone past the windows: the hauler, the police, the advertising barge and what it was selling (`src/game/outside.ts`). |

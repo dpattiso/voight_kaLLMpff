@@ -66,7 +66,7 @@ export const MANUAL: ManualSection[] = [
   {
     title: '6. Use the scope',
     points: [
-      "The View setting has three positions. Monitor (F3) brings the machine's main screen up close. Scope (F2) sets the screen aside and puts you at the lens itself; scroll to close in. The screen is too coarse for what follows.",
+      "There are three views, on the keys 1, 2 and 3, and scrolling goes through them. 1 is the room. 2 brings the machine's main screen up close. 3, the scope, sets the screen aside and puts you at the lens itself; scroll to close in, drag to move about. The screen is too coarse for what follows.",
       'The flicker. A fraction of a second after a hard question lands, a person flinches: the lower lid jumps, or the brow flashes, and it is gone in a fifth of a second. They cannot stop it and do not know they did it.',
       'A flicker that arrives a second late and lingers was produced, not felt. No flicker at all, question after question, is worse.',
       "People differ here as they do in everything. One person's flinch comes at a third of a second and another's at half; some hold it a little longer. An advanced replicant's flicker sits inside that range, so one sighting settles nothing: watch for several, and weigh them with the machine's readings.",
@@ -97,7 +97,7 @@ export const MANUAL: ManualSection[] = [
     title: 'Your desk',
     points: [
       'Each panel has a button in its title bar that folds it down to that bar, out of the way of the room, and brings it back. Folded, the file still shows who is in the chair and how they are bearing up, and you can still ask from the interview panel.',
-      'F2 the scope, F3 the monitor close up, Esc back to the room.',
+      '1 the room, 2 the monitor close up, 3 the scope; Esc comes back to the room. F fills the whole screen.',
       'F4 (or H) puts the panels away and leaves the picture; the same key brings them back.',
       "At the scope, R puts the machine's reticle on the picture or takes it off. Its brackets close on the ring when the lens has found its focus; the broken ring rides on the iris, marked in hours; the caliper sits on the pupil's edge, with its width beside it in millimetres; the rule under the ring is a centimetre at the eye.",
     ],

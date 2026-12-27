@@ -28,7 +28,7 @@ import { ThreadFluid } from './scene/Thread';
 import { type Aim, BELLOWS, BREATH, BreathFluid, PUFF_KINDS, type Puff } from './scene/Breath';
 import { OcclusionEffect } from './scene/Occlusion';
 import { loadGraphics, saveGraphics, type Graphics } from './scene/graphics';
-import { FramePacer, loadFrameCap, saveFrameCap } from './scene/frameRate';
+import { FramePacer, loadFrameCap, saveFrameCap, type FrameCap } from './scene/frameRate';
 import { GpuTimer } from './scene/GpuTimer';
 import { compileMaterials, materialsOf } from './scene/warmUp';
 import { LoadingScreen, barAt, said, shaderWeight, whenBuilt } from './scene/loading';
@@ -101,12 +101,12 @@ import { SCENARIOS, playScenario, type Scenario, type ScenarioResult } from './g
 import { ARM_LAGS, LEFT_BEHIND, POSTURE_TAKES, viewOf } from './scene/following';
 import { Hud, type View } from './game/ui';
 import { applyResult, emptyCareer, loadCareer, saveCareer } from './game/scoring';
-import { Voice } from './voice/Voice';
+import { Voice, type VoiceMode } from './voice/Voice';
 import { Ambience } from './audio/Ambience';
 import { ADVERTS } from './audio/adverts';
 import { Witness } from './game/outside';
-import { loadTubeStyle, saveTubeStyle } from './crt/crtMaterial';
-import { Music } from './audio/Music';
+import { loadTubeStyle, saveTubeStyle, type TubeStyle } from './crt/crtMaterial';
+import { Music, type MusicLevel } from './audio/Music';
 import { Telemetry } from './telemetry';
 import { ThermalGuard } from './thermal';
 import { reviewInterview, type AskedQuestion } from './game/debrief';
@@ -386,7 +386,6 @@ const pictureCheck = new PictureCheck(
       plainly: 'the film picture (it is the plain one now)',
       set: (out) => {
         applyGraphics(out ? 'plain' : 'film');
-        hud.setGraphics(graphics);
       },
     },
   ],
@@ -722,6 +721,7 @@ const script = new ScriptRunner(STANDARD_SCRIPT, (step) => stimulate(step.intens
 
 // The console's menus, along the top of the window (the backquote key puts the bar up and away):
 //   File      a new subject, a scripted one, a scripted interview
+//   Options   the player's own settings: voices, sound, music, picture, screens, pictures a second
 //   View      which view; the camera, free of the examiner's seat or back on it; the game's panels; the lens
 //   Subject   who is to be sent in next, what the one in the chair is, and a question to put to them
 //   Eye       its colour and cut, its lids, the eye and head turned by hand, a serial number
@@ -730,6 +730,8 @@ const script = new ScriptRunner(STANDARD_SCRIPT, (step) => stimulate(step.intens
 //   Monitor   the main screen's knobs
 //   Render    how finely the picture is drawn
 const mFile = menus.menu('File');
+// (filled in further down, once there is a voice, a sound and a score to set)
+const mOptions = menus.menu('Options');
 mFile.add(ui, 'newSubject').name('new subject');
 mFile
   .add(ui, 'preset', ['none', ...Object.keys(SCRIPTED_SUBJECTS)])
@@ -1315,35 +1317,11 @@ const hud = new Hud({
     document.body.classList.remove('shot');
     hud.showStart(career);
   },
-  setVoiceMode: (mode) => voice.setMode(mode, true),
   activateAudio: () => {
     voice.activate();
     ambience.start();
     music.start();
   },
-  setSound: (on) => ambience.setEnabled(on),
-  setMusic: (level) => {
-    music.setLevel(level);
-    telemetry.event('music', { level });
-  },
-  setGraphics: (level) => {
-    // (chosen by hand: whatever the picture's check of itself had left out is put back, to be tried again)
-    pictureCheck.reset();
-    applyGraphics(level);
-    saveGraphics(level);
-    telemetry.event('graphics', { level });
-  },
-  setFrames: (cap) => {
-    pacer.cap = cap;
-    saveFrameCap(cap);
-    telemetry.event('frames', { cap });
-  },
-  setTubeStyle: (style) => {
-    machine.setTubeStyle(style);
-    saveTubeStyle(style);
-    telemetry.event('tube', { style });
-  },
-  setView: (to) => setView(to),
   toggleFullscreen,
   newSubject: (difficulty) => startRound(difficulty),
   verdict: (call) => void interview.callVerdict(call),
@@ -1436,18 +1414,78 @@ const interview: Interview = new Interview(
   },
   voice,
 );
-voice.onStatus = (status) => hud.setVoice(voice.mode, status, voice.fallback);
-hud.setVoice(voice.mode, '');
-hud.setSound(ambience.enabled);
-hud.setMusic(music.level);
-hud.setTube(loadTubeStyle());
+voice.onStatus = (status) => hud.setVoiceTrouble(voice.fallback ? status : '');
+// The game's settings. They are kept from one visit to the next, and what they come with suits nearly
+// everybody, so they are here in the console and not in the examiner's way. (Each is read back from what
+// it sets, so the menu is right when the game has changed one for itself.)
+{
+  let tubes = loadTubeStyle();
+  const settings = {
+    get voice(): VoiceMode {
+      return voice.mode;
+    },
+    set voice(mode: VoiceMode) {
+      voice.activate();
+      voice.setMode(mode, true);
+    },
+    get speaking(): string {
+      return voice.status || 'not begun';
+    },
+    get sound(): boolean {
+      return ambience.enabled;
+    },
+    set sound(on: boolean) {
+      ambience.start();
+      ambience.setEnabled(on);
+    },
+    get music(): MusicLevel {
+      return music.level;
+    },
+    set music(level: MusicLevel) {
+      music.setLevel(level);
+      telemetry.event('music', { level });
+    },
+    get picture(): Graphics {
+      return graphics;
+    },
+    set picture(level: Graphics) {
+      // (chosen by hand: whatever the picture's check of itself had left out is put back, to be tried again)
+      pictureCheck.reset();
+      applyGraphics(level);
+      saveGraphics(level);
+      telemetry.event('graphics', { level });
+    },
+    get screens(): TubeStyle {
+      return tubes;
+    },
+    set screens(style: TubeStyle) {
+      tubes = style;
+      machine.setTubeStyle(style);
+      saveTubeStyle(style);
+      telemetry.event('tube', { style });
+    },
+    get frames(): FrameCap {
+      return pacer.cap;
+    },
+    set frames(cap: FrameCap) {
+      pacer.cap = cap;
+      saveFrameCap(cap);
+      telemetry.event('frames', { cap });
+    },
+  };
+  mOptions.add(settings, 'voice', { on: 'neural', off: 'off' }).name('voices').listen();
+  mOptions.add(settings, 'speaking').name('now').disable().listen();
+  mOptions.add(settings, 'sound').name('sound of the room').listen();
+  mOptions.add(settings, 'music', ['off', 'soft', 'on']).name('music').listen();
+  mOptions.add(settings, 'picture', ['film', 'plain']).name('picture').listen();
+  mOptions.add(settings, 'screens', { CRT: 'crt', sharp: 'sharp' }).name('screens').listen();
+  mOptions.add(settings, 'frames', { 30: 30, 60: 60, all: 0 }).name('pictures a second').listen();
+}
 // Questions go to the subject over the internet: with no connection there are none to put.
 const connection = new Connection((online) => {
   hud.setOnline(online);
   telemetry.event('connection', { online });
 });
-hud.setGraphics(graphics);
-hud.setFrames(pacer.cap);
 hud.setView(view);
 clearArea = () => hud.clearArea;
 resize();
