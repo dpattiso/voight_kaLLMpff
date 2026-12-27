@@ -8,6 +8,7 @@ import { CityViewer, FACE, FlierView, Flight, LOOP, type FlareKind } from './cit
 import { centredForTheOpening, layingTheCityOver } from './overlay';
 import { type Blast, Blasts, heardApart } from './sound';
 import { wavOf } from './capture';
+import { type Cues, scoreApart } from './music';
 import { COMES_INTO_SIGHT, Craft, DEAD_AHEAD_AFTER, PASSES } from './craft';
 
 // The opening, tried out by itself: the game's eye, the whole of it in a wide picture, with a city
@@ -396,7 +397,8 @@ const sequence = {
   leaving: undefined as number | undefined,
   titled: false,
   /** Whether the shot that is on is one of the eye with none of its own fires (see SHOTS). */
-  calm: false,
+  // (&calm=1 with &view=eye: the eye by itself with none of the fires that are stood for it)
+  calm: figure('calm', 0) > 0,
   /** Played the once through, and the title after it (when it is asked for with T); and not round and round. */
   once: false,
   /** Whether a shot comes up out of black at all (not when one picture, or one moment, was asked for in the address). */
@@ -923,13 +925,15 @@ function showTheEye(): void {
         // (the picture of what is ahead comes up out of black, over its first two seconds and a half: but
         // not a still of one moment, which is wanted as it is)
         figure('flierexposure', 1.4) *
-          (viewing.reverse || HELD !== undefined || sequence.fading ? 1 : Math.min(Math.max(time / 2.5, 0), 1) ** 2),
+          (viewing.reverse || HELD !== undefined || sequence.fading || CAPTURE
+            ? 1
+            : Math.min(Math.max(time / 2.5, 0), 1) ** 2),
         flierTurned(),
       );
       again();
       return;
     }
-    eye.renderScope(renderer, { zoom: ZOOM, pan, free: true, exposure: figure('exposure', 1.25), defocus: 0 });
+    eye.renderScope(renderer, { zoom: ZOOM, pan, free: true, exposure: figure('exposure', 1.25), defocus: 0, soft: 1 });
     again();
   }
   /** The next frame, when the screen is ready for one: but taken as a film, only when one is asked for. */
@@ -953,7 +957,9 @@ function showTheEye(): void {
     // (the first shot begins when there is something to show, not when the page began to load)
     if (sequence.playing) cutTo(0);
     // (taken as a film: the whole of the title, the once through, with the name after it)
-    if (CAPTURE) playTheSequence(true);
+    // (one picture asked for by itself, with &view=, is taken as it is, for as long as it is asked for: it comes
+    // round on itself, and so can be played round and round)
+    if (CAPTURE && sequence.playing) playTheSequence(true);
     last = clock();
     // (a film is not begun until the name's letter has come, or is known not to be coming)
     void lettered.finally(() => {
@@ -997,8 +1003,24 @@ function showTheEye(): void {
         fires: () => captured.fires.slice(),
         /** What is on the canvas, as a picture: for seeing that a photograph of the page has the frame just drawn. */
         drawn: () => canvas.toDataURL('image/png'),
+        /** The music of the film, written to the moments its shots are cut at: a WAV file of so many seconds, in base64. */
+        score: async (seconds: number, level?: number) => {
+          const passes = SHOTS[0]?.lasts ?? 0,
+            behind = passes + (SHOTS[1]?.lasts ?? 0),
+            eyeAgain = behind + (SHOTS[2]?.lasts ?? 0);
+          const cues: Cues = {
+            passes,
+            behind,
+            craft: behind + CRAFT_AFTER,
+            eye: eyeAgain,
+            title: eyeAgain + (SHOTS[3]?.lasts ?? 0),
+            ends: seconds,
+          };
+          return { cues, wav: wavOf(await scoreApart(cues, seconds, level), 2.5) };
+        },
         /** The sound of the film so far, made apart from any loudspeaker: a WAV file of so many seconds, in base64. */
-        heard: async (seconds: number) => wavOf(await heardApart(captured.fires, seconds), 2.5),
+        heard: async (seconds: number, letsDownOver = 2.5) =>
+          wavOf(await heardApart(captured.fires, seconds), letsDownOver),
       },
     },
   });
