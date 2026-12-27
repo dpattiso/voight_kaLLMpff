@@ -28,9 +28,8 @@ Nothing here is scheduled.
   the skin's grain, oil, freckles and exact tone, the shadow under the eye
   and the cast of the white are now each subject's own: settled from their
   number, leaning the way their file points, with the file's own values
-  kept): the same for the Classic eye, which takes only the skin's tone;
-  the brow; the lid shape's finer proportions said in the file instead of
-  drawn from the number; more make-up (coloured mascara and liner on the
+  kept): the brow; the lid shape's finer proportions said in the file instead
+  of drawn from the number; more make-up (coloured mascara and liner on the
   lower lid are in; coloured liner on the upper lid, glitter, a painted
   mark at the corner are not); something that changes from one day to the next
   (a bad night, a cold) on top of what never does.
@@ -42,8 +41,7 @@ Nothing here is scheduled.
   corner, where past the ball's edge there is only a shaded pocket of pink
   (the lids there should wrap round the ball, which means giving the lids
   real depth instead of an outline); the lids rounding off about the
-  caruncle; the fold stretching and gathering as the eye turns; the Classic
-  eye, which keeps its painted corner.
+  caruncle; the fold stretching and gathering as the eye turns.
 - Eyebrows, for the wider shots, and brow movement as expression.
 - Pupil shape that goes slightly irregular at small sizes.
 - Micro-expressions, further (flickers of expression, lid tremor and sweat
@@ -56,28 +54,25 @@ Nothing here is scheduled.
   the eye is now the real view out, drawn every frame and mirrored: every
   craft in its own shape, where it is. The window's frame, blind and rain in
   the reflection are still the eye's own drawing of them.
-- Under the lamp the lashes throw their shadows up the lid and up the eye, and
-  the caruncle and its fold across the white. Not done: the lid's fold and
-  the bag under the eye (at the lamp's angle they are too shallow to throw
-  any: they show by how they face it); the light that crosses the front of
+- The lashes throw their shadows on the lid and the eye, and the caruncle and
+  its fold across the white. Not done: the light that crosses the front of
   the eye and gathers at the far edge of the iris; the same shadows for the
   searchlight.
-- The machine's lamp lights the eye from the bottom left, with a glow under
-  the skin and in the white where its light scatters. Further: scattering
-  for the window's light too, by the same means; light let through the thin
-  edge of the iris; the lamp seen lit on the machine from the examiner's
-  seat as more than a small bright face; a larger, softer lamp in the cornea.
+- The eye is lit to be looked at, as the opening's is: a dim cool light from
+  above and to the right, more coming down soft from overhead, and not from
+  where any lamp in the room stands. Further: scattering for the window's
+  light, as there is for that one; light let through the thin edge of the
+  iris.
 - Scope camera, further: a focus the examiner can pull by hand; out-of-focus
   highlights with the shape of the lens's iris; motion blur without the
   faint stepping a very fast eye movement shows close in; a cheaper lens
-  pass for integrated graphics, where the scope now runs below full frame
-  rate.
+  pass for integrated graphics.
 - Lids and skin, further: they are a lit surface drawn by the shader, not a
   mesh, so they do not hide one another as the head turns. Real geometry
   (or scanned skin detail) would give lashes that stand off the lid in
   depth, lashes mirrored in the cornea, fine hair on the skin, and a lid
   edge that rolls as it closes.
-- Grown iris, further: a brown eye's matted, velvety front layer; pigment
+- Grown iris, further (a brown eye now has its felt of pigment): pigment
   that follows individual strands; light scattering inside pale strands;
   growing the strands off the main thread (it is a quarter-second pause when
   a subject sits down).
@@ -109,8 +104,6 @@ Nothing here is scheduled.
   that takes a soft glow from each of the machine's lamps. Still to do: the
   same glow from the window and from what flies past it; a cheap mirror for
   machines with time to spare, as an option.
-- The arm, further. It swings up after a subject who gets to their feet and
-  comes back down. It does not yet follow one who is walking out.
 - Atmosphere, further (there is now rain on the window glass, dust that
   glints in the light shafts, and the examiner's ashtray with a cigarette
   burning on its rim): rain in the window as the eye reflects it; drops that
@@ -129,7 +122,7 @@ Nothing here is scheduled.
   room, with a real delay and a slow recovery, and the machine marks the
   readings it spoils): the reference examiners interview in a steady light,
   so the difficulty curve does not yet account for it; a readout of the
-  room's light level beside the pupil trace; the lids narrowing in a beam.
+  room's light level beside the pupil trace.
 
 ## Performance
 
@@ -139,8 +132,8 @@ compiled at the start; the table's mirror gone; the eye's picture drawn at the
 size it is shown.
 
 - What is left is one drawing of the room, and it is mostly the page's own
-  work: about three hundred separate things to draw. Fusing what never moves
-  (the room, the furniture, the city's blocks) into a few would cut it.
+  work. The city, the desk and the machine are fused into a few pieces each
+  (`src/scene/fuse.ts`); the furniture and the rest of the room could be.
 - The post-processing passes and the smoke are the card's share. Half-
   resolution bloom, or smoke worked out every other picture, would help a
   weak card.
@@ -162,24 +155,25 @@ size it is shown.
 
 - More expressive voices, further: non-verbal sounds (a laugh, a caught
   breath) when the voice model's next version has them; more accents than
-  the four of the cast who have one.
+  the German, Italian and Spanish that six of the cast have now.
 - A better gunshot. It is synthesised, and sounds it.
 - Precompute fixed responses too, if any are ever added (the examiner's
   prepared questions already are: `npm run voices`).
-- A volume control, and separate levels for voice and room sound.
+- A mute button and a volume control where a player will find them (sound,
+  voices and music are only in the developer console now), and separate
+  levels for voice and room sound.
 - Music, further (there is now an optional suite of four movements for
   synthesiser, written out bar by bar as it plays): have it step back under
   speech and come forward in the silences; let the interview colour it
   (darker as a subject comes to the edge, the warm movement after a correct
-  verdict); a fifth movement for the verdict screen; a proper volume control
-  in place of off, soft and on.
+  verdict); a fifth movement for the verdict screen.
 
 - Voice treatment: a little room reverb on the subject, intercom filtering
   on the examiner.
 - Offline speech recognition, so dictation works outside Chrome and Edge.
 
 - Recorded or sampled ambience to replace the synthesised rain and hum.
-- Duck the room sound under speech; a volume control.
+- Duck the room sound under speech.
 
 ## Game
 
@@ -229,8 +223,8 @@ size it is shown.
 - The debrief, further: judge the spoken answers too (was the memory thin,
   did the retelling match), not only what the machine read.
 - Career reset button.
-- Interface, further (panels now fold down to their title bars, and the
-  developer console is on a key): one key to fold everything away at once;
+- Interface, further (panels fold down to their title bars, H puts them all
+  away, and the settings are in the developer console, which is on a key):
   panels that can be dragged; a folded interview panel that still shows the
   line being spoken.
 

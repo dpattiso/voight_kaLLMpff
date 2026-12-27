@@ -160,13 +160,8 @@ export class Hud {
       this.blurb,
       el('div', { className: 'label' }, 'Verdict'),
       el('div', { className: 'row verdicts' }, this.humanButton, this.replicantButton),
-      el(
-        'div',
-        { className: 'row spaced' },
-        this.count,
-        el('span', { className: 'row' }, this.fullscreenButton, manual),
-      ),
-      el('div', { className: 'row spaced' }, this.composure),
+      el('div', { className: 'row spaced' }, this.count, this.composure),
+      el('div', { className: 'row spaced aids' }, this.fullscreenButton, manual),
       el('div', { className: 'row spaced' }, this.careerLine, this.nextButton),
       this.voiceStatus,
     );

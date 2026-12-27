@@ -1,4 +1,5 @@
 #hud {
+  scrollbar-color: #2c5a5e transparent;
   position: fixed;
   inset: 0;
   pointer-events: none;
@@ -343,7 +344,6 @@ body.shot #hud > :not(#modal) {
 #modal .sheet {
   width: min(620px, 100%);
   max-height: calc(100vh - 48px);
-  scrollbar-color: #2c5a5e transparent;
   overflow-y: auto;
   padding: 24px 28px;
   background: rgba(4, 12, 14, 0.94);
@@ -601,8 +601,8 @@ body.shot #hud > :not(#modal) {
   grid-template-rows: auto auto;
 }
 
-#dossier .row .row {
-  gap: 6px;
+#dossier .aids button {
+  flex: 1;
 }
 
 /* The developer's trace (devTrace.ts): beside the subject's file, under the console's menus. */

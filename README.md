@@ -43,8 +43,12 @@ the panels put away. Bottom right: the scope, which shows the eye itself._
   outside are mirrored in it. No two subjects have the same one.
 - **A room, drawn and lit.** The machine with its tubes and bellows, a city
   through the blind, police flyers, haulers and an advertising barge going
-  past, smoke in the light, and sound for all of it. Everything is made in
-  code and synthesised in the browser: there are no models or samples to load.
+  past, smoke in the light, and sound for all of it. It is made in code and
+  synthesised in the browser: there are no models to load, and the only
+  recordings are what the adverts say, three photographs on a hoarding and
+  the film the game opens with (which is made of the same code).
+- **An opening.** A minute of film over a burning city, with a score of its
+  own, before the game's title. Any key skips it.
 - **A voice for everybody.** A neural voice runs on your own machine, each
   character cast by age and accent, and it tightens or shakes with what the
   subject feels.
@@ -55,12 +59,12 @@ the panels put away. Bottom right: the scope, which shows the eye itself._
   them. In a pause they may say so without being asked.
 
 It runs in the browser, from your own machine: TypeScript, Vite and three.js,
-with a small local server for the model and the voice. More than 640 unit
+with a small local server for the model and the voice. More than 740 unit
 tests cover the simulation, the interview and the scene.
 
 ## Run it
 
-Requires Node.js 20 or later.
+Requires Node.js 22 or later (it is developed and checked on 24).
 
 ```
 npm install
@@ -69,6 +73,11 @@ npm run dev
 
 Open http://localhost:5173. A normal Chrome or Edge tab works best: the
 microphone depends on it.
+
+The game opens with a film, which any key skips. A browser may not let it play
+with its sound until the page has been touched: then it asks for a key, and
+that key starts it. `http://localhost:5173/?intro=0` goes straight to the
+title.
 
 ### Install the better voice (recommended)
 
@@ -93,7 +102,7 @@ in `.env` forces one or the other.
 It has fourteen voices, American and British. Each was also trained in five
 other languages, and the game uses that to give some of the cast an accent the
 voice does not come with: an American voice made British, or English with a
-German colouring (`sound` in a character's `voice.scylla`, in
+German, Italian or Spanish colouring (`sound` in a character's `voice.scylla`, in
 `server/characters.ts`; `src/voice/types.ts` lists which pairs stay clear).
 
 `node scripts/voice-sample.mjs` writes a few lines in the Kokoro voices to
@@ -108,17 +117,18 @@ npm run voices
 ```
 
 This speaks and saves every line of the examiner's that is known beforehand
-(about 135: the question bank, each subject's own questions, the order to sit,
+(about 190: the question bank, each subject's own questions, the order to sit,
 and the questions of the written-out conversations and scenarios; a minute or
 two with Scylla's Band, several with Kokoro, best on mains power) into
 `voice-cache/`. After that those lines play instantly and cost nothing during
 play. Without it, each is saved the first time it is asked. A question you
 type, and everything the subject says, is still made as it is needed.
 
-What the advertising barge announces is not spoken during play at all: the
-three lines were recorded once and ship in `public/adverts` (one of them is in
-Mandarin). The game plays each through its own "wall", muffled to the edge of
-being made out. `npm run adverts` records them again, and
+What the adverts say is not spoken during play at all: the advertising barge's
+three lines (one of them in Mandarin) and the five of an airship that is heard
+over the city, and now and then seen far off, were recorded once and ship in
+`public/adverts`. The game plays each through its own "wall", muffled to the
+edge of being made out. `npm run adverts` records them again, and
 `src/audio/adverts.ts` holds what each wall does.
 
 ### Credentials
@@ -150,8 +160,8 @@ The in-game **Manual** button explains how to read the machine. In short:
    it (_Ask again_) or put their own words back to them (_Quote_).
 5. Use the scope for what the screen is too coarse to show: the flicker of
    expression a person cannot hold back, a trembling lid, sweat. It is shown
-   once: be at the scope before you ask. The scope opens on the whole eye and
-   is always drawn at full sharpness; scroll to close in.
+   once: be at the scope before you ask. The scope opens on the whole eye,
+   soft away from the iris; scroll to close in, and it sharpens all over.
 6. Call it: Human or Replicant. Fewer questions score higher; a wrong call
    costs more than a right one earns. The case file then goes through the
    interview question by question and says what could have been caught.
@@ -207,7 +217,7 @@ to **sit down**, or **back off** and let them go. The subject is never seen:
 what tells you they are on their feet is the chair, the machine's arm going up
 after them, and the eye leaving the picture and coming back seen from further
 below and looking past you. While it is off the lens the machine reads LOST
-and takes no reading. Before a weapon there is a last warning, said aloud,
+and takes no reading. (It loses the pupil behind a smoker's smoke, too.) Before a weapon there is a last warning, said aloud,
 flat and quiet, and the file reads _dangerous_. With a weapon on you there are ten seconds to give a
 verdict or back off. Sit there and you are shot, which ends your career file:
 the next examiner starts from nothing.
@@ -228,26 +238,34 @@ Difficulty (1 to 10) sets how advanced the replicants are. The more advanced
 the model, the closer its responses sit to a human's. Higher levels also take
 away the machine's readouts and shorten the question budget.
 
-The keys 1, 2 and 3 choose what you look at, and scrolling goes through them. 1 is the
-room. 2, the _monitor_ (or F3), pushes in
-on the machine's main screen so the eye fills the frame, still as the tube
-shows it. 3, the _scope_ (or F2), puts the machine aside and shows the eye directly, full
-screen, as a film camera would: the lens is sharp on the iris and soft in
-front of and behind it, a darting eye or a blink is blurred by the shutter,
-and bright points flare. Scroll to close in on the iris, Esc to return to
-the room. The **Eye**
-setting chooses how the eye is drawn: _cinematic_ ray-traces the eyeball
-(light bends through the cornea, and the room is mirrored in it, with the
-traffic passing the window exactly as it is outside), grows the
-iris strand by strand, and lights the lids and skin as surfaces with pores
-and folds; _classic_ is the original painted eye. What the subject does, and what the instruments read, is
-identical in both.
+There are three views, and scrolling goes through them. In the _room_ you see
+the whole machine. The _monitor_ pushes in on its main screen so the eye fills
+the frame, still as the tube shows it. The _scope_ puts the machine aside and
+shows the eye directly, full screen, as a film camera would: it opens on the
+iris, sharp there and soft toward the corners, a darting eye or a blink is
+blurred by the shutter, and bright points flare. The softness goes as you close
+in, so that small things can be read. The eye is ray-traced (light bends
+through the cornea, and the room is mirrored in it, with the traffic passing
+the window exactly as it is outside), its iris is grown strand by strand, and
+its lids and skin are lit as surfaces with pores and folds.
+
+| Key                 | What it does                                                  |
+| ------------------- | ------------------------------------------------------------- |
+| 1, 2, 3             | The room, the monitor, the scope                              |
+| F3, F2              | The monitor or the scope, and back                            |
+| Esc                 | Shuts the manual or a menu; otherwise, back to the room       |
+| F                   | Full screen, and back                                         |
+| H or F4             | Puts the panels away and leaves the picture; brings them back |
+| R                   | The machine's reticle in the scope, on or off                 |
+| Backquote (`` ` ``) | The developer console                                         |
 
 The subject's answers come over the internet. With no connection the question cards, the box and
 the microphone are shut until it is back; a verdict can still be given on what has been heard.
 
-The settings below are in the developer console: press the backquote key (`` ` ``) and open **Options**.
-The game remembers them.
+There is no settings screen. The settings are in the developer console: press
+the backquote key and open **Options**. The game remembers them. Besides those
+below, there are the subject's and examiner's voices and the sound of the room,
+each on or off.
 
 **Pictures a second** sets how many pictures a second are drawn: _30_ (the default), _60_, or _all_ the screen
 offers. Thirty halves the work asked of the graphics card, which matters on a laptop that slows its
@@ -256,7 +274,7 @@ processor when the card runs hot.
 How sharp the picture is drawn is settled by the game. Where the browser will say how long the graphics
 card spends on each picture, the card is held to under half the time between pictures, and the sharpness
 is whatever keeps it there; elsewhere the game goes by whether pictures arrive on time. Every shader is
-made ready behind the opening screen, so nothing stops to be compiled in the middle of an interview.
+made ready behind the loading screen, so nothing stops to be compiled in the middle of an interview.
 
 **Picture** switches between _film_ and _plain_. Film photographs the room instead of only drawing
 it: the window's light comes in through the blind's slats and is traced through the smoke, so it
@@ -296,13 +314,14 @@ a question stays when the transcript is folded.
 **Options** in the developer console). It is a suite of four slow movements for synthesiser,
 written for the game and worked out afresh each time it is played: held
 chords on a detuned brass pad, a lead that bends into its notes, bells with
-long echoes, a pedal bass and a very large hall.
+long echoes, a pedal bass and a very large hall. (The opening's score is another piece, and is
+part of its film.)
 
 The developer console is always there but kept out of sight: press the
 backquote key (`` ` ``, top left of the keyboard) to show or hide it. It
 exposes the hidden model, the scene controls and the game's settings (**Options**:
 voices, sound, music and the picture). Adding `?debug` to the
-address starts with it showing.
+address starts with it showing, and without the opening film.
 
 With the console up, **T** (or **View → the trace**) puts a chart recorder
 across the top of the window: the conversation and the subject's pupil, flush,
@@ -321,8 +340,8 @@ subject, pressed for the right length of time, and luck. So each one is also
 written out as a scenario (`src/game/scenarios.ts`): a refusal talked round, a
 silence filled, a walkout, a subject who gets up and sits when told, or will
 not, a hand under the table that comes back empty, a weapon called in time,
-backed off from, or sat in front of. The console's **Scenarios** menu plays
-any one of them, or all eleven in turn, with no model asked anything. Each
+backed off from, or sat in front of, and somebody told they are free to go.
+The console's **Scenarios** menu plays any one of them, or all twelve in turn, with no model asked anything. Each
 step puts a note in the transcript of what there is to see, and the run ends
 by saying whether it came out as written. Nothing a scenario does goes on your career file. The tests play
 the same scenarios and hold them to the same expectations.
@@ -348,12 +367,12 @@ of in the same form.
 
 | Part        | Where                                            | Notes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | ----------- | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Scene       | `src/machine`, `src/eye`, `src/crt`, `src/scene` | three.js. The eye is a procedural shader shown through a CRT pass, with a ray-traced eyeball (`eyeShader.ts`), an iris grown strand by strand (`irisFibres.ts`) and a direct scope view filmed through a lens (`scopeShader.ts`, `shutter.ts`). The picture's sharpness is governed by how long the graphics card says it spends on each frame (`GpuTimer.ts`, `AdaptiveResolution.ts`), and every shader is compiled behind the opening screen (`warmUp.ts`).                                                                                                                                                                                                                                                                                                                                                                  |
+| Scene       | `src/machine`, `src/eye`, `src/crt`, `src/scene` | three.js. The eye is a procedural shader shown through a CRT pass, with a ray-traced eyeball (`eyeShader.ts`), an iris grown strand by strand (`irisFibres.ts`) and a direct scope view filmed through a lens (`scopeShader.ts`, `shutter.ts`). The picture's sharpness is governed by how long the graphics card says it spends on each frame (`GpuTimer.ts`, `AdaptiveResolution.ts`), and every shader is compiled behind the loading screen (`warmUp.ts`, `loading.ts`).                                                                                                                                                                                                                                                                                                                                                    |
 | Biometrics  | `src/sim`                                        | A response model per subject drives pupil, flush, pulse, and the small involuntary movements of the face (`MicroExpressions.ts`). The machine measures from the signals alone. `examiner.ts` is the reference examiner used to tune the difficulty curve.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | Subject     | `server`                                         | Characters, prompts and the API, served by the Vite dev server under `/api`. The hidden parts of a character never reach the browser.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | Game        | `src/game`                                       | Interview flow, question bank, scoring, career and interface. What a subject does when pressed too far is `escalation.ts`; whole interviews written out for the tests and the console are `scenarios.ts`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | Voice       | `src/voice`, `server/tts.ts`                     | Two neural voices synthesised by the local server, each character with their own. Scylla's Band, where it is installed (`npm run voice:setup`, `server/scylla.ts`), makes speech about ten times faster than real time on a laptop CPU and is directed line by line: how much the subject puts into it follows their state (`src/voice/strain.ts`). Otherwise Kokoro, about twice real time; first use downloads about 325 MB. If neither can load, or the machine is too slow for them, the answers are written and not spoken, and the game says why.                                                                                                                                                                                                                                                                         |
-| Sound       | `src/audio`                                      | Rain, room tone, machine sounds, breath and passing flyers, synthesised in the browser.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| Sound       | `src/audio`                                      | Rain, room tone, machine sounds, breath and passing flyers, synthesised in the browser; the optional music (`Music.ts`); and the recorded adverts, muffled (`adverts.ts`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | Light       | `src/scene/LightRig.ts`                          | Traffic outside the window (`Traffic.ts`, `craft.ts`: rounded speeders that bank along spline paths and keep clear of one another, far lanes, a rare hauler that hovers and scans with its searchlights, an advertising barge), flyers overhead and drifting neon. One lighting state drives the room and the subject's eye, and the pupil reacts to it.                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | Performance | `src/game/cues.ts`                               | The subject's answer can carry stage cues (`[pause]`, `[look away]`, `[drag]`…) that the game acts out on the eye, the breath and the cigarette rather than speaking. Each answer also opens with a hidden state line (`src/sim/state.ts`): what the subject felt, how wound up and angry they are, and what a smoker does with the cigarette, and what they mean to do about being questioned (stay, refuse, leave, threaten, attack: how far that is allowed to go is `src/game/escalation.ts`). The body, the voice (`src/voice/strain.ts`) and the smoking (`src/scene/Cigarette.ts`) follow it. The subject is also told where they are (`server/prompts.ts`) and, with each question, what has just gone past the windows: the hauler, the police, the advertising barge and what it was selling (`src/game/outside.ts`). |
 
@@ -404,6 +423,7 @@ npm run lint       # ESLint
 npm run format     # Prettier, rewriting files (format:check only reports)
 npm run typecheck  # TypeScript, no output
 npm test           # unit tests
+npm run intro      # the opening, live, on a server of its own (see below)
 npm run record     # the scripted examiner, against the real model (see above; --report asks nobody)
 npm run build      # type-check and production build
 ```
@@ -420,7 +440,33 @@ The same checks, plus a production build, run on GitHub for every push to
 On Windows, if PowerShell refuses to run `npm` because scripts are disabled,
 use `npm.cmd` instead (`npm.cmd run dev`).
 
-House rule for the built-in question bank: nothing involving harm to
+### The opening
+
+The film the game opens with (`public/opening.mp4`) is recorded from a page of
+its own in `intro/`, which draws the game's eye and a city made for it.
+`npm run intro` runs that page at http://localhost:5174. It plays the shots
+round and round until a key is pressed, which brings up the name. After that
+**1** to **4** show one shot by itself and **T** plays the whole title once
+through; **M** stops the sound at any time. The notes at the head of `intro/main.ts` list the rest. With `?capture` in its
+address the page draws a frame only when it is asked for one, and hands over
+its sound and its score (`intro/sound.ts`, `intro/music.ts`) as files, which is
+how the film is made; the joining up is done outside this repository, and the
+films made besides the game's own go in `video/`, which is not kept in it.
+
+The name at the end of the film is set in Phil Steinschneider's
+[Blade Runner Movie Font](https://www.dafont.com/blade-runner-movie-font.font).
+The font is not ours to hand on, so it is not here: put it in `intro/fonts` to
+see it on that page, which otherwise uses a plainer letter.
+
+### Credits
+
+The photographs on the city's hoarding are other people's:
+[public/city/CREDITS.txt](public/city/CREDITS.txt) says whose, and under what
+licence.
+
+### House rule
+
+For the built-in question bank: nothing involving harm to
 children or similar content. A unit test enforces it.
 
 Ideas for later are in [docs/FUTURE.md](docs/FUTURE.md).
