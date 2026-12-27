@@ -470,3 +470,28 @@ For the built-in question bank: nothing involving harm to
 children or similar content. A unit test enforces it.
 
 Ideas for later are in [docs/FUTURE.md](docs/FUTURE.md).
+
+## Licence
+
+Copyright (C) 2026 David Pattison.
+
+The game's code is free software under the
+[GNU Affero General Public License](LICENSE), version 3 or (as you prefer) any
+later version. You may use it, change it, share it and sell it. In return, if
+you give anybody a copy, or put a changed version online for people to play,
+you must offer those people the complete source of your version, under this same
+licence, and keep the copyright notices.
+
+**It comes with no warranty of any kind, and to the extent the law allows its
+author is not liable for anything that comes of using it.** Sections 15 and 16
+of the licence say so in full. What the subject says is made up by a language
+model as you play, and the calls to that model are charged to whoever runs the
+game.
+
+The licence does not cover what is not the author's to give: the photographs on
+the hoarding (see [their credits](public/city/CREDITS.txt)), the lettering of
+the name in the opening film, and the voices and other packages the game
+installs, each of which has terms of its own.
+
+This is an unofficial homage, made by a fan. It is not connected with, or
+approved by, the owners of _Blade Runner_, whose names and marks are their own.
