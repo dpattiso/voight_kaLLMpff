@@ -10,6 +10,7 @@ import { ORDER_TO_SIT } from '../src/game/escalation';
 import { SCENARIOS } from '../src/game/scenarios';
 import { CONVERSATIONS } from '../src/sim/conversations';
 import { log } from './log';
+import { aloud } from './aloud';
 import { startScylla, wantedEngine, type ScyllaSays, type VoiceEngineName } from './scylla';
 
 // The neural voice runs in the game's server, not in the browser. There are two
@@ -132,10 +133,10 @@ export const scyllaDirection = (d: { pitch?: unknown; intensity?: unknown; sound
   ...(SCYLLA_SOUNDS.includes(d.sound as ScyllaSound) ? { sound: d.sound as ScyllaSound } : {}),
 });
 
-/** What makes one piece of speech the same as another: who by, how, and the words. */
+/** What makes one piece of speech the same as another: who by, how, and the words (as the voice is given them). */
 const soundKey = (text: string, how: Sound) =>
   engine === 'scylla'
-    ? `scylla|${how.voice}${how.sound ? `:${how.sound}` : ''}|${how.speed.toFixed(2)}|${(how.pitch ?? 0).toFixed(1)}|${(how.intensity ?? 0).toFixed(1)}|${text}`
+    ? `scylla|${how.voice}${how.sound ? `:${how.sound}` : ''}|${how.speed.toFixed(2)}|${(how.pitch ?? 0).toFixed(1)}|${(how.intensity ?? 0).toFixed(1)}|${aloud(text)}`
     : `${dtype()}|${how.voice}|${how.speed.toFixed(2)}|${text}`;
 
 const cacheFile = (text: string, how: Sound) =>
@@ -266,7 +267,7 @@ function loadScylla(): void {
     ask: (job) =>
       helper.ask({
         id: job.id,
-        text: job.text,
+        text: aloud(job.text),
         voice: job.voice,
         speed: job.speed,
         pitch: job.pitch ?? 0,
