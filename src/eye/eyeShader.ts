@@ -2763,7 +2763,8 @@ const TAIL = /* glsl */ `
         // (pale on a dark hair, dark on a fair one)
         float fair = smoothstep(0.12, 0.3, dot(col, vec3(0.3, 0.5, 0.2)));
         // (and not paint: the hair's own colour, a shade lighter or darker)
-        vec3 mark = mix(col * 2.1 + 0.035 * (uKeyCol * shade.x + uLampCol * lampLit + uAmbient), col * 0.55, fair);
+        // (it shows by whatever light is on the lid: the light from overhead as much as the one from the side)
+        vec3 mark = mix(col * 2.1 + 0.055 * (uKeyCol * shade.x + uLampCol * lampLit + uTopCol * topLit + uAmbient), col * 0.55, fair);
         col = mix(col, mark, ink * 0.75 * lower.x);
         if (uSerial.z > 0.5) col = mix(col, vec3(1.0, 0.0, 0.6), 0.5 * lower.x);
       }

@@ -1236,12 +1236,24 @@ if (DEBUG) {
   // (&doorglow=k makes the corridor's light k times what it is: to find it in a tube's glass)
   if (asked.has('doorglow'))
     (eye.uniforms.uDoorGlow.value as THREE.Vector3).multiplyScalar(Number(asked.get('doorglow')) || 1);
-  // (&view=monitor or &view=scope opens there; &zoom=n sets how far in, for the scope)
+  // (&view=monitor or &view=scope opens there; &zoom=n sets how far in, for the scope, and &pan=x,y where it
+  // is moved to from the iris, in the eye's units: for looking at one part of the eye through it)
   // (once the rest of the game is set up: the desk's own controls have to be there to be told of it)
   const opens = asked.get('view');
   setTimeout(() => {
     if (opens === 'monitor') setView('monitor');
-    if (opens === 'scope') setView('scope', Number(asked.get('zoom')) || undefined);
+    if (opens === 'scope') {
+      setView('scope', Number(asked.get('zoom')) || undefined);
+      const moved = asked.get('pan')?.split(',').map(Number);
+      if (moved && moved.length === 2 && moved.every(Number.isFinite))
+        Object.assign(scopePan, { x: moved[0], y: moved[1] });
+    }
+    // (&serial=iris:0.42 or lash:0.2 writes a serial number there, and &pink lights it up)
+    const mark = asked.get('serial')?.split(':');
+    if (mark && (mark[0] === 'iris' || mark[0] === 'lash')) {
+      serial = { text: rollSerial(), where: mark[0], at: Number(mark[1]) || 0 };
+      eye.setSerial(serial, asked.has('pink'));
+    }
   }, 0);
 }
 // (?debug&eye&look={...}&seed=n draws one eye, cut as given, with nothing over it: for looking at the cut of the lids)

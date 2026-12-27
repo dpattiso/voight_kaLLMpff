@@ -54,6 +54,7 @@ uniform vec4  uSideSoft;  // how soft the picture goes away from the iris: by ho
 uniform float uPrintFlesh; // how far what is dark and red in the picture is taken back toward the colour of skin
 uniform vec4  uPrintCast;  // the print's cast: what its shadows and middle tones are multiplied by, and how much of that there is
 uniform float uPrintWash;  // how washed out the print is: its blacks lifted
+uniform float uSoftens;   // how much of that softness there is: all of it with the scope at its widest, none with it closed right in
 float sideSoft = 0.0;
 uniform int   uTaps;      // how many samples the blur is built from
 // The reticle: what the machine draws over the picture for whoever is at the eyepiece (see main).
@@ -198,7 +199,7 @@ vec2 reticle(vec2 v, float px) {
 float blurAt(float depth) {
   // (the lens is sharp on the iris and nowhere else: away from it, toward the corners of the eye, the picture
   // goes soft, more than the depth of things there would make it by itself)
-  return min(abs(depth - uFocus) * uBlur * uSideSoft.z + sideSoft, 26.0);
+  return min(abs(depth - uFocus) * uBlur * mix(1.0, uSideSoft.z, uSoftens) + sideSoft, 26.0);
 }
 
 // The picture as the lens forms it: rgb, and in alpha the blur at this point.
@@ -235,7 +236,7 @@ void main() {
   vec2 c0 = 0.5 + 0.5 * uCentre / half_;
   vec2 d = vUv - c0;
 
-  sideSoft = uSideSoft.x * smoothstep(uSideSoft.y, uSideSoft.w, length((vUv * 2.0 - 1.0) * half_ - uCentre - uIrisAt.xy) / max(uIrisAt.z, 1e-3));
+  sideSoft = uSoftens * uSideSoft.x * smoothstep(uSideSoft.y, uSideSoft.w, length((vUv * 2.0 - 1.0) * half_ - uCentre - uIrisAt.xy) / max(uIrisAt.z, 1e-3));
   vec4 lensed = focused(vUv);
   vec3 col = lensed.rgb;
 

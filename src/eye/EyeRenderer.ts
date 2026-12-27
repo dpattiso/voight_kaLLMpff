@@ -240,6 +240,19 @@ export interface ScopeShot {
   exposure: number;
   /** How far the focus is off the iris, in depth units: the lens catching up after the subject leans in or back. */
   defocus: number;
+  /**
+   * How soft the lens is away from the iris and off its plane of focus: 1 as soft as it goes, 0 not at all.
+   * Left out, it is as soft as it goes with the scope at its widest and not at all by the time it is closed
+   * well in (see SOFT_UNTIL): the examiner closes in to look for things, and must be able to see them.
+   */
+  soft?: number;
+}
+/** How far in the scope is when the last of its softness has gone (it has all of it at 1). */
+export const SOFT_UNTIL = 2.5;
+/** How soft the scope's lens is, left to itself, so far in. */
+export function scopeSoftness(zoom: number): number {
+  const out = Math.min(Math.max((SOFT_UNTIL - zoom) / (SOFT_UNTIL - 1), 0), 1);
+  return out * out * (3 - 2 * out);
 }
 
 /** Everything the eye needs to know about one moment. */
@@ -512,6 +525,7 @@ export class EyeRenderer {
       uBlur: { value: 0 },
       uFlare: { value: 1 },
       uSideSoft: { value: new THREE.Vector4(11, 1.0, 1.6, 2.5) },
+      uSoftens: { value: 1 },
       uPrintFlesh: { value: 0.5 },
       uPrintCast: { value: new THREE.Vector4(0.6, 1.0, 0.93, 0.5) },
       uPrintWash: { value: 0 },
@@ -1389,6 +1403,7 @@ export class EyeRenderer {
     su.uLock.value = this.tracking.locked ? 1 : 0;
     (su.uTaken.value as THREE.Vector3).set(this.tracking.x, this.tracking.y, this.tracking.r);
     su.uBlur.value = APERTURE * pixelsPerUnit;
+    su.uSoftens.value = shot.soft ?? scopeSoftness(shot.zoom);
     su.uTaps.value = this.focusSamples;
     (this.flareMaterial.uniforms.uTexel.value as THREE.Vector2).set(1 / size.x, 1 / size.y);
     this.quad.material = this.flareMaterial;

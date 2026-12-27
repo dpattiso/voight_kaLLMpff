@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { EyeRenderer, MM_PER_UNIT, RETICLE } from './EyeRenderer';
+import { EyeRenderer, MM_PER_UNIT, RETICLE, SOFT_UNTIL, scopeSoftness } from './EyeRenderer';
 import { IRIS_RADIUS, eyeFragment } from './eyeShader';
 import { scopeFragment } from './scopeShader';
 import { MANUAL } from '../game/manual';
@@ -58,7 +58,20 @@ describe("the scope's picture", () => {
     expect(kept(/const float LAMP_POOL = ([\d.]+);/)).toBeLessThan(1.15);
     expect(kept(/return ([\d.]+) \+ skirt \+ 1\.5 \* pool/)).toBeLessThan(0.02);
     // the print is the opening's: soft away from the iris, and green-blue in its shadows and middle tones
-    expect(scopeFragment).toContain('return min(abs(depth - uFocus) * uBlur * uSideSoft.z + sideSoft, 26.0);');
+    expect(scopeFragment).toContain(
+      'return min(abs(depth - uFocus) * uBlur * mix(1.0, uSideSoft.z, uSoftens) + sideSoft, 26.0);',
+    );
+    // That softness is for the eye seen whole. The examiner closes in to look for things (a serial number on
+    // a lash is letters a few dots high), and by the time the scope is well in there is none of it left.
+    expect(scopeSoftness(1)).toBe(1);
+    expect(scopeSoftness(SOFT_UNTIL)).toBe(0);
+    expect(scopeSoftness(4.5)).toBe(0);
+    expect(scopeSoftness(1.5)).toBeGreaterThan(scopeSoftness(2));
+    expect(scopeFragment).toContain('sideSoft = uSoftens * uSideSoft.x * smoothstep(');
+    // and a number on a lash shows by the light that is on the lid now: the one overhead as well as the one from the side
+    expect(eyeFragment).toMatch(
+      /vec3 mark = mix\(col \* 2\.1 \+ [\d.]+ \* \(uKeyCol \* shade\.x \+ uLampCol \* lampLit \+ uTopCol \* topLit \+ uAmbient\)/,
+    );
     expect(scopeFragment).toContain('uPrintCast.rgb, uPrintCast.a * (1.0 - smoothstep(0.35, 0.9, lum))');
     // but it still takes in the lids, where the flickers the examiner is watching for are (they are within 0.7 of its middle)
     expect(Math.exp(-(0.7 * 0.7) / kept(/const float LAMP_POOL = ([\d.]+);/) ** 2)).toBeGreaterThan(0.6);
