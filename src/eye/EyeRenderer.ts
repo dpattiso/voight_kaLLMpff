@@ -246,6 +246,12 @@ export interface ScopeShot {
    * well in (see SOFT_UNTIL): the examiner closes in to look for things, and must be able to see them.
    */
   soft?: number;
+  /**
+   * For filming: a lens that is really there, this far from the iris (in the eye's units), and that takes in this
+   * much to either side of the middle for each unit it is off. It looks straight at the iris, and closes in by
+   * coming nearer, not by magnifying. eyepiece: how much of the scope's dark surround is left (1: all of it). Left out, the scope is as it always is, and closes in with its zoom.
+   */
+  lens?: { off: number; wide: number; eyepiece: number };
 }
 /** How far in the scope is when the last of its softness has gone (it has all of it at 1). */
 export const SOFT_UNTIL = 2.5;
@@ -522,6 +528,7 @@ export class EyeRenderer {
       uCentre: { value: new THREE.Vector2() },
       uTexel: { value: new THREE.Vector2() },
       uFocus: { value: FOCUS_DEPTH },
+      uEyepiece: { value: 1 },
       uBlur: { value: 0 },
       uFlare: { value: 1 },
       uSideSoft: { value: new THREE.Vector4(11, 1.0, 1.6, 2.5) },
@@ -700,6 +707,7 @@ export class EyeRenderer {
       uKeyDir: { value: asTheLensHasIt(WINDOW_LIGHT.clone()) },
       FROM_BELOW: { value: new THREE.Vector2(0.9, 1.16) },
       uCam: { value: new THREE.Matrix3() },
+      uLensNear: { value: 0 },
       uWindowDir: { value: asTheLensHasIt(WINDOW_SEEN.clone()) },
       uKeyCol: { value: new THREE.Vector3(1.3, 1.22, 1.1) },
       uSweepDir: { value: new THREE.Vector3(0.6, 0.3, 0.74) },
@@ -1058,6 +1066,17 @@ export class EyeRenderer {
     this.placeSerial();
   }
 
+  /** Where in the iris the middle of its serial number is, from the middle of the pupil (nowhere, if it has none, or is not grown yet). */
+  serialAt(): { x: number; y: number } | undefined {
+    const on = this.uniforms.uSerialOn.value as THREE.Vector4;
+    if (!on.y) return undefined;
+    const runs = this.uniforms.uSerialRuns.value as number[];
+    const pupil = this.uniforms.uPupil.value as number;
+    const angle = (runs[runs.length >> 1] - 0.5) * 2 * Math.PI,
+      out = (pupil + (on.x + on.y / 2) * (1 - pupil)) * IRIS_RADIUS;
+    return { x: out * Math.cos(angle), y: out * Math.sin(angle) };
+  }
+
   private serialMark: SerialMark | undefined;
   private cords: readonly Cord[] = [];
   /**
@@ -1332,16 +1351,12 @@ export class EyeRenderer {
     // (the lens goes after the iris only while the eye is on it: see onLens)
     const irisX = now.headX + (PUPIL_AT + now.gazeX * this.onLens) * now.headScale;
     const irisY = now.headY + now.gazeY * this.onLens * now.headScale;
-    const { x, y, scale, panX, panY } = scopeFraming(
-      shot.zoom,
-      size.x / size.y,
-      { x: irisX, y: irisY },
-      shot.pan,
-      shot.free,
-    );
-    this.scopePan.x = panX;
-    this.scopePan.y = panY;
+    const framed = scopeFraming(shot.zoom, size.x / size.y, { x: irisX, y: irisY }, shot.pan, shot.free);
+    this.scopePan.x = framed.panX;
+    this.scopePan.y = framed.panY;
+    const { x, y, scale } = shot.lens ? { x: irisX, y: irisY, scale: shot.lens.off * shot.lens.wide } : framed;
     this.aim(size.x, size.y, x, y, scale);
+    u.uLensNear.value = shot.lens ? 1 / shot.lens.off : 0;
     const pixelsPerUnit = size.y / (2 * scale);
 
     // The shutter: draw the eye at each of several moments since the last frame, and add them up.
@@ -1374,6 +1389,7 @@ export class EyeRenderer {
       renderer.render(this.scene, this.camera);
     }
     this.setPose(now);
+    u.uLensNear.value = 0;
     u.uWeight.value = 1;
     material.blending = THREE.NormalBlending;
     renderer.autoClear = previous.autoClear;
@@ -1386,6 +1402,7 @@ export class EyeRenderer {
     su.uAspect.value = size.x / size.y;
     su.uTime.value = time;
     su.uExposure.value = shot.exposure;
+    su.uEyepiece.value = shot.lens?.eyepiece ?? 1;
     (su.uTexel.value as THREE.Vector2).set(1 / size.x, 1 / size.y);
     su.uFocus.value = this.focusOn(renderer, size, time, sinceLast) + shot.defocus;
     // The reticle: where the iris and the pupil are in the picture, as the lens has them, and how

@@ -1,3 +1,4 @@
+import type { Stage } from './demo/director';
 import { formatState, type Smoke, type SubjectState } from './sim/state';
 import {
   ASHTRAY,
@@ -201,6 +202,8 @@ const POLICE_IN_SMOKE = 2.2;
 const SCOPE_EXPOSURE = 1.25;
 let zoomSoft = 0;
 let zoomSoftRate = 0;
+/** For filming: a real lens, so far off the iris (see ScopeShot.lens). Nothing: the scope's own zoom. */
+let filmLens: { off: number; wide: number; eyepiece: number } | undefined;
 // In the scope and at the monitor the examiner can close in with the wheel and move the picture
 // about by dragging: but never out past what the plain view shows.
 const scopePan = { x: 0, y: 0 };
@@ -2424,6 +2427,7 @@ function frame(): void {
     eye.renderScope(renderer, {
       zoom: scopeZoom,
       pan: scopePan,
+      ...(filmLens && { lens: filmLens, soft: 1 }),
       free: zoomLimits.off,
       exposure: SCOPE_EXPOSURE / (0.3 + 0.7 * exposure),
       // the focus puller is always a moment behind a subject who leans in or back, and never quite still
@@ -2527,6 +2531,33 @@ Object.assign(window, {
     furniture,
     // (for building: draw one frame now, where the browser is not drawing them of its own accord)
     frame,
+    // (for filming: the lenses held where a shot wants them, and no move in from the view before: src/demo/director.ts)
+    glass: {
+      scope: (zoom: number, x = 0, y = 0) => {
+        scopeZoom = zoom;
+        Object.assign(scopePan, { x, y });
+      },
+      monitor: (zoom: number, x = 0, y = 0) => {
+        monitorZoom = zoom;
+        Object.assign(monitorPan, { x, y });
+      },
+      soft: (by: number) => {
+        zoomSoft = by;
+        zoomSoftRate = 0;
+      },
+      lens: (off?: number, wide = 0.26, eyepiece = 1) => {
+        filmLens = off === undefined ? undefined : { off, wide, eyepiece };
+      },
+      // (their eye held on the lens, whatever goes by the window)
+      hold: (on: boolean) => {
+        eyeHeld = on ? { x: 0, y: 0 } : undefined;
+      },
+      settle: () => {
+        closeUp = view === 'room' ? 0 : 1;
+        exposure = lights.state.level;
+      },
+      camera: editorCam,
+    },
     // (and the interviews that go wrong, written out: to be played by name, or all of them in turn)
     scenarios: { list: SCENARIOS, run: runScenario, runAll: runScenarios, stop: stopScenarios },
     // (interviews taken down from the real model: the list, what they come to, and this one as it stands)
@@ -2550,3 +2581,11 @@ Object.assign(window, {
     },
   },
 });
+// (?debug&demo readies the film director, as vk.demo; ?debug&demo=cigarette plays one of its shots, round and round)
+if (DEBUG && new URLSearchParams(window.location.search).has('demo'))
+  void import('./demo/director').then(({ Director }) => {
+    const demo = new Director((window as unknown as { vk: Stage }).vk);
+    Object.assign((window as unknown as { vk: object }).vk, { demo });
+    const shot = new URLSearchParams(window.location.search).get('demo');
+    if (shot) demo.play(shot);
+  });

@@ -67,6 +67,10 @@ uniform vec2  uGaze;
 // the head has it; so what the camera sees is turned into that first, and the eye, which is given as
 // looking so far off the lens, is turned with it.
 uniform mat3  uCam;
+// How near the lens is: one over how far it stands from the iris. 0: so far off that every ray comes in side by
+// side, which is how the machine and the scope see the eye. With the lens near, what stands forward (the lashes,
+// the lids, the front of the cornea) is larger than what lies behind it, and passes sooner as the lens comes in.
+uniform float uLensNear;
 vec2 gazeOffTheLens() { return uGaze; }
 vec2 gazeAsTheHeadHasIt;
 #define uGaze gazeAsTheHeadHasIt
@@ -91,6 +95,8 @@ const float LID_DEEP = 0.26;
 const float LID_SLOPE = 0.11;
 // which way the lens is from the eye, as the head has it; and how far the face stands where this ray meets it
 vec3 toTheLens;
+// which way this ray is going, for what is mirrored
+vec3 lookedAlong = vec3(0.0, 0.0, -1.0);
 float standsHere;
 uniform float uLidFollow;  // where the lids have got to in following the eye up or down (see EyeRenderer.update)
 // (and an eye that is turned down in the head to a camera below it has its lids down with it, as for any look down)
@@ -199,6 +205,7 @@ uniform sampler2D tSclera; // vein pattern in the white of the eye
 uniform sampler2D tNoise;  // tiling noise: r smooth, g and b layered, a fine
 
 const float IRIS_R = ${IRIS_RADIUS.toFixed(3)};
+const float IRIS_STANDS = 1.60 * IRIS_R;                 // how far forward the iris lies, in the head (ZI, below)
 // The serial number in an iris (see serial.ts): how many straight lengths of its strand it is written along.
 const int SERIAL_SPANS = ${SERIAL_SPANS};
 const float GLOBE_R = 1.75;                              // eyeball radius in the same units
@@ -345,6 +352,12 @@ void main() {
     // that meets the face is found by trying: the face is nearly flat to a ray so nearly square on.)
     toTheLens = uCam * vec3(0.0, 0.0, 1.0);
     vec3 through = uCam * vec3(s, 0.0);
+    if (uLensNear > 0.0) {
+      vec2 over = mat2(cr, -sr, sr, cr) * (uFrame.xy - uHead) / uHeadScale - vec2(EYE_X, 0.0);
+      toTheLens = uCam * normalize(vec3((over - s) * uLensNear, 1.0));
+      through = uCam * vec3(s, IRIS_STANDS);
+      lookedAlong = -toTheLens;
+    }
     standsHere = 0.9 * GLOBE_R;
     for (int k = 0; k < 5; k++) {
       s = through.xy + (standsHere - through.z) / toTheLens.z * toTheLens.xy;
@@ -962,6 +975,10 @@ const EYEBALL = /* glsl */ `
     vec2 inLens = (vec3(s, standsHere) * uCam).xy;
     vec3 ro = (uCam * vec3(inLens / IRIS_R, 8.0)) * toHead;
     vec3 rd = (uCam * vec3(0.0, 0.0, -1.0)) * toHead;
+    if (uLensNear > 0.0) {
+      ro = (vec3(s, standsHere) / IRIS_R + 8.0 * toTheLens) * toHead;
+      rd = -toTheLens * toHead;
+    }
     vec3 centre = vec3(0.0, 0.0, CD);
 
     float tCornea = hitSphere(ro, rd, centre, RC, false);
@@ -1069,7 +1086,7 @@ const EYEBALL = /* glsl */ `
       // light in a broken patch of brightness on the side of the ball that is turned toward it.)
       vec3 nWet = normalize(nW + 0.045 * vec3(tn(s * 9.0 + uSeed) - 0.5, tn(s * 9.0 + 4.0) - 0.5, 0.0)
                                + 0.022 * vec3(tn(s * 41.0 + 2.0 * uSeed) - 0.5, tn(s * 41.0 + 9.0) - 0.5, 0.0));
-      vec3 seen = reflect(vec3(0.0, 0.0, -1.0), nWet);
+      vec3 seen = reflect(lookedAlong, nWet);
       {
         float film = 0.55 + 0.9 * tn(s * 5.0 + 6.0 + uSeed);
         float toKey = pow(max(dot(nWet, normalize(uKeyDir + vec3(0.0, 0.0, 1.0))), 0.0), 70.0);
@@ -1103,7 +1120,7 @@ const EYEBALL = /* glsl */ `
       float mirror = fresnel(nW.z);
       // (The cornea is not optical glass: the film of tears on it is never quite even, and what it
       // mirrors is a very little soft at the edges.)
-      vec3 reflected = roomSeenByEye(reflect(vec3(0.0, 0.0, -1.0), nW), CORNEA_BLURS);
+      vec3 reflected = roomSeenByEye(reflect(lookedAlong, nW), CORNEA_BLURS);
 
       // bend into the eye, toward the iris
       vec3 rin = refract(rd, nc, 1.0 / IOR);
@@ -1230,7 +1247,7 @@ const EYEBALL = /* glsl */ `
       iris = mix(iris, vec3(1.0, 0.0, 0.6), serialShown);
       // the pupil: the lens behind it returns almost nothing, a faint ghost of the room at most
       float pupilMask = smoothstep(pupilR + 0.012, pupilR - 0.012, ri);
-      vec3 lens = 0.012 * roomSeenByEye(reflect(vec3(0.0, 0.0, -1.0), normalize(toHead * vec3(at.xy * 0.4, 1.0))), 0.04);
+      vec3 lens = 0.012 * roomSeenByEye(reflect(lookedAlong, normalize(toHead * vec3(at.xy * 0.4, 1.0))), 0.04);
       iris = mix(iris, vec3(0.003, 0.004, 0.006) + lens, pupilMask);
 
       front = iris * (1.0 - mirror) * vec3(0.99, 0.985, 0.97) + reflected * mirror;
@@ -2412,10 +2429,10 @@ const TAIL = /* glsl */ `
       float film = 0.45 + 0.55 * smoothstep(0.3, 0.7, tn(s * 26.0 + uTime * 0.05 + 2.0));
       vec3 nFilm = normalize(nT + 0.14 * vec3(tn(s * 88.0) - 0.5, tn(s * 88.0 + 31.0) - 0.5, 0.0));
       // (softly, and never much: the room has a window in it, and a film that mirrored that would be a sheet of white)
-      tissue += roomSeenByEye(reflect(vec3(0.0, 0.0, -1.0), nT), 0.25) * min(0.03 + fresnel(nT.z), 0.16) * 0.5 * (0.3 + 0.7 * CORNER_SHINES);
+      tissue += roomSeenByEye(reflect(lookedAlong, nT), 0.25) * min(0.03 + fresnel(nT.z), 0.16) * 0.5 * (0.3 + 0.7 * CORNER_SHINES);
       // (But the mound is all small rounded lobes, and each of them holds the window as a point of
       // light of its own, somewhere on its flank: that, more than anything, is what says it is wet.)
-      tissue += roomSeenByEye(reflect(vec3(0.0, 0.0, -1.0), nFilm), 0.06) * min(0.06 + 1.2 * fresnel(nFilm.z), 0.42) * onMound * film * CORNER_SHINES;
+      tissue += roomSeenByEye(reflect(lookedAlong, nFilm), 0.06) * min(0.06 + 1.2 * fresnel(nFilm.z), 0.42) * onMound * film * CORNER_SHINES;
       // (small lights, and hard: a wide soft shine over the whole of it is a glazed tile, not an eye)
       // (The fold is a smooth sheet, and where it faces half way between a lamp and the lens the whole
       // of that part of it would shine: so on the fold the lights are faint. On the mound, which is all
@@ -2708,7 +2725,7 @@ const TAIL = /* glsl */ `
       water += lightSpecular(nRim, 26.0, shade) * 0.10;
     }
     // (wet in patches, not a bright seam from end to end)
-    water += roomSeenByEye(reflect(vec3(0.0, 0.0, -1.0), nRim), 0.10) * fresnel(nRim.z) * (0.10 + 0.8 * uTears) * smoothstep(0.3, 0.75, wet);
+    water += roomSeenByEye(reflect(lookedAlong, nRim), 0.10) * fresnel(nRim.z) * (0.10 + 0.8 * uTears) * smoothstep(0.3, 0.75, wet);
     // (and on that wet edge a point of light or two: not the whole edge shining from end to end, which a
     // lid's does not, but a drop of water with a lamp in it)
     for (int i = 0; i < 2; i++) { vec2 off = vec2((s.x - uLidDrops[i].x) / uLidDrops[i].y, (e - 0.5 * RIM_LO) / (0.5 * RIM_LO)); float drop = exp(-dot(off, off) * 2.5); water += (uDropLight.x < 0.0 ? min(glint, vec3(1.5)) : uDropLight) * uLidDrops[i].z * (drop * drop + 0.1 * drop); }
@@ -2868,7 +2885,7 @@ const TAIL = /* glsl */ `
       float lip = smoothstep(0.035, 0.012, abs(ld + 0.02));
       const float E = 0.01;
       vec2 g = normalize(vec2(lensEdge(sFace + vec2(E, 0.0)) - lensEdge(sFace - vec2(E, 0.0)), lensEdge(sFace + vec2(0.0, E)) - lensEdge(sFace - vec2(0.0, E))) + 1e-5);
-      vec3 turned = roomSeenByEye(reflect(vec3(0.0, 0.0, -1.0), normalize(vec3(0.82 * g, 0.57))), 0.06);
+      vec3 turned = roomSeenByEye(reflect(lookedAlong, normalize(vec3(0.82 * g, 0.57))), 0.06);
       col = mix(col, col * 0.5 + 0.09 * min(turned, vec3(8.0)) + 0.6 * uAmbient + 0.7 * uLampCol * max(lampOnSkin, 0.1) * max(dot(g, -normalize(uLampDir.xy)), 0.0), lip);
     }
     if (fd < soften) {
@@ -2879,7 +2896,7 @@ const TAIL = /* glsl */ `
       float bevel = horn ? 0.12 : cut ? 0.06 : 0.065;
       float t = clamp(1.0 + fd / bevel, 0.0, 1.0);
       vec3 nF = normalize(vec3(g * t, sqrt(max(1.0 - t * t, 0.03))));
-      vec3 room = min(roomSeenByEye(reflect(vec3(0.0, 0.0, -1.0), nF), 0.03), vec3(9.0));
+      vec3 room = min(roomSeenByEye(reflect(lookedAlong, nF), 0.03), vec3(9.0));
       lampLit = lampOnSkin;
       vec3 lightF = lightDiffuse(nF, 0.15, shadeSkin);
       vec3 shine = lightSpecular(nF, 70.0, shadeSkin);

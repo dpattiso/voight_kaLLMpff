@@ -1845,6 +1845,11 @@ export class Traffic {
     );
   }
 
+  /** Empty the sky of everything that was only passing (for filming: src/demo/director.ts). What goes round and round stays. */
+  clearSky(): void {
+    for (const c of this.craft) if (!c.loops) c.t = 1;
+  }
+
   /**
    * Bring the hauler to the window now. It arrives along one curve, hangs in
    * front of the building, and leaves along another: from the side, from

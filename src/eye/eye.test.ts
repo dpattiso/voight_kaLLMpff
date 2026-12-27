@@ -1332,7 +1332,7 @@ describe('the eye as a wet, thick-lidded thing', () => {
     const blurs = Number(/const float CORNEA_BLURS = ([\d.]+);/.exec(eyeFragment)![1]);
     expect(blurs).toBeGreaterThan(0.005);
     expect(blurs).toBeLessThan(0.03);
-    expect(eyeFragment).toContain('roomSeenByEye(reflect(vec3(0.0, 0.0, -1.0), nW), CORNEA_BLURS)');
+    expect(eyeFragment).toContain('roomSeenByEye(reflect(lookedAlong, nW), CORNEA_BLURS)');
     // (the blind's slats go soft with it, as the window's edges do)
     expect(eyeFragment).toContain('smoothstep(0.30 - 5.0 * soft, 0.42 + 5.0 * soft,');
   });
@@ -1620,7 +1620,7 @@ describe('hair, seen close', () => {
 
   it('has a wet inner corner: a film of tears over it, with the window caught on each lobe of the mound', () => {
     // every lobe of the mound holds the room's brightest thing as a point of light of its own
-    expect(eyeFragment).toContain('roomSeenByEye(reflect(vec3(0.0, 0.0, -1.0), nFilm), 0.06)');
+    expect(eyeFragment).toContain('roomSeenByEye(reflect(lookedAlong, nFilm), 0.06)');
     // (far more of it than the smooth fold shows, which would be a sheet of white if it mirrored the window as well)
     const mound =
       /nFilm\), 0\.06\) \* min\(([\d.]+) \+ ([\d.]+) \* fresnel\(nFilm\.z\), ([\d.]+)\) \* onMound \* film \* CORNER_SHINES;/.exec(

@@ -47,6 +47,7 @@ uniform float uTime;
 uniform float uExposure;
 uniform vec2  uCentre;    // centre of the eyepiece, in half-heights from the middle of the screen
 uniform vec2  uTexel;     // size of one pixel of the picture
+uniform float uEyepiece;  // how much of the eyepiece's dark surround there is: 1 all of it
 uniform float uFocus;     // the depth that is sharp
 uniform float uBlur;      // pixels of blur for each unit of depth away from it (0: everything sharp)
 uniform float uFlare;
@@ -267,7 +268,9 @@ void main() {
   col *= mix(vec3(1.0), LIGHTS_ARE, smoothstep(0.5, 1.0, tone));
 
   // the eyepiece: a dark surround, and it closes in well before the edge
-  col *= mix(0.02, 1.0, smoothstep(1.32, 0.52, r));
+  // (for filming with a lens of its own, as much of that as is asked for: the rest is a lens's own soft falling off)
+  float surround = mix(0.02, 1.0, smoothstep(1.32, 0.52, r));
+  col *= uEyepiece < 1.0 ? mix(mix(0.35, 1.0, smoothstep(2.5, 0.7, r)), surround, uEyepiece) : surround;
   // The skin: lit as dimly as this, it comes out a deep red, all of it the light that goes through flesh.
   // What is dark and red in the picture is taken back toward the colour of skin.
   { float lum = dot(col, vec3(0.3, 0.55, 0.15)); float red = clamp((col.r - max(col.g, col.b)) / max(col.r, 1e-3), 0.0, 1.0); col = mix(col, lum * vec3(1.3, 0.94, 0.78), uPrintFlesh * red * (1.0 - smoothstep(0.3, 0.6, lum))); }

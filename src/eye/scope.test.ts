@@ -5,6 +5,15 @@ import { scopeFragment } from './scopeShader';
 import { MANUAL } from '../game/manual';
 
 describe("the scope's picture", () => {
+  it('has a lens that is really there only for filming: in the game every ray comes in side by side, as before', () => {
+    const eye = new EyeRenderer();
+    expect(eye.uniforms.uLensNear.value).toBe(0);
+    expect(eyeFragment).toContain('vec3 lookedAlong = vec3(0.0, 0.0, -1.0);');
+    // (nothing changes which way a ray goes but a lens that is near)
+    expect(eyeFragment.match(/lookedAlong = /g)).toHaveLength(2);
+    expect(eyeFragment.match(/if \(uLensNear > 0\.0\)/g)).toHaveLength(2);
+  });
+
   it('is a hard print: dark shadows, burning lights, cold in the blacks and warm in the lights', () => {
     const print = /const vec2 PRINT = vec2\(([\d.]+), ([\d.]+)\);/.exec(scopeFragment)!;
     // most of a full S of contrast (it was a third of one), and the blacks let fall away
@@ -35,7 +44,8 @@ describe("the scope's picture", () => {
     expect(lights[0]).toBeGreaterThan(lights[1]);
     expect(lights[1]).toBeGreaterThan(lights[2] + 0.08);
     // and the eyepiece's dark surround closes in sooner than it did
-    expect(scopeFragment).toContain('col *= mix(0.02, 1.0, smoothstep(1.32, 0.52, r));');
+    expect(scopeFragment).toContain('float surround = mix(0.02, 1.0, smoothstep(1.32, 0.52, r));');
+    expect(scopeFragment).toContain(': surround;');
   });
 
   it('looks at an eye lit softly, from overhead and one side, with the room filling its shadows in very little', () => {
